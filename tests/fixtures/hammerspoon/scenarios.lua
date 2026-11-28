@@ -58,4 +58,16 @@ S["a new Space gets its default once, with no HUD"] = function()
     T.keys = {}; T.switchSpace(2); T.advance(2); T.switchSpace(4); T.advance(2)
     return first .. "|" .. table.concat(T.keys, ""), ",t/tall-left/|"
 end
+S["the key right after a Space switch shows the layout that's on"] = function()
+    T.advance(1); T.layout[3] = "float"; posts()
+    T.switchSpace(3, true); T.advance(0.1)
+    T.hotkeys.i(); T.advance(2)
+    return posts(), "float"
+end
+S["a change during the pause after a switch is caught"] = function()
+    T.advance(1); T.switchSpace(3); T.advance(2); T.switchSpace(2); T.advance(2); posts()
+    T.switchSpace(3); T.advance(0.3); T.press("f"); T.advance(2)
+    posts(); T.hotkeys.i()
+    return posts(), "float"
+end
 return S
