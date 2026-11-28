@@ -7,12 +7,15 @@
 -- ~/Library/Logs/amethyst.log. This reads it as it grows.
 --
 -- Each Space has a default layout per screen: the laptop's own, or any other
--- (the Sony, always in clamshell). The first time Hammerspoon ever sees a
--- Space it sets that default, and once Amethyst reports it, records it in
--- hs.settings; after that it never sets a layout for that Space again.
--- Amethyst remembers each Space's layout itself, across switches and
--- restarts, so a layout changed by hand stays. A change within a Space shows
--- the HUD. For a moment after a Space switch the log is ignored: Amethyst's
+-- (the Sony, always in clamshell). Amethyst keeps a layout per screen and
+-- Space, and only in memory: it saves them only when it quits cleanly, and
+-- ~/.amethyst.yml has it start empty instead of restoring that copy. So the
+-- first time Hammerspoon sees a Space on a screen while this Amethyst runs,
+-- it sets that Space's default, and once Amethyst reports it, records the
+-- pair; after that it leaves the pair alone, so a layout changed by hand
+-- stays until Amethyst restarts. A Space moved to another screen, as when
+-- the Sony is unplugged, is a new pair and gets that screen's default. A
+-- change within a Space shows the HUD. For a moment after a Space switch the log is ignored: Amethyst's
 -- lines for the old Space can land after macOS already reports the new one.
 -- Then, on a Space not yet set, Hammerspoon asks Amethyst to re-tile, so it
 -- reports the Space's layout.
@@ -43,17 +46,19 @@ local LOG = os.getenv("HOME") .. "/Library/Logs/amethyst.log"
 local LOG_LIMIT = 20 * 1024 * 1024
 local AGENT = "com.carlosetejada.amethyst"
 local HUD_NOTE = "com.carlosetejada.layout-hud.show"
--- v2: the first record also held Spaces marked set when their key press was
--- lost, such as the Sony's Space 3, so every Space gets its default once more.
-local SEEDED = "amethystHud.seeded.v2"
--- Seconds the log is ignored after a Space switch.
+-- The screen and Space pairs set while one Amethyst process runs:
+-- { pid = …, spaces = { ["<screen uuid>:<space id>"] = true } }.
+local SEEDED = "amethystHud.seeded.v3"
+-- Seconds the log is ignored after a Space switch, and after a screen is
+-- plugged in or out, which macOS takes a few seconds to settle.
 local SETTLE = 0.6
+local SCREEN_SETTLE = 3
 -- Seconds to wait after a window goes before re-tiling, so a burst of them
 -- re-tiles once.
 local RETILE_DELAY = 0.3
 
 local log = hs.logger.new("amethystHud", "info")
-local seeded = hs.settings.get(SEEDED) or {} -- "laptop:2" -> true once set
+local seeded = {} -- "<screen uuid>:<space id>" -> true once set
 local current = {} -- space id -> the layout Amethyst last reported there
 local pending = {} -- space id -> the layout just asked of Amethyst
 local settleUntil = 0
@@ -85,18 +90,34 @@ local function slot(screen)
     local id = hs.spaces.activeSpaceOnScreen(screen)
     local number = id and spaceNumber(screen, id)
     if not number then return id end
-    local key = profile(screen) .. ":" .. number
+    local key = screen:getUUID() .. ":" .. id
     return id, key, (M.defaults[profile(screen)] or {})[number]
+end
+
+local function amethystPid()
+    local app = hs.application.get("com.amethyst.Amethyst")
+    return app and app:pid()
 end
 
 local function seed(key)
     seeded[key] = true
-    hs.settings.set(SEEDED, seeded)
+    hs.settings.set(SEEDED, { pid = amethystPid(), spaces = seeded })
 end
 
--- Earlier records, retired.
+-- A record from the Amethyst still running survives a Hammerspoon reload;
+-- one from an earlier Amethyst describes layouts it no longer has.
+local function loadSeeded()
+    local record = hs.settings.get(SEEDED)
+    local pid = amethystPid()
+    seeded = (record and pid and record.pid == pid and record.spaces) or {}
+end
+
+-- Earlier records, retired: they were keyed by Space number alone and
+-- outlived the Amethyst that had the layouts.
 hs.settings.clear("amethystHud.spaceLayouts")
 hs.settings.clear("amethystHud.seeded")
+hs.settings.clear("amethystHud.seeded.v2")
+loadSeeded()
 
 -- The screen a reported frame is on.
 local function screenFor(frame)
@@ -201,6 +222,9 @@ end
 
 M.appWatcher = hs.application.watcher.new(function(_, event, app)
     if event == hs.application.watcher.launched and app and app:bundleID() == "com.amethyst.Amethyst" then
+        -- A new Amethyst starts with no layouts.
+        seeded, pending, current = {}, {}, {}
+        hs.settings.clear(SEEDED)
         hs.timer.doAfter(1, function() checkAmethyst(app) end)
     end
 end):start()
@@ -218,10 +242,14 @@ M.spaceWatcher = hs.spaces.watcher.new(function()
     hs.timer.doAfter(SETTLE + 0.05, askUnseeded)
 end):start()
 
--- A screen plugged in or out: its Spaces are other Spaces.
+-- A screen plugged in or out: its Spaces are other Spaces, on a screen that
+-- may not have had them. Once macOS settles, the focused one is asked for its
+-- layout.
 M.screenWatcher = hs.screen.watcher.new(function()
     pending, current = {}, {}
-    settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
+    settleUntil = hs.timer.secondsSinceEpoch() + SCREEN_SETTLE
+    if M.screenTimer then M.screenTimer:stop() end
+    M.screenTimer = hs.timer.doAfter(SCREEN_SETTLE + 0.05, askUnseeded)
 end):start()
 
 M.retileTimer = hs.timer.delayed.new(RETILE_DELAY, retile)
