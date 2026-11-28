@@ -322,7 +322,11 @@ it from the laptop's clone into `~/.local/bin/layout-hud` with the Command
 Line Tools' swiftc whenever the source is newer, so a new version builds on
 the apply after pulling scripts, and the LaunchAgent
 `com.carlosetejada.layout-hud` keeps it running. Hammerspoon asks for it with
-a distributed notification.
+a distributed notification, and logs each one as `HUD: <layout>` in its
+console; the HUD logs each tile it shows to
+`~/Library/Logs/layout-hud.stderr.log`. A change shows only when Hammerspoon
+knew the layout before it, so whenever it doesn't (at start, and after a
+Space switch or a screen change) it has Amethyst re-tile to report it.
 
 The first time each runs, allow Amethyst and Hammerspoon under System Settings
 → Privacy & Security → Accessibility: Hammerspoon presses the layout keys.
