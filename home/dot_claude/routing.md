@@ -8,7 +8,7 @@ Route: DEEP|TRIVIAL|QUESTION|SKIP, then for DEEP `review: loop|council`, for DEE
 - QUESTION: an explanation, an opinion, a status or a chat, with no change asked for. Answer it with no edits; one that needs a sweep of code or logs, or a costly decision, takes routing.md's QUESTION steps.
 - SKIP: the message starts with `--`. Do exactly what it says, with no skills.
 - review: loop by default, council for high-stakes diffs. end: gate if the repo runs PR checks, pr if not or Carlos asks for just the PR, merge only on his plain-words grant.
-- Budget: at most 4 children at once, every child a leaf, 3 review rounds, 4 handoffs without Carlos. TRIVIAL starts none but a merge's verdict child.
+- Budget: at most 4 children at once, every child a leaf, 3 review rounds. No handoff cap: start queued children as slots free, never wait for a message from Carlos. TRIVIAL starts none but a merge's verdict child.
 - Before the first edit or delegate_task in this thread, read ~/.claude/routing.md in full: the steps, the roster and the brief format are there.
 <!-- route-card:end -->
 
@@ -96,7 +96,7 @@ Some t3-pstack skills cannot be called by name. Read their SKILL.md beside potet
 - At most 4 `delegate_task` children run at once per parent.
 - Every child is a leaf. A child starts no subagent unless its brief names exactly one.
 - At most 3 review rounds per change. After the third, put the open non-blocking findings in the PR body; a blocking one is a stop.
-- At most 4 agent-to-agent handoffs without a message from Carlos.
+- No cap on handoffs in a run. When a child finishes, start the next queued one in the same turn, following each running delegate's `next` instead of polling it; never end a turn to wait for a message from Carlos before starting work already planned. Only AGENTS.md's Stops end a run early.
 - Launch parallel children with `mode: "async"` before you wait on any of them.
 - Each review round is a new `delegate_task` that carries the original brief, the prior findings and the open objections. Never reopen a completed child.
 - TRIVIAL starts no children but its one Sol verdict child before a merge. QUESTION starts only its Investigation or council.

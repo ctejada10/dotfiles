@@ -37,10 +37,13 @@ grep -q 'skills/go' "$rules" && fail "no longer sends work to /go" || pass "no l
 grep -q 'pick DEEP' "$rules" && pass "picks DEEP when unsure" || fail "picks DEEP when unsure"
 for rule in 'At most 4 `delegate_task` children run at once per parent.' \
             'At most 3 review rounds per change.' \
-            'At most 4 agent-to-agent handoffs without a message from Carlos.' \
+            'never end a turn to wait for a message from Carlos' \
             'Every child is a leaf.'; do
   [ "$(grep -cF -- "$rule" "$rules")" = 1 ] && pass "states once: $rule" || fail "states once: $rule"
 done
+if grep -q 'handoffs without' "$rules"; then fail "caps no handoffs"; else pass "caps no handoffs"; fi
+grep -q 'never wait for a message from Carlos' <<< "$card" && pass "the card starts queued children without waiting" \
+  || fail "the card starts queued children without waiting"
 for field in 'BRIEF FOR:' 'ROLE:' 'GOAL:' 'CONTEXT:' 'DONE WHEN:' 'DO NOT:' 'RETURN:'; do
   grep -q "^$field" "$rules" && pass "the brief format has $field" || fail "the brief format has $field"
 done
