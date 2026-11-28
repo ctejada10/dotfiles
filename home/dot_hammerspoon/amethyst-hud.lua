@@ -15,9 +15,9 @@
 -- the HUD, which needs the layout that was on before it. For a moment after
 -- a Space switch or a screen change the log is ignored: Amethyst's lines for
 -- the old Space can land after macOS already reports the new one. Those
--- ignored lines are the new Space's only report, so at start and after the
--- pause, a Space whose layout Hammerspoon doesn't know (or that isn't set
--- yet) has it ask Amethyst to re-tile, so Amethyst reports it again.
+-- ignored lines are the new Space's only report, so at start and after every
+-- pause, Hammerspoon asks Amethyst to re-tile the focused Space, so it
+-- reports its layout again.
 --
 -- Amethyst re-tiles when a window closes only if macOS says it was
 -- destroyed. Electron apps such as Beeper hide a window on close instead, so
@@ -25,8 +25,9 @@
 -- has Hammerspoon ask Amethyst to re-tile.
 --
 -- ⌥⌃I shows the HUD on request: the layout last reported, or, when there's
--- none, the one Amethyst reports to a re-tile, and the Space's default if
--- nothing answers. ⌥⌃/ restarts Amethyst with its log on. Every HUD shown is
+-- none or the key came during a pause, the one Amethyst reports to a
+-- re-tile once the pause is over, and the Space's default if nothing
+-- answers. ⌥⌃/ restarts Amethyst with its log on. Every HUD shown is
 -- a line in Hammerspoon's console.
 
 local M = {}
@@ -217,19 +218,17 @@ M.appWatcher = hs.application.watcher.new(function(_, event, app)
     end
 end):start()
 
--- At start and after the pause, the focused Space is asked for its layout
--- when it isn't known or isn't set: Amethyst's lines for it came during the
--- pause, and nothing may re-tile it after.
-local function askUnknown()
+-- At start and after the pause, the focused Space is asked for its layout:
+-- Amethyst's lines for it came during the pause, and nothing may re-tile it
+-- after.
+local function askLayout()
     local screen = hs.screen.mainScreen()
-    local id, key, want = slot(screen)
-    if not (id and focusedOn(screen)) then return end
-    if not current[id] or (key and want and not seeded[key]) then retile() end
+    if slot(screen) and focusedOn(screen) then retile() end
 end
 
 local function settle()
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
-    hs.timer.doAfter(SETTLE + 0.05, askUnknown)
+    hs.timer.doAfter(SETTLE + 0.05, askLayout)
 end
 
 M.spaceWatcher = hs.spaces.watcher.new(settle):start()
@@ -251,10 +250,16 @@ M.trim = hs.timer.doEvery(600, function()
     if size and size > LOG_LIMIT then io.open(LOG, "w"):close() end
 end)
 
-M.showKey = hs.hotkey.bind(MODS, "i", function()
+-- fresh: the key came during a pause, so what's known may be out of date.
+local function requestHud(fresh)
+    local wait = settleUntil - hs.timer.secondsSinceEpoch()
+    if wait > 0 then
+        hs.timer.doAfter(wait + 0.05, function() requestHud(true) end)
+        return
+    end
     local screen = hs.screen.mainScreen()
     local id, _, want = slot(screen)
-    if not id or current[id] or not focusedOn(screen) then
+    if not id or (current[id] and not fresh) or not focusedOn(screen) then
         return showHud(id and current[id] or want)
     end
     showNext = id
@@ -262,10 +267,12 @@ M.showKey = hs.hotkey.bind(MODS, "i", function()
     hs.timer.doAfter(0.5, function()
         if showNext == id then
             showNext = nil
-            showHud(want)
+            showHud(current[id] or want)
         end
     end)
-end)
+end
+
+M.showKey = hs.hotkey.bind(MODS, "i", function() requestHud(false) end)
 M.restartKey = hs.hotkey.bind(MODS, "/", function()
     pending, current = {}, {}
     restartAmethyst()
@@ -273,6 +280,6 @@ end)
 
 follow()
 checkAmethyst()
-askUnknown()
+askLayout()
 
 return M

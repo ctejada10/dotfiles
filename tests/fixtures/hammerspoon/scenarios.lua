@@ -54,9 +54,11 @@ S["a new Space gets its default once, with no HUD"] = function()
     hs.settings.store["amethystHud.seeded.v2"]["laptop:4"] = nil
     T.layout[4] = "center" -- Amethyst's first layout
     T.switchSpace(4, true); T.advance(2)
-    local first = table.concat(T.keys, "") .. "/" .. T.layout[4] .. "/" .. posts()
+    -- Layout keys only: a re-tile (",") after each switch is expected.
+    local function layoutKeys() return (table.concat(T.keys, ""):gsub(",", "")) end
+    local first = layoutKeys() .. "/" .. T.layout[4] .. "/" .. posts()
     T.keys = {}; T.switchSpace(2); T.advance(2); T.switchSpace(4); T.advance(2)
-    return first .. "|" .. table.concat(T.keys, ""), ",t/tall-left/|"
+    return first .. "|" .. layoutKeys(), "t/tall-left/|"
 end
 S["the key right after a Space switch shows the layout that's on"] = function()
     T.advance(1); T.layout[3] = "float"; posts()
