@@ -72,4 +72,14 @@ S["a change during the pause after a switch is caught"] = function()
     posts(); T.hotkeys.i()
     return posts(), "float"
 end
+S["the key and a change in the pause show the HUD once"] = function()
+    T.advance(1); T.switchSpace(3); T.advance(2); T.switchSpace(2); T.advance(2); posts()
+    T.switchSpace(3); T.advance(0.1); T.press("f"); T.hotkeys.i(); T.advance(2)
+    return posts(), "float"
+end
+S["the key just after the pause waits for Amethyst's report"] = function()
+    T.advance(1); T.switchSpace(3); T.advance(2); T.switchSpace(2); T.advance(2); posts()
+    T.switchSpace(3); T.advance(0.3); T.press("f"); T.advance(0.32); T.hotkeys.i(); T.advance(2)
+    return posts(), "float"
+end
 return S
