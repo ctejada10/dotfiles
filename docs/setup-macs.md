@@ -324,9 +324,9 @@ the apply after pulling scripts, and the LaunchAgent
 `com.carlosetejada.layout-hud` keeps it running. Hammerspoon asks for it with
 a distributed notification, and logs each one as `HUD: <layout>` in its
 console; the HUD logs each tile it shows to
-`~/Library/Logs/layout-hud.stderr.log`. A change shows only when Hammerspoon
-knew the layout before it, so whenever it doesn't (at start, and after a
-Space switch or a screen change) it has Amethyst re-tile to report it.
+`~/Library/Logs/layout-hud.stderr.log`. ⌥⌃I has Amethyst re-tile the focused
+Space and shows the layout it reports, rather than the last one Hammerspoon
+caught in the log, which can be missing or out of date after a Space switch.
 
 The first time each runs, allow Amethyst and Hammerspoon under System Settings
 → Privacy & Security → Accessibility: Hammerspoon presses the layout keys.

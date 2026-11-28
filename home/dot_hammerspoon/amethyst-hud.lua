@@ -12,23 +12,23 @@
 -- hs.settings; after that it never sets a layout for that Space again.
 -- Amethyst remembers each Space's layout itself, across switches and
 -- restarts, so a layout changed by hand stays. A change within a Space shows
--- the HUD, which needs the layout that was on before it. For a moment after
--- a Space switch or a screen change the log is ignored: Amethyst's lines for
--- the old Space can land after macOS already reports the new one. Those
--- ignored lines are the new Space's only report, so at start and after every
--- pause, Hammerspoon asks Amethyst to re-tile the focused Space, so it
--- reports its layout again.
+-- the HUD. For a moment after a Space switch the log is ignored: Amethyst's
+-- lines for the old Space can land after macOS already reports the new one.
+-- Then, on a Space not yet set, Hammerspoon asks Amethyst to re-tile, so it
+-- reports the Space's layout.
 --
 -- Amethyst re-tiles when a window closes only if macOS says it was
 -- destroyed. Electron apps such as Beeper hide a window on close instead, so
 -- its slot stayed empty. Any window that's destroyed or stops being visible
 -- has Hammerspoon ask Amethyst to re-tile.
 --
--- ⌥⌃I shows the HUD on request: the layout last reported, or, when there's
--- none or Amethyst hasn't reported since a pause, the one it reports to a
--- re-tile once the pause is over, and the Space's default if nothing
--- answers. ⌥⌃/ restarts Amethyst with its log on. Every HUD shown is
--- a line in Hammerspoon's console.
+-- ⌥⌃I asks Amethyst to re-tile the focused Space and shows the layout it
+-- reports, so the HUD never depends on what Hammerspoon last caught in the
+-- log (a Space's report often lands in the pause and is dropped). Pressed in
+-- the pause, it waits for the pause to end; with no window to tile, or no
+-- answer in half a second, it shows the last layout seen or the Space's
+-- default. ⌥⌃/ restarts Amethyst with its log on. Every HUD shown is a line
+-- in Hammerspoon's console.
 
 local M = {}
 
@@ -64,9 +64,6 @@ local current = {} -- space id -> the layout Amethyst last reported there
 local pending = {} -- space id -> the layout just asked of Amethyst
 local settleUntil = 0
 local showNext -- space id whose next report ⌥⌃I is waiting to show
--- From a pause until Amethyst's first report after it, what's known may be
--- out of date.
-local refreshing = false
 
 local function uid()
     return hs.execute("/usr/bin/id -u"):gsub("%s+", "")
@@ -133,7 +130,6 @@ end
 local function onReport(report)
     if not KEYS[report.layout] then return end
     if hs.timer.secondsSinceEpoch() < settleUntil then return end
-    refreshing = false
     local screen = screenFor(report)
     local id, key, want = slot(screen)
     if not id then return end
@@ -223,26 +219,23 @@ M.appWatcher = hs.application.watcher.new(function(_, event, app)
     end
 end):start()
 
--- At start and after the pause, the focused Space is asked for its layout:
--- Amethyst's lines for it came during the pause, and nothing may re-tile it
--- after.
-local function askLayout()
+-- After the pause, a Space not yet set is asked for its layout: Amethyst's
+-- lines for it came during the pause, and nothing may re-tile it after.
+local function askUnseeded()
     local screen = hs.screen.mainScreen()
-    if slot(screen) and focusedOn(screen) then retile() else refreshing = false end
+    local _, key, want = slot(screen)
+    if key and want and not seeded[key] and focusedOn(screen) then retile() end
 end
 
-local function settle()
+M.spaceWatcher = hs.spaces.watcher.new(function()
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
-    refreshing = true
-    hs.timer.doAfter(SETTLE + 0.05, askLayout)
-end
-
-M.spaceWatcher = hs.spaces.watcher.new(settle):start()
+    hs.timer.doAfter(SETTLE + 0.05, askUnseeded)
+end):start()
 
 -- A screen plugged in or out: its Spaces are other Spaces.
 M.screenWatcher = hs.screen.watcher.new(function()
     pending, current = {}, {}
-    settle()
+    settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
 end):start()
 
 M.retileTimer = hs.timer.delayed.new(RETILE_DELAY, retile)
@@ -264,7 +257,7 @@ local function requestHud()
     end
     local screen = hs.screen.mainScreen()
     local id, _, want = slot(screen)
-    if not id or not focusedOn(screen) or (current[id] and not refreshing) then
+    if not id or not focusedOn(screen) then
         return showHud(id and current[id] or want)
     end
     showNext = id
@@ -285,6 +278,5 @@ end)
 
 follow()
 checkAmethyst()
-askLayout()
 
 return M
