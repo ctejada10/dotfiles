@@ -15,8 +15,9 @@
 -- pair; after that it leaves the pair alone, so a layout changed by hand
 -- stays until Amethyst restarts. A Space moved to another screen, as when
 -- the Sony is unplugged, is a new pair and gets that screen's default. A
--- change within a Space shows the HUD. For a moment after a Space switch the log is ignored: Amethyst's
--- lines for the old Space can land after macOS already reports the new one.
+-- change within a Space shows the HUD. For a moment after a Space switch the
+-- log is ignored: Amethyst's lines for the old Space can land after macOS
+-- already reports the new one.
 -- Then, on a Space not yet set, Hammerspoon asks Amethyst to re-tile, so it
 -- reports the Space's layout.
 --
