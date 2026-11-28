@@ -63,7 +63,9 @@ local seeded = hs.settings.get(SEEDED) or {} -- "laptop:2" -> true once set
 local current = {} -- space id -> the layout Amethyst last reported there
 local pending = {} -- space id -> the layout just asked of Amethyst
 local settleUntil = 0
-local showNext -- space id whose next report ⌥⌃I is waiting to show
+-- The ⌥⌃I press waiting for a report, as { id = space id }; a new press or
+-- a Space or screen change replaces it.
+local showNext
 
 local function uid()
     return hs.execute("/usr/bin/id -u"):gsub("%s+", "")
@@ -135,7 +137,7 @@ local function onReport(report)
     if not id then return end
     local before = current[id]
     current[id] = report.layout
-    local asked = showNext == id
+    local asked = showNext ~= nil and showNext.id == id
     if asked then
         showNext = nil
         showHud(report.layout)
@@ -228,13 +230,14 @@ local function askUnseeded()
 end
 
 M.spaceWatcher = hs.spaces.watcher.new(function()
+    showNext = nil
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
     hs.timer.doAfter(SETTLE + 0.05, askUnseeded)
 end):start()
 
 -- A screen plugged in or out: its Spaces are other Spaces.
 M.screenWatcher = hs.screen.watcher.new(function()
-    pending, current = {}, {}
+    pending, current, showNext = {}, {}, nil
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
 end):start()
 
@@ -260,10 +263,11 @@ local function requestHud()
     if not id or not focusedOn(screen) then
         return showHud(id and current[id] or want)
     end
-    showNext = id
+    local request = { id = id }
+    showNext = request
     retile()
     hs.timer.doAfter(0.5, function()
-        if showNext == id then
+        if showNext == request then
             showNext = nil
             showHud(current[id] or want)
         end
