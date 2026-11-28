@@ -204,6 +204,16 @@ local function follow()
     M.tail:start()
 end
 
+-- After the pause, a Space not yet set is asked for its layout: Amethyst's
+-- lines for it came during the pause, and nothing may re-tile it after.
+local function askUnseeded()
+    if hs.timer.secondsSinceEpoch() < settleUntil then return end
+    local screen = hs.screen.mainScreen()
+    if not screen then return end -- no display, as in a clamshell switch
+    local _, key, want = slot(screen)
+    if key and want and not seeded[key] and focusedOn(screen) then retile() end
+end
+
 -- Amethyst started any other way (Sparkle's relaunch, its own menu, a login
 -- item) has no log, so it goes and the LaunchAgent starts it again.
 local function restartAmethyst()
@@ -218,6 +228,10 @@ local function checkAmethyst(app)
         log.i("Amethyst is running without its log; restarting it from its LaunchAgent")
         app:kill()
         hs.timer.doAfter(1, restartAmethyst)
+    else
+        -- Its first lines can come before the launch is seen, and were
+        -- credited to the Amethyst before it.
+        askUnseeded()
     end
 end
 
@@ -230,16 +244,9 @@ M.appWatcher = hs.application.watcher.new(function(_, event, app)
     end
 end):start()
 
--- After the pause, a Space not yet set is asked for its layout: Amethyst's
--- lines for it came during the pause, and nothing may re-tile it after.
-local function askUnseeded()
-    local screen = hs.screen.mainScreen()
-    local _, key, want = slot(screen)
-    if key and want and not seeded[key] and focusedOn(screen) then retile() end
-end
-
 M.spaceWatcher = hs.spaces.watcher.new(function()
-    settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
+    -- A Space switch while a screen change settles keeps the longer pause.
+    settleUntil = math.max(settleUntil, hs.timer.secondsSinceEpoch() + SETTLE)
     hs.timer.doAfter(SETTLE + 0.05, askUnseeded)
 end):start()
 
