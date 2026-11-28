@@ -22,7 +22,13 @@
 -- its slot stayed empty. Any window that's destroyed or stops being visible
 -- has Hammerspoon ask Amethyst to re-tile.
 --
--- ⌥⌃I shows the HUD on request and ⌥⌃/ restarts Amethyst with its log on.
+-- ⌥⌃I asks Amethyst to re-tile the focused Space and shows the layout it
+-- reports, so the HUD never depends on what Hammerspoon last caught in the
+-- log (a Space's report often lands in the pause and is dropped). Pressed in
+-- the pause, it waits for the pause to end; with no window to tile, or no
+-- answer in half a second, it shows the last layout seen or the Space's
+-- default. ⌥⌃/ restarts Amethyst with its log on. Every HUD shown is a line
+-- in Hammerspoon's console.
 
 local M = {}
 
@@ -57,13 +63,18 @@ local seeded = hs.settings.get(SEEDED) or {} -- "laptop:2" -> true once set
 local current = {} -- space id -> the layout Amethyst last reported there
 local pending = {} -- space id -> the layout just asked of Amethyst
 local settleUntil = 0
+-- The ⌥⌃I press waiting for a report, as { id = space id }; a new press or
+-- a Space or screen change replaces it.
+local showNext
 
 local function uid()
     return hs.execute("/usr/bin/id -u"):gsub("%s+", "")
 end
 
 local function showHud(layout)
-    if layout then hs.distributednotifications.post(HUD_NOTE, layout) end
+    if not layout then return end
+    log.i("HUD: " .. layout)
+    hs.distributednotifications.post(HUD_NOTE, layout)
 end
 
 local function profile(screen)
@@ -126,6 +137,11 @@ local function onReport(report)
     if not id then return end
     local before = current[id]
     current[id] = report.layout
+    local asked = showNext ~= nil and showNext.id == id
+    if asked then
+        showNext = nil
+        showHud(report.layout)
+    end
 
     if pending[id] then
         if report.layout == pending[id] then
@@ -153,7 +169,7 @@ local function onReport(report)
         return
     end
 
-    if before and report.layout ~= before then showHud(report.layout) end
+    if not asked and before and report.layout ~= before then showHud(report.layout) end
 end
 
 -- Lines come in chunks that can end mid-line.
@@ -214,13 +230,14 @@ local function askUnseeded()
 end
 
 M.spaceWatcher = hs.spaces.watcher.new(function()
+    showNext = nil
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
     hs.timer.doAfter(SETTLE + 0.05, askUnseeded)
 end):start()
 
 -- A screen plugged in or out: its Spaces are other Spaces.
 M.screenWatcher = hs.screen.watcher.new(function()
-    pending, current = {}, {}
+    pending, current, showNext = {}, {}, nil
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
 end):start()
 
@@ -235,10 +252,29 @@ M.trim = hs.timer.doEvery(600, function()
     if size and size > LOG_LIMIT then io.open(LOG, "w"):close() end
 end)
 
-M.showKey = hs.hotkey.bind(MODS, "i", function()
-    local id, _, want = slot(hs.screen.mainScreen())
-    showHud(id and current[id] or want)
-end)
+local function requestHud()
+    local wait = settleUntil - hs.timer.secondsSinceEpoch()
+    if wait > 0 then
+        hs.timer.doAfter(wait + 0.05, requestHud)
+        return
+    end
+    local screen = hs.screen.mainScreen()
+    local id, _, want = slot(screen)
+    if not id or not focusedOn(screen) then
+        return showHud(id and current[id] or want)
+    end
+    local request = { id = id }
+    showNext = request
+    retile()
+    hs.timer.doAfter(0.5, function()
+        if showNext == request then
+            showNext = nil
+            showHud(current[id] or want)
+        end
+    end)
+end
+
+M.showKey = hs.hotkey.bind(MODS, "i", requestHud)
 M.restartKey = hs.hotkey.bind(MODS, "/", function()
     pending, current = {}, {}
     restartAmethyst()

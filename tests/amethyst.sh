@@ -2,8 +2,8 @@
 # Amethyst's config and the macOS shortcuts it leans on: every key bound once,
 # no built-in key left to come back, every layout it names exists, and the
 # Switch to Desktop shortcuts match the Spaces it throws windows to. Then the
-# layouts' log lines and Hammerspoon's keys and defaults agree with it. Reads
-# only this repo.
+# layouts' log lines and Hammerspoon's keys and defaults agree with it, and
+# Hammerspoon's module runs as it should under a mock. Reads only this repo.
 #
 #   bash tests/amethyst.sh
 
@@ -93,6 +93,18 @@ for check in "silent:reports itself in Amethyst's log under its own key" \
   got=$(sed -n "s/^$name=//p" <<< "$hud")
   [ -z "$got" ] && pass "every layout $what" || fail "every layout $what" "$got"
 done
+
+section "Hammerspoon's module, under a mocked Hammerspoon"
+# tests/fixtures/hammerspoon: a fake clock and a fake Amethyst that answers
+# its keys with log lines, in Lua through lupa.
+if mock=$(cd "$REPO" && uv run --quiet --no-project --with lupa==2.8 python3 -I \
+    tests/fixtures/hammerspoon/run.py "$REPO/home/dot_hammerspoon" 2>&1); then
+  while IFS=$'\t' read -r verdict name detail; do
+    [ "$verdict" = ok ] && pass "$name" || fail "$name" "$detail"
+  done <<< "$mock"
+else
+  fail "the mocked Hammerspoon runs" "$mock"
+fi
 
 section "the Switch to Desktop shortcuts"
 # Desktop n is symbolic hot key 117 + n.
