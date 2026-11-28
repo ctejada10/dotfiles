@@ -217,9 +217,9 @@ M.appWatcher = hs.application.watcher.new(function(_, event, app)
     end
 end):start()
 
--- After the pause, the focused Space is asked for its layout when it isn't
--- known or isn't set: Amethyst's lines for it came during the pause, and
--- nothing may re-tile it after.
+-- At start and after the pause, the focused Space is asked for its layout
+-- when it isn't known or isn't set: Amethyst's lines for it came during the
+-- pause, and nothing may re-tile it after.
 local function askUnknown()
     local screen = hs.screen.mainScreen()
     local id, key, want = slot(screen)
