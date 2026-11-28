@@ -32,7 +32,10 @@ end
 
 local byKey = { d = "center", v = "grid", b = "bsp-left", t = "tall-left", f = "float" }
 function T.press(key) -- the user pressing an Amethyst key
-    at(0.05, function()
+    local lost = T.loseNext -- a key Amethyst never answers
+    T.loseNext = false
+    at(T.delay or 0.05, function()
+        if lost then return end
         if byKey[key] then T.layout[T.space] = byKey[key] end
         if T.hasWindow then T.report(T.layout[T.space]) end
     end)

@@ -44,6 +44,18 @@ S["the key re-tiles once per press, and only then"] = function()
     return keys(), ","
 end
 
+S["a second press isn't cut short by the first one's wait"] = function()
+    T.press("v"); T.advance(1); posts()
+    T.loseNext = true; T.hotkeys.i(); T.advance(0.4)
+    T.delay = 0.2; T.layout[2] = "float"; T.hotkeys.i(); T.advance(2)
+    return posts(), "float"
+end
+S["the key, then a switch before Amethyst answers, shows nothing stale"] = function()
+    T.press("v"); T.advance(1); posts()
+    T.hotkeys.i(); T.advance(0.01); T.switchSpace(3); T.advance(2)
+    return posts(), ""
+end
+
 -- Unchanged
 
 S["Space switches and a start press nothing"] = function()
