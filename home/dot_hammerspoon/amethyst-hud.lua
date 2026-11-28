@@ -25,7 +25,7 @@
 -- has Hammerspoon ask Amethyst to re-tile.
 --
 -- ⌥⌃I shows the HUD on request: the layout last reported, or, when there's
--- none or the key came during a pause, the one Amethyst reports to a
+-- none or Amethyst hasn't reported since a pause, the one it reports to a
 -- re-tile once the pause is over, and the Space's default if nothing
 -- answers. ⌥⌃/ restarts Amethyst with its log on. Every HUD shown is
 -- a line in Hammerspoon's console.
@@ -64,6 +64,9 @@ local current = {} -- space id -> the layout Amethyst last reported there
 local pending = {} -- space id -> the layout just asked of Amethyst
 local settleUntil = 0
 local showNext -- space id whose next report ⌥⌃I is waiting to show
+-- From a pause until Amethyst's first report after it, what's known may be
+-- out of date.
+local refreshing = false
 
 local function uid()
     return hs.execute("/usr/bin/id -u"):gsub("%s+", "")
@@ -130,12 +133,14 @@ end
 local function onReport(report)
     if not KEYS[report.layout] then return end
     if hs.timer.secondsSinceEpoch() < settleUntil then return end
+    refreshing = false
     local screen = screenFor(report)
     local id, key, want = slot(screen)
     if not id then return end
     local before = current[id]
     current[id] = report.layout
-    if showNext == id then
+    local asked = showNext == id
+    if asked then
         showNext = nil
         showHud(report.layout)
     end
@@ -166,7 +171,7 @@ local function onReport(report)
         return
     end
 
-    if before and report.layout ~= before then showHud(report.layout) end
+    if not asked and before and report.layout ~= before then showHud(report.layout) end
 end
 
 -- Lines come in chunks that can end mid-line.
@@ -223,11 +228,12 @@ end):start()
 -- after.
 local function askLayout()
     local screen = hs.screen.mainScreen()
-    if slot(screen) and focusedOn(screen) then retile() end
+    if slot(screen) and focusedOn(screen) then retile() else refreshing = false end
 end
 
 local function settle()
     settleUntil = hs.timer.secondsSinceEpoch() + SETTLE
+    refreshing = true
     hs.timer.doAfter(SETTLE + 0.05, askLayout)
 end
 
@@ -250,16 +256,15 @@ M.trim = hs.timer.doEvery(600, function()
     if size and size > LOG_LIMIT then io.open(LOG, "w"):close() end
 end)
 
--- fresh: the key came during a pause, so what's known may be out of date.
-local function requestHud(fresh)
+local function requestHud()
     local wait = settleUntil - hs.timer.secondsSinceEpoch()
     if wait > 0 then
-        hs.timer.doAfter(wait + 0.05, function() requestHud(true) end)
+        hs.timer.doAfter(wait + 0.05, requestHud)
         return
     end
     local screen = hs.screen.mainScreen()
     local id, _, want = slot(screen)
-    if not id or (current[id] and not fresh) or not focusedOn(screen) then
+    if not id or not focusedOn(screen) or (current[id] and not refreshing) then
         return showHud(id and current[id] or want)
     end
     showNext = id
@@ -272,7 +277,7 @@ local function requestHud(fresh)
     end)
 end
 
-M.showKey = hs.hotkey.bind(MODS, "i", function() requestHud(false) end)
+M.showKey = hs.hotkey.bind(MODS, "i", requestHud)
 M.restartKey = hs.hotkey.bind(MODS, "/", function()
     pending, current = {}, {}
     restartAmethyst()
