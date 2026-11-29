@@ -1,121 +1,226 @@
 {{- if and (eq .role "laptop") (not .ci) -}}
 #!/bin/bash
 # Installs Amethyst, the laptop's tiling window manager, from Carlos's fork
-# (ctejada10/Amethyst): the release pins.yaml names, into
-# /Applications/Amethyst.app, when the app there isn't that release. Each
-# fork build carries its release tag in its Info.plist (AmethystForkTag),
-# which stock Amethyst lacks. The zip is checked against its sha256 and the
-# app inside against the tag before anything is replaced. It runs before
-# the settings script, which makes it a login item. A failed download or
-# check says so, leaves the app as it was, and the next apply tries again.
+# (ctejada10/Amethyst): the release pins.yaml names, as the app in
+# Applications, when the app there isn't that release. Each fork build
+# carries its release tag in its Info.plist (AmethystForkTag), which stock
+# Amethyst lacks, and is signed. The zip is checked against its sha256, and
+# the app inside against the tag and its signature, before anything changes.
 #
-# The first install also ends the old setup: the LaunchAgents that ran
-# stock Amethyst with its log on and the layout HUD are stopped, and
-# Homebrew's amethyst and hammerspoon casks are uninstalled, so brew can't
-# put stock Amethyst back over the fork. The apply removes their files
-# (.chezmoiremove).
+# Then it ends the old setup, and only then: the LaunchAgents that ran stock
+# Amethyst and the layout HUD are stopped, Homebrew's amethyst and
+# hammerspoon casks uninstalled, so brew can't put stock Amethyst back over
+# the fork, and their files removed. Last, the fork becomes a login item.
+#
+# A failed download or check changes nothing. A failure while replacing the
+# app puts the old one back and starts it again. Either way the script
+# fails, and the next apply tries again. With DOTFILES_CHECK=1 it says what
+# it would do and changes nothing.
 
 set -uo pipefail
 SCRIPT=amethyst
 {{ template "script-lib.sh" . }}
+# tests/amethyst.sh points it into a throwaway folder.
+app=${DOTFILES_AMETHYST_APP:-/Applications/Amethyst.app}
 {{- $pin := .pins.amethyst }}
 {{- if or (eq $pin.tag "PLACEHOLDER") (eq $pin.sha256 "PLACEHOLDER") }}
 
-say "the Amethyst fork isn't installed: pins.yaml names no release of it yet"
+say "the Amethyst fork isn't installed: pins.yaml names no release of it yet, so $app and the old setup are left as they are"
 exit 0
 {{- else }}
 
 tag={{ $pin.tag | squote }}
 sha256={{ $pin.sha256 | squote }}
 url={{ printf "https://github.com/%s/releases/download/%s/Amethyst.zip" $pin.repo $pin.tag | squote }}
-app=/Applications/Amethyst.app
+CHECK="${DOTFILES_CHECK:-0}"
 domain="gui/$(id -u)"
 caskroom="${HOMEBREW_PREFIX:-/opt/homebrew}/Caskroom"
+agent=com.carlosetejada.amethyst
+# What the old setup left in the home folder.
+retired=(.hammerspoon "Library/Application Support/Amethyst/Layouts/float.js"
+  Library/LaunchAgents/com.carlosetejada.amethyst.plist
+  Library/LaunchAgents/com.carlosetejada.layout-hud.plist .local/bin/layout-hud
+  Library/Logs/amethyst.log Library/Logs/amethyst Library/Logs/layout-hud
+  Library/Logs/layout-hud.stderr.log)
 relaunch=0
+tmp=""
+trap 'rm -rf "$tmp"' EXIT
 
 tag_of() { /usr/libexec/PlistBuddy -c 'Print :AmethystForkTag' "$1/Contents/Info.plist" 2>/dev/null; }
+# The pinned release, signed and whole.
+is_fork() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(tag_of "$1")" = "$tag" ] && codesign --verify --strict "$1" >/dev/null 2>&1; }
 running() { pgrep -x Amethyst >/dev/null 2>&1; }
+loaded() { launchctl print "$domain/$1" >/dev/null 2>&1; }
+stock_cask() { [ -d "$caskroom/amethyst" ] && command -v brew >/dev/null 2>&1; }
+gone_within() { local i; for ((i = 0; i < $1; i++)); do running || return 0; sleep 1; done; ! running; }
+# Bootout returns before launchd lets go of a running job, and launchd kills
+# the job 20 seconds after asking it to stop.
+stop_agent() {
+  local i
+  launchctl bootout "$domain/$1" 2>/dev/null
+  for ((i = 0; i < 30; i++)); do loaded "$1" || return 0; sleep 1; done
+  ! loaded "$1"
+}
 
-# The old LaunchAgents may still be loaded after the apply removed their
-# plists. Stopping com.carlosetejada.amethyst stops stock Amethyst with it.
-for label in com.carlosetejada.amethyst com.carlosetejada.layout-hud; do
-  launchctl print "$domain/$label" >/dev/null 2>&1 || continue
-  running && relaunch=1
-  if launchctl bootout "$domain/$label" 2>/dev/null; then
-    say "stopped the old LaunchAgent $label"
-  else
-    warn "couldn't stop the old LaunchAgent $label; run: launchctl bootout $domain/$label"
-  fi
-done
-if [ -d "$caskroom/hammerspoon" ] && command -v brew >/dev/null 2>&1; then
-  pkill -x Hammerspoon 2>/dev/null
-  if brew uninstall --cask hammerspoon >/dev/null 2>&1; then
-    say "uninstalled Hammerspoon: the fork does what it did for Amethyst"
-  else
-    warn "couldn't uninstall Hammerspoon; run: brew uninstall --cask hammerspoon"
-  fi
-fi
-
-install() {
-  local tmp got
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/amethyst.XXXXXX") || return 1
-  # shellcheck disable=SC2064 # $tmp is fixed now
-  trap "rm -rf '$tmp'" EXIT
-  if ! curl -fsSL --retry 2 --connect-timeout 20 --max-time 600 -o "$tmp/Amethyst.zip" "$url"; then
-    warn "FAILED to download Amethyst $tag from $url; the next apply tries again"
+# Downloads the release into $tmp and checks it. Changes nothing else.
+fetch() {
+  local got
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/amethyst.XXXXXX") || { tmp=""; return 1; }
+  if ! curl -fsSL --retry 2 --connect-timeout 20 --max-time 600 --max-filesize 100000000 \
+      -o "$tmp/Amethyst.zip" "$url"; then
+    warn "FAILED to download Amethyst $tag from $url. Nothing was changed."
     return 1
   fi
   got=$(shasum -a 256 "$tmp/Amethyst.zip" | awk '{print $1}')
   if [ "$got" != "$sha256" ]; then
-    warn "FAILED: the Amethyst $tag download's sha256 is $got, not the $sha256 pins.yaml names. Nothing was installed."
+    warn "FAILED: the Amethyst $tag download's sha256 is $got, not the $sha256 pins.yaml names. Nothing was changed."
     return 1
   fi
-  if ! ditto -x -k "$tmp/Amethyst.zip" "$tmp/unzipped" || [ ! -d "$tmp/unzipped/Amethyst.app" ]; then
-    warn "FAILED to unzip Amethyst $tag: the zip holds no Amethyst.app"
+  if ! ditto -x -k "$tmp/Amethyst.zip" "$tmp/unzipped" || [ -L "$tmp/unzipped/Amethyst.app" ] \
+      || [ ! -d "$tmp/unzipped/Amethyst.app" ]; then
+    warn "FAILED to unzip Amethyst $tag: the zip holds no Amethyst.app folder. Nothing was changed."
     return 1
   fi
-  got=$(tag_of "$tmp/unzipped/Amethyst.app")
-  if [ "$got" != "$tag" ]; then
-    warn "FAILED: the Amethyst in the $tag release says it's ${got:-no fork release}. Nothing was installed."
+  if ! is_fork "$tmp/unzipped/Amethyst.app"; then
+    got=$(tag_of "$tmp/unzipped/Amethyst.app")
+    warn "FAILED: the Amethyst in the $tag release says it's ${got:-no fork release}, or its signature doesn't verify. Nothing was changed."
     return 1
   fi
+}
 
-  # Quit it cleanly, so it saves what it keeps, before its app is replaced.
-  if running; then
-    relaunch=1
-    timeout_run 10 osascript -e "tell application \"$app\" to quit" >/dev/null 2>&1
-    for _ in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 1; done
-    pkill -x Amethyst 2>/dev/null
-  fi
-  # Stock Amethyst from Homebrew: uninstalling the cask removes its app.
-  if [ -d "$caskroom/amethyst" ] && command -v brew >/dev/null 2>&1; then
-    if brew uninstall --cask amethyst >/dev/null 2>&1; then
-      say "uninstalled Homebrew's stock Amethyst"
-    else
-      warn "FAILED to uninstall Homebrew's stock Amethyst, so the fork isn't installed; run: brew uninstall --cask amethyst"
+# Stops the old LaunchAgent, which would start stock Amethyst again, and
+# Amethyst, waiting a bounded time for it to exit.
+stop_amethyst() {
+  if loaded "$agent"; then
+    running && relaunch=1
+    if ! stop_agent "$agent"; then
+      warn "FAILED to stop the old LaunchAgent $agent, so Amethyst wasn't replaced; run: launchctl bootout $domain/$agent"
       return 1
     fi
+    say "stopped the old LaunchAgent $agent"
   fi
-  if [ -e "$app" ] && ! mv "$app" "$tmp/previous.app"; then
+  running || return 0
+  relaunch=1
+  # Quit cleanly first, so it saves what it keeps.
+  timeout_run 10 osascript -e "tell application \"$app\" to quit" >/dev/null 2>&1
+  gone_within 10 && return 0
+  pkill -x Amethyst 2>/dev/null
+  gone_within 5 && return 0
+  warn "FAILED: Amethyst didn't quit, so it wasn't replaced"
+  return 1
+}
+
+# Takes out whatever is at $app and puts back the app that was there before,
+# if there was one. Should that fail, the old app is kept where it is.
+restore() {
+  if { [ -e "$app" ] || [ -L "$app" ]; } && ! mv "$app" "$tmp/rejected.app"; then
+    warn "FAILED to take out the new Amethyst. The old one is in $tmp/previous.app"
+    tmp=""; return 1
+  fi
+  [ -e "$tmp/previous.app" ] || return 0
+  if mv "$tmp/previous.app" "$app"; then
+    say "put the old Amethyst back"
+  else
+    warn "FAILED to put the old Amethyst back. It's in $tmp/previous.app; move it to $app"
+    tmp=""; return 1
+  fi
+}
+
+install() {
+  fetch || return 1
+  stop_amethyst || return 1
+  if { [ -e "$app" ] || [ -L "$app" ]; } && ! mv "$app" "$tmp/previous.app"; then
     warn "FAILED to move the old $app aside, so the fork isn't installed"
     return 1
   fi
-  if ! mv "$tmp/unzipped/Amethyst.app" "$app"; then
-    [ -e "$tmp/previous.app" ] && mv "$tmp/previous.app" "$app"
-    warn "FAILED to put Amethyst $tag in /Applications; the old app is back if there was one"
-    return 1
+  # Uninstalling the cask deletes the app where it was, so it runs while
+  # that is moved aside: Homebrew then only forgets the cask (--force,
+  # because its app is missing).
+  if stock_cask; then
+    if brew uninstall --cask --force amethyst >/dev/null 2>&1; then
+      say "uninstalled Homebrew's stock Amethyst"
+    else
+      warn "FAILED to uninstall Homebrew's stock Amethyst, so the fork isn't installed"
+      restore; return 1
+    fi
+  fi
+  if ! mv "$tmp/unzipped/Amethyst.app" "$app" || ! is_fork "$app"; then
+    warn "FAILED to put Amethyst $tag in place"
+    restore; return 1
   fi
   say "installed Amethyst $tag, the fork. Allow it under System Settings → Privacy & Security → Accessibility if it asks."
   relaunch=1
 }
 
-[ "$(tag_of "$app")" = "$tag" ] || install
+# Each step runs only for what's still there, so one that failed is tried
+# again on the next apply.
+end_old_setup() {
+  local label f
+  for label in "$agent" com.carlosetejada.layout-hud; do
+    loaded "$label" || continue
+    if [ "$CHECK" = 1 ]; then say "would stop the old LaunchAgent $label"; continue; fi
+    [ "$label" = "$agent" ] && running && relaunch=1
+    if ! stop_agent "$label"; then
+      warn "couldn't stop the old LaunchAgent $label; run: launchctl bootout $domain/$label"
+    else
+      say "stopped the old LaunchAgent $label"
+    fi
+  done
+  if [ -d "$caskroom/hammerspoon" ] && command -v brew >/dev/null 2>&1; then
+    if [ "$CHECK" = 1 ]; then
+      say "would uninstall Hammerspoon"
+    else
+      pkill -x Hammerspoon 2>/dev/null
+      if brew uninstall --cask hammerspoon >/dev/null 2>&1; then
+        say "uninstalled Hammerspoon: the fork does what it did for Amethyst"
+      else
+        warn "couldn't uninstall Hammerspoon; run: brew uninstall --cask hammerspoon"
+      fi
+    fi
+  fi
+  for f in "${retired[@]}"; do
+    { [ -e "$HOME/$f" ] || [ -L "$HOME/$f" ]; } || continue
+    if [ "$CHECK" = 1 ]; then say "would remove ~/$f"; continue; fi
+    if rm -rf "${HOME:?}/$f"; then say "removed ~/$f"; else warn "couldn't remove ~/$f"; fi
+  done
+}
+
+# Amethyst starts at login from a login item, as its own menu would add it.
+# System Events answers for the login items; the first time, macOS asks
+# whether this terminal may control it.
+login_item() {
+  local items
+  if ! items=$(timeout_run 20 osascript -e 'tell application "System Events" to get the path of every login item' 2>&1); then
+    warn "couldn't read the login items, so Amethyst may not start at login ($items). This terminal may need to be allowed to control System Events; the next apply tries again."
+  elif tr ',' '\n' <<< "$items" | sed 's/^ *//' | grep -qxF "$app"; then
+    :
+  elif [ "$CHECK" = 1 ]; then
+    say "would start Amethyst at login"
+  elif timeout_run 20 osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$app\", hidden:false}" >/dev/null 2>&1; then
+    say "set Amethyst to start at login"
+  else
+    warn "couldn't make Amethyst a login item"
+  fi
+}
+
+status=0
+if is_fork "$app" && ! stock_cask; then
+  :
+elif [ "$CHECK" = 1 ]; then
+  say "would install Amethyst $tag from $url in place of $app, then end the old setup"
+else
+  install || status=1
+fi
+if [ "$status" = 0 ]; then
+  end_old_setup
+  if [ "$CHECK" = 1 ] && ! is_fork "$app"; then say "would start Amethyst at login"; else login_item; fi
+fi
 
 # Started again when this stopped it or it's new, if anyone is logged in at
 # the Mac to see it.
-if [ "$relaunch" = 1 ] && [ -d "$app" ] && ! running && launchctl print "$domain" >/dev/null 2>&1; then
-  open "$app" || warn "couldn't start Amethyst; open it from /Applications"
+if [ "$CHECK" != 1 ] && [ "$relaunch" = 1 ] && [ -d "$app" ] && ! running && launchctl print "$domain" >/dev/null 2>&1; then
+  open "$app" || warn "couldn't start Amethyst; open $app"
 fi
-exit 0
+exit "$status"
 {{- end }}
 {{ end -}}

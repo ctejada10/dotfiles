@@ -3,8 +3,9 @@
 # no built-in key left to come back, every layout it names exists, each
 # Space's default is in its list, and the Switch to Desktop shortcuts match
 # the Spaces it throws windows to. Then the apps pinned to Spaces, from a
-# copy of the laptop's com.apple.spaces, and the fork's installer as each
-# role renders it. Never reads or writes this Mac's settings.
+# copy of the laptop's com.apple.spaces, and the fork's installer, run on a
+# throwaway laptop with stand-ins for every tool that would change this Mac.
+# Never reads or writes this Mac's settings.
 #
 #   bash tests/amethyst.sh
 
@@ -162,35 +163,233 @@ out=$(python3 -I "$pins" < "$T/three.plist" 2>&1); code=$?
 [ "$code" -ne 0 ] && grep -q '3 ' <<< "$out" && ! grep -q '=FS' <<< "$out" \
   && pass "refuses with fewer than four desktops, and says how many" || fail "refuses with fewer than four desktops, and says how many" "exit $code: $out"
 
-grep -q 'space-pins.py' "$REPO/home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl" \
-  && pass "the settings script writes them" || fail "the settings script writes them"
+# A Main display with no Spaces listed is still the one read: it never falls
+# back to another display's desktops.
+edit "$fixture" "$T/mainempty.plist" "mons[0]['Spaces'] = []; mons.reverse(); mons[0]['Spaces'] = [{'type': 0, 'uuid': 'X%d' % i} for i in range(5)]"
+out=$(python3 -I "$pins" < "$T/mainempty.plist" 2>&1); code=$?
+[ "$code" -ne 0 ] && grep -q ' 0 ' <<< "$out" && ! grep -q '=' <<< "$out" \
+  && pass "reads Main even when it lists no desktops" || fail "reads Main even when it lists no desktops" "exit $code: $out"
+
+# The settings script counts the Spaces it adds with the same code, so the
+# count and the pins read the same display.
+edit "$fixture" "$T/mainfew.plist" "mons[0]['Spaces'] = mons[0]['Spaces'][:3]; mons.insert(0, {'Display Identifier': 'ABCD', 'Spaces': [{'type': 0, 'uuid': 'X%d' % i} for i in range(5)]})"
+c5=$(python3 -I "$pins" count < "$fixture" 2>&1) c3=$(python3 -I "$pins" count < "$T/mainfew.plist" 2>&1)
+[ "$c5" = 5 ] && [ "$c3" = 3 ] && pass "counts the main display's desktops" || fail "counts the main display's desktops" "fixture: $c5; main with 3: $c3"
+settings=$REPO/home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl
+grep -q '"$pins_py" count' "$settings" && ! grep -q 'Monitors' "$settings" \
+  && pass "the settings script counts Spaces with them" || fail "the settings script counts Spaces with them"
+
+# Malformed input stops it with one line, before any pin is printed.
+malformed() { # <what> <python edit of d and mons>
+  edit "$fixture" "$T/bad.plist" "$2"
+  out=$(python3 -I "$pins" < "$T/bad.plist" 2>&1); code=$?
+  [ "$code" -ne 0 ] && [ "$(wc -l <<< "$out" | tr -d ' ')" = 1 ] && grep -q 'malformed' <<< "$out" && ! grep -q '=' <<< "$out" \
+    && pass "refuses $1" || fail "refuses $1" "exit $code: $out"
+}
+malformed "a desktop with no UUID" "del mons[0]['Spaces'][1]['uuid']"
+malformed "a desktop whose UUID isn't one" "mons[0]['Spaces'][2]['uuid'] = 'not-a-uuid'"
+malformed "a desktop past the first whose UUID is empty" "mons[0]['Spaces'][1]['uuid'] = ''"
+malformed "a UUID that isn't a string" "mons[0]['Spaces'][3]['uuid'] = 7"
+malformed "a pin whose app has an =" "d['app-bindings']['com.example=x'] = ''"
+malformed "a pin with a newline" "d['app-bindings']['com.example.mine'] = 'a\nb'"
+malformed "a pin that isn't a string" "d['app-bindings']['com.example.mine'] = 3"
+malformed "app-bindings that aren't a dictionary" "d['app-bindings'] = ['x']"
+malformed "Monitors that aren't a list" "d['SpacesDisplayConfiguration']['Management Data']['Monitors'] = 'x'"
+out=$(printf 'not a plist' | python3 -I "$pins" 2>&1); code=$?
+[ "$code" -ne 0 ] && [ "$(wc -l <<< "$out" | tr -d ' ')" = 1 ] && grep -q 'malformed' <<< "$out" \
+  && pass "refuses input that isn't a plist" || fail "refuses input that isn't a plist" "exit $code: $out"
+
+grep -q 'space-pins.py' "$settings" && pass "the settings script writes them" || fail "the settings script writes them"
 
 section "the fork's installer"
+# Run against a throwaway laptop: the app path, the home folder, Homebrew's
+# prefix and TMPDIR all point into $T, and curl, brew, launchctl, pgrep,
+# pkill, osascript, open, codesign, mv and sleep are stand-ins on PATH that
+# keep their state in files. Nothing reaches /Applications or this Mac's
+# services.
 if [ "$(uname)" = Darwin ]; then
-  sha=$(printf 'a%.0s' $(seq 64))
-  real='{"pins":{"amethyst":{"repo":"ctejada10/Amethyst","tag":"v0.25.0-ct.1","sha256":"'$sha'"}}}'
+  ftag=v0.25.0-ct.1
+  # mkapp <dir> <AmethystForkTag, or "" for stock> [bad]: codesign's
+  # stand-in rejects an app that holds Contents/bad-signature.
+  mkapp() {
+    mkdir -p "$1/Contents"
+    python3 -I -c 'import plistlib, sys
+d = {"CFBundleIdentifier": "com.amethyst.Amethyst"}
+if sys.argv[2]: d["AmethystForkTag"] = sys.argv[2]
+plistlib.dump(d, open(sys.argv[1] + "/Contents/Info.plist", "wb"))' "$1" "$2"
+    [ "${3:-}" = bad ] && touch "$1/Contents/bad-signature"
+    return 0
+  }
+  Z=$T/zips; mkdir -p "$Z/good" "$Z/badsig" "$Z/link"
+  mkapp "$Z/good/Amethyst.app" "$ftag" && ditto -c -k --keepParent "$Z/good/Amethyst.app" "$Z/good.zip"
+  mkapp "$Z/badsig/Amethyst.app" "$ftag" bad && ditto -c -k --keepParent "$Z/badsig/Amethyst.app" "$Z/badsig.zip"
+  mkapp "$Z/link/real.app" "$ftag" && ln -s "$Z/link/real.app" "$Z/link/Amethyst.app" \
+    && (cd "$Z/link" && zip -qy ../link.zip Amethyst.app)
+  sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+
   sandbox laptop >/dev/null 2>&1
-  placeholder=$(cz execute-template < "$installer" 2>&1)
-  pinned=$(cz --override-data "$real" execute-template < "$installer" 2>&1)
+  render() { # <out> [sha256]: the installer with no release pinned, or this one
+    if [ -z "${2:-}" ]; then cz execute-template < "$installer" > "$1" 2>&1; return; fi
+    cz --override-data '{"pins":{"amethyst":{"repo":"ctejada10/Amethyst","tag":"'$ftag'","sha256":"'$2'"}}}' \
+      execute-template < "$installer" > "$1" 2>&1
+  }
+  render "$T/placeholder.sh"
+  render "$T/good.sh" "$(sha_of "$Z/good.zip")"
+  render "$T/wronghash.sh" "$(printf 'a%.0s' $(seq 64))"
+  render "$T/badsig.sh" "$(sha_of "$Z/badsig.zip")"
+  render "$T/link.sh" "$(sha_of "$Z/link.zip")"
   cleanup_sandbox
-  grep -q "no release" <<< "$placeholder" && ! grep -q 'curl' <<< "$placeholder" \
-    && pass "with the release still a placeholder, says so and downloads nothing" \
-    || fail "with the release still a placeholder, says so and downloads nothing" "$placeholder"
-  grep -qF 'https://github.com/ctejada10/Amethyst/releases/download/v0.25.0-ct.1/Amethyst.zip' <<< "$pinned" \
-    && grep -qF "tag='v0.25.0-ct.1'" <<< "$pinned" && grep -qF "$sha" <<< "$pinned" \
-    && grep -qF ':AmethystForkTag' <<< "$pinned" \
-    && pass "with a release, downloads it and checks its sha256 and fork tag" \
-    || fail "with a release, downloads it and checks its sha256 and fork tag" "$pinned"
-  printf '%s\n' "$pinned" > "$T/installer.sh"
-  out=$(bash -n "$T/installer.sh" 2>&1) && pass "renders a script bash can parse" || fail "renders a script bash can parse" "$out"
+  out=$(bash -n "$T/good.sh" 2>&1) && pass "renders a script bash can parse" || fail "renders a script bash can parse" "$out"
+  # The runs below are safe only when every rendered script takes its app
+  # path from DOTFILES_AMETHYST_APP and names /Applications nowhere else.
+  safe=1
+  for f in "$T"/placeholder.sh "$T"/good.sh "$T"/wronghash.sh "$T"/badsig.sh "$T"/link.sh; do
+    grep -q '^app=${DOTFILES_AMETHYST_APP:-/Applications/Amethyst.app}$' "$f" \
+      && [ "$(grep -v '^ *#' "$f" | grep -c '/Applications')" = 1 ] || safe=0
+  done
+fi
+if [ "$(uname)" = Darwin ] && [ "$safe" = 0 ]; then
+  fail "takes its app path from DOTFILES_AMETHYST_APP, so the runs can't reach /Applications" "not run"
+elif [ "$(uname)" = Darwin ]; then
+  pass "takes its app path from DOTFILES_AMETHYST_APP, so the runs can't reach /Applications"
+
+  mkdir -p "$T/bin"
+  stub() { printf '#!/bin/bash\n%s\n' "$2" > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
+  stub curl 'echo "curl $*" >> "$LOG"; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+[ -n "${FAKE_ZIP:-}" ] && cp "$FAKE_ZIP" "$out"'
+  # Like Homebrew, uninstalling a cask deletes its app, wherever it came from.
+  stub brew 'echo "brew $*" >> "$LOG"; [ -n "${BREW_FAILS:-}" ] && exit 1
+[ "$1 $2" = "uninstall --cask" ] || exit 0
+name=${*: -1}
+[ "$name" = amethyst ] && rm -rf "$DOTFILES_AMETHYST_APP"
+rm -rf "$HOMEBREW_PREFIX/Caskroom/$name"'
+  stub launchctl 'echo "launchctl $*" >> "$LOG"
+case $1 in
+  print) case $2 in gui/*/*) [ -e "$STATE/loaded.${2##*/}" ] ;; *) [ -e "$STATE/gui" ] ;; esac ;;
+  bootout) [ -n "${BOOTOUT_FAILS:-}" ] && exit 5
+    rm -f "$STATE/loaded.${2##*/}"
+    [ "${2##*/}" = com.carlosetejada.amethyst ] && [ -z "${STUCK:-}" ] && rm -f "$STATE/running"
+    exit 0 ;;
+esac'
+  stub pgrep '[ -e "$STATE/running" ]'
+  stub pkill 'echo "pkill $*" >> "$LOG"; [ "${*: -1}" = Amethyst ] && [ -z "${STUCK:-}" ] && rm -f "$STATE/running"; exit 0'
+  stub osascript 'echo "osascript $*" >> "$LOG"
+case "$*" in
+  *" to quit"*) [ -z "${STUCK:-}" ] && rm -f "$STATE/running" ;;
+  *"get the path of every login item"*) cat "$STATE/login-items" 2>/dev/null ;;
+  *"make login item"*) echo "$DOTFILES_AMETHYST_APP" >> "$STATE/login-items" ;;
+esac
+exit 0'
+  stub open 'echo "open $*" >> "$LOG"; touch "$STATE/running"'
+  stub codesign 'echo "codesign $*" >> "$LOG"; app=${*: -1}; [ -d "$app" ] && [ ! -e "$app/Contents/bad-signature" ]'
+  stub mv 'if [ -n "${MV_FAILS_FROM:-}" ]; then case $1 in *"$MV_FAILS_FROM") exit 1 ;; esac; fi; exec /bin/mv "$@"'
+  stub sleep 'exit 0'
+
+  retired=(.hammerspoon/init.lua "Library/Application Support/Amethyst/Layouts/float.js"
+    Library/LaunchAgents/com.carlosetejada.amethyst.plist Library/LaunchAgents/com.carlosetejada.layout-hud.plist
+    .local/bin/layout-hud Library/Logs/amethyst.log Library/Logs/layout-hud.stderr.log)
+  n=0
+  # A laptop on the old setup: stock Amethyst from Homebrew, running from its
+  # LaunchAgent, with Hammerspoon, the layout HUD and their files.
+  old_laptop() {
+    n=$((n + 1)); S=$T/laptop$n; A=$S/apps/Amethyst.app
+    mkdir -p "$S/home" "$S/tmp" "$S/state" "$S/brew/Caskroom/amethyst" "$S/brew/Caskroom/hammerspoon"
+    mkapp "$A" "" && touch "$A/Contents/stock"
+    touch "$S/state/running" "$S/state/gui" "$S/state/loaded.com.carlosetejada.amethyst" "$S/state/loaded.com.carlosetejada.layout-hud"
+    for f in "${retired[@]}"; do mkdir -p "$S/home/$(dirname "$f")" && touch "$S/home/$f"; done
+    : > "$S/log"
+  }
+  run() { # <script> [VAR=value ...]
+    local script=$1; shift
+    out=$(env -i HOME="$S/home" TMPDIR="$S/tmp" PATH="$T/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+      HOMEBREW_PREFIX="$S/brew" DOTFILES_AMETHYST_APP="$A" STATE="$S/state" LOG="$S/log" "$@" bash "$script" 2>&1)
+    code=$?
+  }
+  stock() { [ -e "$A/Contents/stock" ] && [ ! -L "$A" ]; }
+  fork() { [ "$(/usr/libexec/PlistBuddy -c 'Print :AmethystForkTag' "$A/Contents/Info.plist" 2>/dev/null)" = "$ftag" ] && [ ! -L "$A" ]; }
+  # The old setup as it was, and the stock app running: nothing was torn down.
+  kept() {
+    local f
+    stock && [ -e "$S/state/running" ] && [ -d "$S/brew/Caskroom/hammerspoon" ] \
+      && [ -e "$S/state/loaded.com.carlosetejada.layout-hud" ] && [ ! -e "$S/state/login-items" ] || return 1
+    for f in "${retired[@]}"; do [ -e "$S/home/$f" ] || return 1; done
+  }
+  gone() { local f; for f in "${retired[@]}"; do [ ! -e "$S/home/$f" ] || return 1; done; [ ! -e "$S/home/.hammerspoon" ]; }
+  why() { printf 'exit %s\n%s\n--- calls\n%s\n--- state\n%s' "$code" "$out" "$(cat "$S/log")" "$(ls "$S/state" "$S/brew/Caskroom" "$A/Contents" 2>&1)"; }
+
+  old_laptop; run "$T/placeholder.sh" FAKE_ZIP="$Z/good.zip"
+  [ "$code" = 0 ] && grep -q 'no release' <<< "$out" && ! grep -q '^curl' "$S/log" && kept \
+    && pass "with no release pinned, downloads nothing and leaves the old setup alone" \
+    || fail "with no release pinned, downloads nothing and leaves the old setup alone" "$(why)"
+
+  old_laptop; run "$T/wronghash.sh" FAKE_ZIP="$Z/good.zip"
+  [ "$code" != 0 ] && grep -q 'sha256' <<< "$out" && kept && [ -d "$S/brew/Caskroom/amethyst" ] && ! grep -q '^brew uninstall' "$S/log" \
+    && pass "a zip with the wrong sha256 installs nothing, changes nothing and fails" \
+    || fail "a zip with the wrong sha256 installs nothing, changes nothing and fails" "$(why)"
+
+  old_laptop; run "$T/link.sh" FAKE_ZIP="$Z/link.zip"
+  [ "$code" != 0 ] && kept && [ -d "$S/brew/Caskroom/amethyst" ] \
+    && pass "refuses a zip whose Amethyst.app is a symlink" || fail "refuses a zip whose Amethyst.app is a symlink" "$(why)"
+
+  old_laptop; run "$T/badsig.sh" FAKE_ZIP="$Z/badsig.zip"
+  [ "$code" != 0 ] && kept && [ -d "$S/brew/Caskroom/amethyst" ] && grep -q '^codesign --verify --strict' "$S/log" \
+    && pass "refuses an app whose signature doesn't verify" || fail "refuses an app whose signature doesn't verify" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" BOOTOUT_FAILS=1
+  [ "$code" != 0 ] && kept && [ -d "$S/brew/Caskroom/amethyst" ] && ! grep -q '^brew uninstall' "$S/log" \
+    && pass "gives up, changing nothing, when the old LaunchAgent won't stop" \
+    || fail "gives up, changing nothing, when the old LaunchAgent won't stop" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" STUCK=1
+  [ "$code" != 0 ] && stock && [ -d "$S/brew/Caskroom/amethyst" ] && ! grep -q '^brew uninstall' "$S/log" \
+    && [ -e "$S/home/.hammerspoon/init.lua" ] \
+    && pass "gives up, leaving the app alone, when Amethyst won't quit" \
+    || fail "gives up, leaving the app alone, when Amethyst won't quit" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" BREW_FAILS=1
+  [ "$code" != 0 ] && stock && [ -e "$S/state/running" ] && [ -e "$S/home/.hammerspoon/init.lua" ] && [ ! -e "$S/state/login-items" ] \
+    && pass "puts the old app back and starts it when Homebrew can't uninstall stock Amethyst" \
+    || fail "puts the old app back and starts it when Homebrew can't uninstall stock Amethyst" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" MV_FAILS_FROM=/unzipped/Amethyst.app
+  [ "$code" != 0 ] && stock && [ -e "$S/state/running" ] && [ -e "$S/home/.hammerspoon/init.lua" ] \
+    && [ -d "$S/brew/Caskroom/hammerspoon" ] && [ ! -e "$S/state/login-items" ] \
+    && pass "puts the old app back and starts it when the fork can't be moved in" \
+    || fail "puts the old app back and starts it when the fork can't be moved in" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" DOTFILES_CHECK=1
+  [ "$code" = 0 ] && grep -q "would install Amethyst $ftag" <<< "$out" && ! grep -q '^curl' "$S/log" && kept \
+    && [ -d "$S/brew/Caskroom/amethyst" ] && [ -e "$S/state/loaded.com.carlosetejada.amethyst" ] \
+    && pass "with DOTFILES_CHECK=1, says what it would do and changes nothing" \
+    || fail "with DOTFILES_CHECK=1, says what it would do and changes nothing" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip"
+  [ "$code" = 0 ] && fork && [ ! -e "$A/Contents/stock" ] && [ -e "$S/state/running" ] \
+    && pass "installs the fork in place of stock Amethyst and starts it" \
+    || fail "installs the fork in place of stock Amethyst and starts it" "$(why)"
+  grep -q '^curl .*--max-filesize' "$S/log" && pass "caps the download's size" || fail "caps the download's size" "$(grep '^curl' "$S/log")"
+  [ ! -d "$S/brew/Caskroom/amethyst" ] && [ ! -d "$S/brew/Caskroom/hammerspoon" ] && gone \
+    && [ ! -e "$S/state/loaded.com.carlosetejada.amethyst" ] && [ ! -e "$S/state/loaded.com.carlosetejada.layout-hud" ] \
+    && pass "then ends the old setup: its agents, casks and files" || fail "then ends the old setup: its agents, casks and files" "$(why)"
+  [ "$(cat "$S/state/login-items" 2>/dev/null)" = "$A" ] && pass "and starts the fork at login" || fail "and starts the fork at login" "$(why)"
+  [ -z "$(ls -A "$S/tmp")" ] && pass "and leaves nothing in TMPDIR" || fail "and leaves nothing in TMPDIR" "$(ls -A "$S/tmp")"
+
+  : > "$S/log"; run "$T/good.sh" FAKE_ZIP="$Z/good.zip"
+  [ "$code" = 0 ] && fork && ! grep -q '^curl' "$S/log" && ! grep -q 'make login item' "$S/log" \
+    && pass "run again, finds the fork installed and does nothing" || fail "run again, finds the fork installed and does nothing" "$(why)"
+
+  touch "$A/Contents/bad-signature"; : > "$S/log"; run "$T/good.sh" FAKE_ZIP="$Z/good.zip"
+  [ "$code" = 0 ] && fork && [ ! -e "$A/Contents/bad-signature" ] && grep -q '^curl' "$S/log" \
+    && pass "reinstalls a fork whose signature no longer verifies" || fail "reinstalls a fork whose signature no longer verifies" "$(why)"
+
   for role in agent-mini ci; do
     sandbox "$role" >/dev/null 2>&1
-    rendered=$(cz --override-data "$real" execute-template < "$installer" 2>&1)
+    rendered=$(cz --override-data '{"pins":{"amethyst":{"repo":"ctejada10/Amethyst","tag":"'$ftag'","sha256":"'"$(sha_of "$Z/good.zip")"'"}}}' execute-template < "$installer" 2>&1)
     cleanup_sandbox
     [ -z "$(tr -d '[:space:]' <<< "$rendered")" ] && pass "renders nothing as $role" || fail "renders nothing as $role" "$rendered"
   done
 else
-  echo "  skip  the installer renders only on macOS"
+  echo "  skip  the installer runs only on macOS"
 fi
 
 summary

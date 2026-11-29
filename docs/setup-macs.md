@@ -293,12 +293,20 @@ Libron comes from the `font-libron` cask.
 The laptop tiles its windows with Amethyst, from Carlos's fork,
 [ctejada10/Amethyst](https://github.com/ctejada10/Amethyst). The apply
 (`run_after_25-amethyst.sh`) installs the release that `pins.yaml` names into
-`/Applications`, once it has checked the zip's sha256 and the release tag the
+`/Applications`, once it has checked the zip's sha256, the release tag the
 app carries (`AmethystForkTag` in its Info.plist, which stock Amethyst
-lacks), and the settings script makes it a login item. There's no Homebrew cask: the
-fork never updates itself, and brew would put stock Amethyst back over it. To
-move to a new release, change its tag and sha256 in
-`home/.chezmoidata/pins.yaml`.
+lacks) and the app's signature (`codesign --verify --strict`), and makes it a
+login item. An app there that isn't that release, or whose signature no
+longer verifies, is replaced. A failed download or check changes nothing; a
+failure while replacing the app puts the old one back. Either way the apply
+fails and the next one tries again. There's no Homebrew cask: the fork never
+updates itself, and brew would put stock Amethyst back over it.
+
+To move to a new release, change its tag and sha256 in
+`home/.chezmoidata/pins.yaml`. Take the sha256 from the log of the fork's
+release job, not from the release page alone, and check that it matches the
+release's `Amethyst.zip.sha256`. The two agreeing shows the zip on the
+release is the one that job built and signed.
 
 Its config is `~/.amethyst.yml`, from `home/dot_amethyst.yml`. Four layouts
 are custom ones, in `~/Library/Application Support/Amethyst/Layouts`: Center
@@ -352,8 +360,10 @@ Homebrew and ran from a LaunchAgent with its log on, and Hammerspoon read the
 log to set each Space's layout and to show a separate HUD app. The first
 apply that installs the fork stops both LaunchAgents, uninstalls the
 `amethyst` and `hammerspoon` casks, and removes `~/.hammerspoon`, the custom
-`float.js`, the two plists, `~/.local/bin/layout-hud` and their logs. Then
-allow the fork under Accessibility. Hammerspoon's own login item may stay in
+`float.js`, the two plists, `~/.local/bin/layout-hud` and their logs, all
+only once the fork is in place and checked: while `pins.yaml` names no
+release, or the install fails, the old setup keeps running. Then allow the
+fork under Accessibility. Hammerspoon's own login item may stay in
 System Settings → General → Login Items; remove it there.
 
 ## Renaming a Mac

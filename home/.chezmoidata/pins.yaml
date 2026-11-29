@@ -64,8 +64,9 @@ pins:
   # release's, v<upstream version>-ct.<N> such as v0.25.0-ct.1, and the app
   # carries it in its Info.plist as AmethystForkTag. PLACEHOLDER until the
   # fork's first release: the installer then says so and installs nothing.
-  # To update, take the tag and the sha256 of its Amethyst.zip from the
-  # release (its Amethyst.zip.sha256), then change both lines here.
+  # To update, take the tag, and the sha256 from the log of the fork's
+  # release job; check that it matches the release's Amethyst.zip.sha256,
+  # then change both lines here.
   amethyst:
     repo: ctejada10/Amethyst
     tag: PLACEHOLDER
