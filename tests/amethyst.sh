@@ -267,9 +267,11 @@ rm -rf "$HOMEBREW_PREFIX/Caskroom/$name"'
 case $1 in
   print) case $2 in gui/*/*) [ -e "$STATE/loaded.${2##*/}" ] ;; *) [ -e "$STATE/gui" ] ;; esac ;;
   bootout) [ -n "${BOOTOUT_FAILS:-}" ] && exit 5
+    [ -n "${BOOTOUT_FAILS_FOR:-}" ] && [ "${2##*/}" = "$BOOTOUT_FAILS_FOR" ] && exit 5
     rm -f "$STATE/loaded.${2##*/}"
     [ "${2##*/}" = com.carlosetejada.amethyst ] && [ -z "${STUCK:-}" ] && rm -f "$STATE/running"
     exit 0 ;;
+  bootstrap) touch "$STATE/loaded.$(basename "$3" .plist)" ;;
 esac'
   stub pgrep '[ -e "$STATE/running" ]'
   stub pkill 'echo "pkill $*" >> "$LOG"; [ "${*: -1}" = Amethyst ] && [ -z "${STUCK:-}" ] && rm -f "$STATE/running"; exit 0'
@@ -277,7 +279,7 @@ esac'
 case "$*" in
   *" to quit"*) [ -z "${STUCK:-}" ] && rm -f "$STATE/running" ;;
   *"get the path of every login item"*) cat "$STATE/login-items" 2>/dev/null ;;
-  *"make login item"*) echo "$DOTFILES_AMETHYST_APP" >> "$STATE/login-items" ;;
+  *"make login item"*) [ -n "${LOGIN_FAILS:-}" ] && exit 1; echo "$DOTFILES_AMETHYST_APP" >> "$STATE/login-items" ;;
 esac
 exit 0'
   stub open 'echo "open $*" >> "$LOG"; touch "$STATE/running"'
@@ -347,13 +349,23 @@ exit 0'
     || fail "gives up, leaving the app alone, when Amethyst won't quit" "$(why)"
 
   old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" BREW_FAILS=1
-  [ "$code" != 0 ] && stock && [ -e "$S/state/running" ] && [ -e "$S/home/.hammerspoon/init.lua" ] && [ ! -e "$S/state/login-items" ] \
-    && pass "puts the old app back and starts it when Homebrew can't uninstall stock Amethyst" \
-    || fail "puts the old app back and starts it when Homebrew can't uninstall stock Amethyst" "$(why)"
+  [ "$code" != 0 ] && fork && ! grep -q '^brew uninstall --cask --force amethyst' "$S/log" && [ ! -d "$S/brew/Caskroom/amethyst" ] \
+    && [ -d "$S/brew/Caskroom/hammerspoon" ] \
+    && pass "keeps the fork, never uninstalls the stock cask through brew, and fails when Hammerspoon won't uninstall" \
+    || fail "keeps the fork, never uninstalls the stock cask through brew, and fails when Hammerspoon won't uninstall" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" BOOTOUT_FAILS_FOR=com.carlosetejada.layout-hud
+  [ "$code" != 0 ] && fork && [ -e "$S/home/Library/LaunchAgents/com.carlosetejada.layout-hud.plist" ] \
+    && pass "fails, keeping its files, when an old LaunchAgent won't stop after the install" \
+    || fail "fails, keeping its files, when an old LaunchAgent won't stop after the install" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" LOGIN_FAILS=1
+  [ "$code" != 0 ] && fork && pass "fails when the login item can't be made" || fail "fails when the login item can't be made" "$(why)"
 
   old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" MV_FAILS_FROM=/unzipped/Amethyst.app
   [ "$code" != 0 ] && stock && [ -e "$S/state/running" ] && [ -e "$S/home/.hammerspoon/init.lua" ] \
     && [ -d "$S/brew/Caskroom/hammerspoon" ] && [ ! -e "$S/state/login-items" ] \
+    && [ -d "$S/brew/Caskroom/amethyst" ] && [ -e "$S/state/loaded.com.carlosetejada.amethyst" ] \
     && pass "puts the old app back and starts it when the fork can't be moved in" \
     || fail "puts the old app back and starts it when the fork can't be moved in" "$(why)"
 

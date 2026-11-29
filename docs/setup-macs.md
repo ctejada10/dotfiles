@@ -358,8 +358,9 @@ Accessibility too; without it the apply says so and tries again next time.
 **From stock Amethyst and Hammerspoon.** Until the fork, Amethyst came from
 Homebrew and ran from a LaunchAgent with its log on, and Hammerspoon read the
 log to set each Space's layout and to show a separate HUD app. The first
-apply that installs the fork stops both LaunchAgents, uninstalls the
-`amethyst` and `hammerspoon` casks, and removes `~/.hammerspoon`, the custom
+apply that installs the fork stops both LaunchAgents, makes Homebrew forget
+its `amethyst` cask (by removing its Caskroom record, since `brew uninstall`
+would delete the fork in its place), uninstalls `hammerspoon`, and removes `~/.hammerspoon`, the custom
 `float.js`, the two plists, `~/.local/bin/layout-hud` and their logs, all
 only once the fork is in place and checked: while `pins.yaml` names no
 release, or the install fails, the old setup keeps running. Then allow the
