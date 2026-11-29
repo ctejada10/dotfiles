@@ -171,6 +171,15 @@ pull needs [1Password in the terminal](#after-the-first-apply) allowed first.
 `scripts doctor` then shows `secrets readable  yes`. Read the other repos on
 GitHub, or on the mini through T3.
 
+**Downloads.** On the laptop, `~/Downloads` holds only links to the Dropbox
+folders where the mini's Hazel keeps what it sorted: `Images`, `Videos`,
+`Documents` and `Work Orders`. Media bound for the server waits in the mini's
+upload queue, so it gets no link. The first apply moves whatever `~/Downloads`
+held to the Trash; later applies only put back a missing link. Until Dropbox
+is set up, or when the apply can't read `~/Downloads` (over SSH, or before the
+terminal is allowed into it), it leaves the folder alone and clears it on the
+next apply that can.
+
 ### `~/.config`
 
 On the laptop `~/.config` links to Dropbox's `config-files` too, so gh, op,

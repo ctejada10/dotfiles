@@ -47,6 +47,7 @@ run tests/apply-twice.sh
 run tests/zsh-baseline.sh
 run tests/ssh-completion.sh
 run tests/finder-view.sh
+run tests/downloads-links.sh
 
 if [ "$status" -eq 0 ]; then printf '\nall passed\n'; else printf '\nSOME FAILED\n'; fi
 exit "$status"
