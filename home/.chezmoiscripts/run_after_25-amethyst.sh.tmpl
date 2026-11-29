@@ -2,11 +2,12 @@
 #!/bin/bash
 # Installs Amethyst, the laptop's tiling window manager, from Carlos's fork
 # (ctejada10/Amethyst): the release pins.yaml names, into
-# /Applications/Amethyst.app, when the app there isn't that version. The zip
-# is checked against its sha256 and the app inside against the version
-# before anything is replaced. It runs before the settings script, which
-# makes it a login item. A failed download or check says so, leaves the
-# app as it was, and the next apply tries again.
+# /Applications/Amethyst.app, when the app there isn't that release. Each
+# fork build carries its release tag in its Info.plist (AmethystForkTag),
+# which stock Amethyst lacks. The zip is checked against its sha256 and the
+# app inside against the tag before anything is replaced. It runs before
+# the settings script, which makes it a login item. A failed download or
+# check says so, leaves the app as it was, and the next apply tries again.
 #
 # The first install also ends the old setup: the LaunchAgents that ran
 # stock Amethyst with its log on and the layout HUD are stopped, and
@@ -24,7 +25,7 @@ say "the Amethyst fork isn't installed: pins.yaml names no release of it yet"
 exit 0
 {{- else }}
 
-version={{ trimPrefix "v" $pin.tag | squote }}
+tag={{ $pin.tag | squote }}
 sha256={{ $pin.sha256 | squote }}
 url={{ printf "https://github.com/%s/releases/download/%s/Amethyst.zip" $pin.repo $pin.tag | squote }}
 app=/Applications/Amethyst.app
@@ -32,7 +33,7 @@ domain="gui/$(id -u)"
 caskroom="${HOMEBREW_PREFIX:-/opt/homebrew}/Caskroom"
 relaunch=0
 
-version_of() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null; }
+tag_of() { /usr/libexec/PlistBuddy -c 'Print :AmethystForkTag' "$1/Contents/Info.plist" 2>/dev/null; }
 running() { pgrep -x Amethyst >/dev/null 2>&1; }
 
 # The old LaunchAgents may still be loaded after the apply removed their
@@ -61,21 +62,21 @@ install() {
   # shellcheck disable=SC2064 # $tmp is fixed now
   trap "rm -rf '$tmp'" EXIT
   if ! curl -fsSL --retry 2 --connect-timeout 20 --max-time 600 -o "$tmp/Amethyst.zip" "$url"; then
-    warn "FAILED to download Amethyst $version from $url; the next apply tries again"
+    warn "FAILED to download Amethyst $tag from $url; the next apply tries again"
     return 1
   fi
   got=$(shasum -a 256 "$tmp/Amethyst.zip" | awk '{print $1}')
   if [ "$got" != "$sha256" ]; then
-    warn "FAILED: the Amethyst $version download's sha256 is $got, not the $sha256 pins.yaml names. Nothing was installed."
+    warn "FAILED: the Amethyst $tag download's sha256 is $got, not the $sha256 pins.yaml names. Nothing was installed."
     return 1
   fi
   if ! ditto -x -k "$tmp/Amethyst.zip" "$tmp/unzipped" || [ ! -d "$tmp/unzipped/Amethyst.app" ]; then
-    warn "FAILED to unzip Amethyst $version: the zip holds no Amethyst.app"
+    warn "FAILED to unzip Amethyst $tag: the zip holds no Amethyst.app"
     return 1
   fi
-  got=$(version_of "$tmp/unzipped/Amethyst.app")
-  if [ "$got" != "$version" ]; then
-    warn "FAILED: the Amethyst in the $version release says it's version ${got:-unknown}. Nothing was installed."
+  got=$(tag_of "$tmp/unzipped/Amethyst.app")
+  if [ "$got" != "$tag" ]; then
+    warn "FAILED: the Amethyst in the $tag release says it's ${got:-no fork release}. Nothing was installed."
     return 1
   fi
 
@@ -101,14 +102,14 @@ install() {
   fi
   if ! mv "$tmp/unzipped/Amethyst.app" "$app"; then
     [ -e "$tmp/previous.app" ] && mv "$tmp/previous.app" "$app"
-    warn "FAILED to put Amethyst $version in /Applications; the old app is back if there was one"
+    warn "FAILED to put Amethyst $tag in /Applications; the old app is back if there was one"
     return 1
   fi
-  say "installed Amethyst $version, the fork. Allow it under System Settings → Privacy & Security → Accessibility if it asks."
+  say "installed Amethyst $tag, the fork. Allow it under System Settings → Privacy & Security → Accessibility if it asks."
   relaunch=1
 }
 
-[ "$(version_of "$app")" = "$version" ] || install
+[ "$(tag_of "$app")" = "$tag" ] || install
 
 # Started again when this stopped it or it's new, if anyone is logged in at
 # the Mac to see it.

@@ -293,8 +293,9 @@ Libron comes from the `font-libron` cask.
 The laptop tiles its windows with Amethyst, from Carlos's fork,
 [ctejada10/Amethyst](https://github.com/ctejada10/Amethyst). The apply
 (`run_after_25-amethyst.sh`) installs the release that `pins.yaml` names into
-`/Applications`, once it has checked the zip's sha256 and the app's version,
-and the settings script makes it a login item. There's no Homebrew cask: the
+`/Applications`, once it has checked the zip's sha256 and the release tag the
+app carries (`AmethystForkTag` in its Info.plist, which stock Amethyst
+lacks), and the settings script makes it a login item. There's no Homebrew cask: the
 fork never updates itself, and brew would put stock Amethyst back over it. To
 move to a new release, change its tag and sha256 in
 `home/.chezmoidata/pins.yaml`.

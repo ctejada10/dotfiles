@@ -177,9 +177,10 @@ if [ "$(uname)" = Darwin ]; then
     && pass "with the release still a placeholder, says so and downloads nothing" \
     || fail "with the release still a placeholder, says so and downloads nothing" "$placeholder"
   grep -qF 'https://github.com/ctejada10/Amethyst/releases/download/v0.25.0-ct.1/Amethyst.zip' <<< "$pinned" \
-    && grep -qF "'0.25.0-ct.1'" <<< "$pinned" && grep -qF "$sha" <<< "$pinned" \
-    && pass "with a release, downloads it and checks its sha256 and version" \
-    || fail "with a release, downloads it and checks its sha256 and version" "$pinned"
+    && grep -qF "tag='v0.25.0-ct.1'" <<< "$pinned" && grep -qF "$sha" <<< "$pinned" \
+    && grep -qF ':AmethystForkTag' <<< "$pinned" \
+    && pass "with a release, downloads it and checks its sha256 and fork tag" \
+    || fail "with a release, downloads it and checks its sha256 and fork tag" "$pinned"
   printf '%s\n' "$pinned" > "$T/installer.sh"
   out=$(bash -n "$T/installer.sh" 2>&1) && pass "renders a script bash can parse" || fail "renders a script bash can parse" "$out"
   for role in agent-mini ci; do
