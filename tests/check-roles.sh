@@ -52,15 +52,12 @@ for role in "${roles[@]}"; do
       has "$list" ".amethyst.yml" \
         && has "$list" "Library/Application Support/Amethyst/Layouts/center.js" \
         && has "$list" "Library/Application Support/Amethyst/Layouts/tall-left.js" \
-        && has "$list" "Library/Application Support/Amethyst/Layouts/float.js" \
         && has "$list" "Library/Application Support/Amethyst/Layouts/grid.js" \
         && has "$list" "Library/Application Support/Amethyst/Layouts/bsp-left.js" \
         && pass "has Amethyst's config and custom layouts" || fail "has Amethyst's config and custom layouts"
-      has "$list" ".hammerspoon/amethyst-hud.lua" \
-        && has "$list" "Library/LaunchAgents/com.carlosetejada.amethyst.plist" \
-        && has "$list" "Library/LaunchAgents/com.carlosetejada.layout-hud.plist" \
-        && pass "has the layout HUD, Hammerspoon's module and their LaunchAgents" \
-        || fail "has the layout HUD, Hammerspoon's module and their LaunchAgents"
+      old=$(grep -E '^(\.hammerspoon|\.local/bin/layout-hud|Library/LaunchAgents/com\.carlosetejada\.(amethyst|layout-hud)|Library/Application Support/Amethyst/Layouts/float\.js)' <<< "$list" || true)
+      [ -z "$old" ] && pass "has no Hammerspoon, layout HUD, float layout or Amethyst LaunchAgent" \
+        || fail "has no Hammerspoon, layout HUD, float layout or Amethyst LaunchAgent" "$old"
       has "$list" ".config" && pass "manages the ~/.config link" || fail "manages the ~/.config link"
       grep -q '^\.config/' <<< "$list" && fail "manages nothing inside ~/.config" "$(grep '^\.config/' <<< "$list")" || pass "manages nothing inside ~/.config"
       lacks "$list" ".ssh/authorized_keys" && pass "has no authorized_keys" || fail "has no authorized_keys"

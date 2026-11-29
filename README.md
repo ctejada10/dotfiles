@@ -63,9 +63,9 @@ chezmoi init --apply --promptChoice role=server \
   cask whose download failed. `brew bundle --file=~/.local/share/chezmoi/Brewfile`
   does it by hand, App Store apps included. The shell sets
   `HOMEBREW_TILDE_ROLE`, which picks this Mac's part of the shared Brewfile.
-- `DOTFILES_CHECK=1 chezmoi apply` dry-runs the macOS settings and applies
-  everything else. To change nothing at all, run the rendered script on its
-  own, as the cutover's step 6 does.
+- `DOTFILES_CHECK=1 chezmoi apply` dry-runs the macOS settings and the
+  laptop's Amethyst install, and applies everything else. To change nothing
+  at all, run the rendered script on its own, as the cutover's step 6 does.
 
 ### When an installer changes the shell
 

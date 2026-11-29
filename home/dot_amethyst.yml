@@ -1,6 +1,7 @@
-# Amethyst, the laptop's tiling window manager. Amethyst reads ~/.amethyst.yml
-# before ~/.config/amethyst/amethyst.yml, and either overrides its settings
-# window. After an edit, restart Amethyst with ⌥⌃/ (Hammerspoon).
+# Amethyst, the laptop's tiling window manager: Carlos's fork,
+# ctejada10/Amethyst, which run_after_25-amethyst.sh installs. Amethyst reads
+# ~/.amethyst.yml before ~/.config/amethyst/amethyst.yml, and either overrides
+# its settings window. After an edit, restart Amethyst with ⌥⌃/.
 #
 # Window keys live in the ⌥⌃ layer (mod1); ⇧ adds the second action in the
 # same family (mod2). ⌘ stays macOS's, ⌥ Raycast's and Hyper the app
@@ -8,12 +9,11 @@
 # back to its built-in key with these modifiers, so every command that has
 # one and isn't used here is set to false.
 #
-# Every layout is a custom one, in ~/Library/Application Support/Amethyst/
-# Layouts/, and writes each arrangement to Amethyst's log. Amethyst runs from
-# a LaunchAgent with that log on, and Hammerspoon reads it to give each Space
-# its layout and to show the layout HUD (~/.hammerspoon/amethyst-hud.lua).
-# ⌥⌃I shows the HUD and ⌥⌃/ restarts Amethyst; both are Hammerspoon's, since
-# Amethyst's own restart would drop the log.
+# Center, Grid, BSP and Tall are custom layouts, in ~/Library/Application
+# Support/Amethyst/Layouts/; Floating is Amethyst's own. The fork gives each
+# Space its layout by the Space's number and the kind of display it's on
+# (space-layouts), and keeps a layout picked by hand for that pair from then
+# on, across restarts. ⌥⌃I shows the layout HUD.
 
 mod1:
   - option
@@ -24,13 +24,20 @@ mod2:
   - control
   - shift
 
-# The first is the layout of a Space that has never been set.
+# The layouts the keys and cycle-layout pick from, in cycle order.
 layouts:
   - center
   - grid
   - bsp-left
   - tall-left
-  - float
+  - floating
+
+# Each Space's layout until one is picked by hand, by Space number from 1, on
+# the laptop's own display (built-in) and on any other (external). A Space
+# past the end of its list floats.
+space-layouts:
+  built-in: [center, grid, tall-left, tall-left, floating]
+  external: [center, bsp-left, tall-left, tall-left, floating]
 
 # Layouts ######################################################################
 
@@ -50,7 +57,7 @@ select-tall-left-layout:
   mod: mod1
   key: t
 
-select-float-layout:
+select-floating-layout:
   mod: mod1
   key: f
 
@@ -145,6 +152,16 @@ reevaluate-windows:
   mod: mod1
   key: ','
 
+# Amethyst #####################################################################
+
+display-current-layout:
+  mod: mod1
+  key: i
+
+relaunch-amethyst:
+  mod: mod1
+  key: '/'
+
 # Off: built-in keys that would otherwise come back ############################
 
 select-tall-layout: false
@@ -172,13 +189,12 @@ throw-space-7: false
 throw-space-8: false
 throw-space-9: false
 throw-space-10: false
-display-current-layout: false
-relaunch-amethyst: false
 toggle-focus-follows-mouse: false
 
 # Behaviour ####################################################################
 
-# No layout HUD: its size, place and font can't be changed.
+# Off: the fork shows its layout HUD only on ⌥⌃I, whatever these say, and
+# never on a layout or Space change.
 enables-layout-hud: false
 enables-layout-hud-on-space-change: false
 
@@ -201,7 +217,7 @@ focus-follows-mouse: false
 mouse-swaps-windows: true
 mouse-resizes-windows: true
 
-# Off: Amethyst saves its layouts only when it quits cleanly, which ⌥⌃/ and a
-# crash skip, so what it restored was an old copy. It starts empty and
-# Hammerspoon gives each Space its default.
+# Off: the fork keeps which layout each Space is on by itself, saved on every
+# change. This would only bring back the layouts' own state, such as the main
+# window's width, as Amethyst last saved it on a clean quit.
 restore-layouts-on-launch: false

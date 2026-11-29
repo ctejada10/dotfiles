@@ -290,55 +290,62 @@ Libron comes from the `font-libron` cask.
 
 ## Amethyst
 
-The laptop tiles its windows with Amethyst. Its config is `~/.amethyst.yml`,
-from `home/dot_amethyst.yml`. Its layouts are all custom ones, in
-`~/Library/Application Support/Amethyst/Layouts`: Center (`center`, the window
-centred at 90% of the width), Grid (`grid`), BSP (`bsp-left`, the main window
-always on the left), Tall (`tall-left`) and Floating (`float`, no layout). The
-window keys are the ⌥⌃ layer, with ⇧ for the second action in a family; the
-config lists them, and switches off every key Amethyst would otherwise bring
-back on its own.
+The laptop tiles its windows with Amethyst, from Carlos's fork,
+[ctejada10/Amethyst](https://github.com/ctejada10/Amethyst). The apply
+(`run_after_25-amethyst.sh`) installs the release that `pins.yaml` names into
+`/Applications`, once it has checked the zip's sha256, the release tag the
+app carries (`AmethystForkTag` in its Info.plist, which stock Amethyst
+lacks) and the app's signature (`codesign --verify --strict`), and makes it a
+login item. An app there that isn't that release, or whose signature no
+longer verifies, is replaced. A failed download or check changes nothing; a
+failure while replacing the app puts the old one back. Either way the apply
+fails and the next one tries again. There's no Homebrew cask: the fork never
+updates itself, and brew would put stock Amethyst back over it.
 
-**Which layout is on.** Amethyst can't tell anything else which layout a Space
-has, so each layout writes every arrangement to Amethyst's log, and Hammerspoon
-reads it (`~/.hammerspoon/amethyst-hud.lua`). For that, Amethyst runs from the
-LaunchAgent `com.carlosetejada.amethyst` with its log on, written to
-`~/Library/Logs/amethyst.log`, and not as a login item. Started any other way,
-by its own menu or an update, it has no log, and Hammerspoon restarts it from
-the LaunchAgent. ⌥⌃/ restarts it the same way, so it's Hammerspoon's key, not
-Amethyst's.
+To move to a new release, change its tag and sha256 in
+`home/.chezmoidata/pins.yaml`. Take the sha256 from the log of the fork's
+release job, not from the release page alone, and check that it matches the
+release's `Amethyst.zip.sha256`. The two agreeing shows the zip on the
+release is the one that job built and signed.
 
-**A layout per Space.** Each Space has a default layout on the laptop's own
-screen and one on any other (the Sony, used in clamshell); the defaults are at
-the top of `amethyst-hud.lua`. Amethyst keeps a layout per screen and Space,
-in memory only, and starts empty (`restore-layouts-on-launch` is off, since
-it saves its layouts only on a clean quit). The first time Hammerspoon sees a
-Space on a screen while Amethyst runs, it sets that default by pressing its
-key, and once Amethyst reports it, records the pair. After that it leaves the
-pair alone, so a layout changed by hand stays until Amethyst restarts. A Space
-that moves to another screen, as when the Sony is unplugged, gets that
-screen's default. To have every Space take its default again, restart
-Amethyst with ⌥⌃/.
+Its config is `~/.amethyst.yml`, from `home/dot_amethyst.yml`. Four layouts
+are custom ones, in `~/Library/Application Support/Amethyst/Layouts`: Center
+(`center`, the window centred at 90% of the width), Grid (`grid`), BSP
+(`bsp-left`, the main window always on the left) and Tall (`tall-left`).
+Floating (`floating`) is Amethyst's own. The window keys are the ⌥⌃ layer,
+with ⇧ for the second action in a family; the config lists them, and switches
+off every key Amethyst would otherwise bring back on its own.
 
-**Closed windows.** Amethyst re-tiles when a window closes only if macOS says
-it was destroyed. Electron apps such as Beeper hide a window on close instead,
-so its slot stayed empty. Hammerspoon watches for any window that's destroyed
-or stops being visible and presses ⌥⌃, (re-tile) for Amethyst.
+**A layout per Space.** The fork gives each Space a layout by its number and
+the kind of display it's on: `space-layouts` in the config holds one list for
+the laptop's own screen and one for any other (the Sony, used in clamshell). A
+Space past the end of its list floats. A layout picked by hand stays on that
+Space number and display kind for good, saved the moment it's picked, and a
+desktop removed and added again keeps it. Pressing the key of the layout
+that's already on keeps it on; to go back to the default, pick it by hand.
 
-**The HUD.** A layout changed by hand shows a small Liquid Glass tile at the
-bottom of the screen with the layout's glyph and name for a second, and ⌥⌃I
-shows it on request. It's `layout-hud`, a small AppKit program whose source
-is in the scripts repo, `interfaces/layout-hud/main.swift`. The apply builds
-it from the laptop's clone into `~/.local/bin/layout-hud` with the Command
-Line Tools' swiftc whenever the source is newer, so a new version builds on
-the apply after pulling scripts, and the LaunchAgent
-`com.carlosetejada.layout-hud` keeps it running. Hammerspoon asks for it with
-a distributed notification.
+**Closed windows.** The fork re-tiles when a window stops being visible
+without closing, as Electron apps such as Beeper do on close.
 
-The first time each runs, allow Amethyst and Hammerspoon under System Settings
-→ Privacy & Security → Accessibility: Hammerspoon presses the layout keys.
-After an apply that changed a layout or the config, restart Amethyst with ⌥⌃/;
-it reads both only when it starts.
+**The HUD.** ⌥⌃I shows the Space's layout, its glyph and name, in a Liquid
+Glass tile at the bottom of the screen for a second. Nothing else shows it.
+⌥⌃/ restarts Amethyst.
+
+**Apps on their Spaces.** Dia opens on Space 1; Messages, Beeper, Mimestream
+and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
+4. The table is in `home/.chezmoitemplates/space-pins.py`. macOS keeps each
+pin as its desktop's UUID, and a desktop removed and added again gets a new
+one, so a pin can point at a desktop that's gone, and the app then lands on
+Space 1. The settings script works the pins out again on every apply from the
+main display's desktops, writes `com.apple.spaces` `app-bindings` when one
+changed and restarts the Dock. With fewer than four desktops it says so, and
+the next apply pins them. A pin to an app that isn't in the table is left
+alone.
+
+The first time Amethyst runs, allow it under System Settings → Privacy &
+Security → Accessibility. Every release is signed with the same certificate,
+so it asks only once. After an apply that changed a layout or the config,
+restart Amethyst with ⌥⌃/; it reads both only when it starts.
 
 Amethyst moves a window to a Space by pressing macOS's Switch to Desktop
 shortcut for it, so the settings script turns those on: ⌃1 to ⌃4 for
@@ -347,6 +354,18 @@ turns off ⌃⌥Space for switching input sources, which Amethyst uses to cycle
 layouts, and adds Spaces through Mission Control until the main display has
 five. That last step needs the terminal running the apply allowed under
 Accessibility too; without it the apply says so and tries again next time.
+
+**From stock Amethyst and Hammerspoon.** Until the fork, Amethyst came from
+Homebrew and ran from a LaunchAgent with its log on, and Hammerspoon read the
+log to set each Space's layout and to show a separate HUD app. The first
+apply that installs the fork stops both LaunchAgents, makes Homebrew forget
+its `amethyst` cask (by removing its Caskroom record, since `brew uninstall`
+would delete the fork in its place), uninstalls `hammerspoon`, and removes `~/.hammerspoon`, the custom
+`float.js`, the two plists, `~/.local/bin/layout-hud` and their logs, all
+only once the fork is in place and checked: while `pins.yaml` names no
+release, or the install fails, the old setup keeps running. Then allow the
+fork under Accessibility. Hammerspoon's own login item may stay in
+System Settings → General → Login Items; remove it there.
 
 ## Renaming a Mac
 
