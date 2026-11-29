@@ -330,6 +330,8 @@ The first time each runs, allow Amethyst and Hammerspoon under System Settings
 → Privacy & Security → Accessibility: Hammerspoon presses the layout keys.
 After an apply that changed a layout or the config, restart Amethyst with ⌥⌃/;
 it reads both only when it starts.
+Hammerspoon reloads itself when an apply changes a `.lua` file in
+`~/.hammerspoon`.
 
 Amethyst moves a window to a Space by pressing macOS's Switch to Desktop
 shortcut for it, so the settings script turns those on: ⌃1 to ⌃4 for
