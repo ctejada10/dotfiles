@@ -310,13 +310,15 @@ Amethyst's.
 
 **A layout per Space.** Each Space has a default layout on the laptop's own
 screen and one on any other (the Sony, used in clamshell); the defaults are at
-the top of `amethyst-hud.lua`. The first time Hammerspoon ever sees a Space,
-it sets that default by pressing its key, and once Amethyst reports it,
-records it in its settings. After that it never touches the Space: Amethyst
-remembers each Space's layout itself, across switches and restarts, so a
-layout changed by hand stays. To have every Space take its default again, run
-`hs.settings.set("amethystHud.seeded.v2", nil)` in Hammerspoon's console and
-reload.
+the top of `amethyst-hud.lua`. Amethyst keeps a layout per screen and Space,
+in memory only, and starts empty (`restore-layouts-on-launch` is off, since
+it saves its layouts only on a clean quit). The first time Hammerspoon sees a
+Space on a screen while Amethyst runs, it sets that default by pressing its
+key, and once Amethyst reports it, records the pair. After that it leaves the
+pair alone, so a layout changed by hand stays until Amethyst restarts. A Space
+that moves to another screen, as when the Sony is unplugged, gets that
+screen's default. To have every Space take its default again, restart
+Amethyst with ⌥⌃/.
 
 **Closed windows.** Amethyst re-tiles when a window closes only if macOS says
 it was destroyed. Electron apps such as Beeper hide a window on close instead,
