@@ -200,7 +200,7 @@ pm_set() {
 # Restarts the apps whose settings changed, so they take effect now.
 restart_touched() {
   [ "$CHECK" = 1 ] && return 0
-  case "$TOUCHED_DOMAINS" in *" com.apple.dock "*) killall Dock 2>/dev/null ;; esac
+  case "$TOUCHED_DOMAINS" in *" com.apple.dock "*|*" com.apple.spaces "*) killall Dock 2>/dev/null ;; esac
   case "$TOUCHED_DOMAINS" in *" com.apple.finder "*) killall Finder 2>/dev/null ;; esac
   case "$TOUCHED_DOMAINS" in *" com.apple.screencapture "*|*" NSGlobalDomain "*) killall SystemUIServer 2>/dev/null ;; esac
   return 0

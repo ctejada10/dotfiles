@@ -1,0 +1,120 @@
+{{- if and (eq .role "laptop") (not .ci) -}}
+#!/bin/bash
+# Installs Amethyst, the laptop's tiling window manager, from Carlos's fork
+# (ctejada10/Amethyst): the release pins.yaml names, into
+# /Applications/Amethyst.app, when the app there isn't that version. The zip
+# is checked against its sha256 and the app inside against the version
+# before anything is replaced. It runs before the settings script, which
+# makes it a login item. A failed download or check says so, leaves the
+# app as it was, and the next apply tries again.
+#
+# The first install also ends the old setup: the LaunchAgents that ran
+# stock Amethyst with its log on and the layout HUD are stopped, and
+# Homebrew's amethyst and hammerspoon casks are uninstalled, so brew can't
+# put stock Amethyst back over the fork. The apply removes their files
+# (.chezmoiremove).
+
+set -uo pipefail
+SCRIPT=amethyst
+{{ template "script-lib.sh" . }}
+{{- $pin := .pins.amethyst }}
+{{- if or (eq $pin.tag "PLACEHOLDER") (eq $pin.sha256 "PLACEHOLDER") }}
+
+say "the Amethyst fork isn't installed: pins.yaml names no release of it yet"
+exit 0
+{{- else }}
+
+version={{ trimPrefix "v" $pin.tag | squote }}
+sha256={{ $pin.sha256 | squote }}
+url={{ printf "https://github.com/%s/releases/download/%s/Amethyst.zip" $pin.repo $pin.tag | squote }}
+app=/Applications/Amethyst.app
+domain="gui/$(id -u)"
+caskroom="${HOMEBREW_PREFIX:-/opt/homebrew}/Caskroom"
+relaunch=0
+
+version_of() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null; }
+running() { pgrep -x Amethyst >/dev/null 2>&1; }
+
+# The old LaunchAgents may still be loaded after the apply removed their
+# plists. Stopping com.carlosetejada.amethyst stops stock Amethyst with it.
+for label in com.carlosetejada.amethyst com.carlosetejada.layout-hud; do
+  launchctl print "$domain/$label" >/dev/null 2>&1 || continue
+  running && relaunch=1
+  if launchctl bootout "$domain/$label" 2>/dev/null; then
+    say "stopped the old LaunchAgent $label"
+  else
+    warn "couldn't stop the old LaunchAgent $label; run: launchctl bootout $domain/$label"
+  fi
+done
+if [ -d "$caskroom/hammerspoon" ] && command -v brew >/dev/null 2>&1; then
+  pkill -x Hammerspoon 2>/dev/null
+  if brew uninstall --cask hammerspoon >/dev/null 2>&1; then
+    say "uninstalled Hammerspoon: the fork does what it did for Amethyst"
+  else
+    warn "couldn't uninstall Hammerspoon; run: brew uninstall --cask hammerspoon"
+  fi
+fi
+
+install() {
+  local tmp got
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/amethyst.XXXXXX") || return 1
+  # shellcheck disable=SC2064 # $tmp is fixed now
+  trap "rm -rf '$tmp'" EXIT
+  if ! curl -fsSL --retry 2 --connect-timeout 20 --max-time 600 -o "$tmp/Amethyst.zip" "$url"; then
+    warn "FAILED to download Amethyst $version from $url; the next apply tries again"
+    return 1
+  fi
+  got=$(shasum -a 256 "$tmp/Amethyst.zip" | awk '{print $1}')
+  if [ "$got" != "$sha256" ]; then
+    warn "FAILED: the Amethyst $version download's sha256 is $got, not the $sha256 pins.yaml names. Nothing was installed."
+    return 1
+  fi
+  if ! ditto -x -k "$tmp/Amethyst.zip" "$tmp/unzipped" || [ ! -d "$tmp/unzipped/Amethyst.app" ]; then
+    warn "FAILED to unzip Amethyst $version: the zip holds no Amethyst.app"
+    return 1
+  fi
+  got=$(version_of "$tmp/unzipped/Amethyst.app")
+  if [ "$got" != "$version" ]; then
+    warn "FAILED: the Amethyst in the $version release says it's version ${got:-unknown}. Nothing was installed."
+    return 1
+  fi
+
+  # Quit it cleanly, so it saves what it keeps, before its app is replaced.
+  if running; then
+    relaunch=1
+    timeout_run 10 osascript -e "tell application \"$app\" to quit" >/dev/null 2>&1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 1; done
+    pkill -x Amethyst 2>/dev/null
+  fi
+  # Stock Amethyst from Homebrew: uninstalling the cask removes its app.
+  if [ -d "$caskroom/amethyst" ] && command -v brew >/dev/null 2>&1; then
+    if brew uninstall --cask amethyst >/dev/null 2>&1; then
+      say "uninstalled Homebrew's stock Amethyst"
+    else
+      warn "FAILED to uninstall Homebrew's stock Amethyst, so the fork isn't installed; run: brew uninstall --cask amethyst"
+      return 1
+    fi
+  fi
+  if [ -e "$app" ] && ! mv "$app" "$tmp/previous.app"; then
+    warn "FAILED to move the old $app aside, so the fork isn't installed"
+    return 1
+  fi
+  if ! mv "$tmp/unzipped/Amethyst.app" "$app"; then
+    [ -e "$tmp/previous.app" ] && mv "$tmp/previous.app" "$app"
+    warn "FAILED to put Amethyst $version in /Applications; the old app is back if there was one"
+    return 1
+  fi
+  say "installed Amethyst $version, the fork. Allow it under System Settings → Privacy & Security → Accessibility if it asks."
+  relaunch=1
+}
+
+[ "$(version_of "$app")" = "$version" ] || install
+
+# Started again when this stopped it or it's new, if anyone is logged in at
+# the Mac to see it.
+if [ "$relaunch" = 1 ] && [ -d "$app" ] && ! running && launchctl print "$domain" >/dev/null 2>&1; then
+  open "$app" || warn "couldn't start Amethyst; open it from /Applications"
+fi
+exit 0
+{{- end }}
+{{ end -}}

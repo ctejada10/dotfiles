@@ -678,6 +678,57 @@ APPLESCRIPT
     SKIPPED=$((SKIPPED + 1))
   fi
 fi
+
+# Apps pinned to Spaces by number, in space-pins.py. macOS keeps each pin as
+# its desktop's UUID, and a desktop removed and added again gets a new one, so
+# a pin can point at a desktop that's gone; on a display change macOS then
+# puts the app on Desktop 1. The pins are worked out again on every apply
+# from the desktops as they are, and the Dock restarts only when one changed.
+pins_py=$(cat <<'PY'
+{{ template "space-pins.py" . }}
+PY
+)
+spaces_plist=$(defaults export com.apple.spaces - 2>/dev/null) \
+  || spaces_plist='<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>'
+if ! pins_new=$(printf '%s' "$spaces_plist" | /usr/bin/python3 -I -c "$pins_py" 2>&1); then
+  warn "skipped pinning apps to Spaces: $pins_new. The next apply pins them."
+  SKIPPED=$((SKIPPED + 1))
+elif [ -z "$pins_new" ]; then
+  UNCHANGED=$((UNCHANGED + 1))
+elif [ "$CHECK" = 1 ]; then
+  say "would pin apps to Spaces 1-4"; CHANGED=$((CHANGED + 1))
+else
+  pins_args=()
+  while IFS='=' read -r app desktop; do pins_args+=("$app" "$desktop"); done <<< "$pins_new"
+  left=""
+  if defaults write com.apple.spaces app-bindings -dict "${pins_args[@]}" \
+     && left=$(defaults export com.apple.spaces - | /usr/bin/python3 -I -c "$pins_py" 2>&1) && [ -z "$left" ]; then
+    say "pinned apps to Spaces 1-4"; CHANGED=$((CHANGED + 1))
+    TOUCHED_DOMAINS="${TOUCHED_DOMAINS}com.apple.spaces "
+  else
+    warn "FAILED to pin apps to Spaces${left:+, still to change: $left}"; FAILED=$((FAILED + 1))
+  fi
+fi
+
+# Amethyst starts at login from a login item, as its own menu would add it,
+# once run_after_25-amethyst.sh has installed it. System Events answers for
+# the login items; the first time, macOS asks whether this terminal may
+# control it.
+amethyst_app=/Applications/Amethyst.app
+if [ -d "$amethyst_app" ]; then
+  if ! login_items=$(timeout_run 20 osascript -e 'tell application "System Events" to get the path of every login item' 2>&1); then
+    warn "skipped starting Amethyst at login: the login items couldn't be read ($login_items). This terminal may need to be allowed to control System Events; the next apply tries again."
+    SKIPPED=$((SKIPPED + 1))
+  elif tr ',' '\n' <<< "$login_items" | sed 's/^ *//' | grep -qxF "$amethyst_app"; then
+    UNCHANGED=$((UNCHANGED + 1))
+  elif [ "$CHECK" = 1 ]; then
+    say "would start Amethyst at login"; CHANGED=$((CHANGED + 1))
+  elif timeout_run 20 osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$amethyst_app\", hidden:false}" >/dev/null 2>&1; then
+    say "set Amethyst to start at login"; CHANGED=$((CHANGED + 1))
+  else
+    warn "FAILED to make Amethyst a login item"; FAILED=$((FAILED + 1))
+  fi
+fi
 {{- end }}
 
 restart_touched

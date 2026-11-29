@@ -5,3 +5,21 @@
 {{ if .isAgent -}}
 .claude/skills/go
 {{- end }}
+
+{{- /*
+  The laptop's old Amethyst setup, before the fork: Hammerspoon's module, the
+  custom float layout (the fork uses Amethyst's own Floating), the
+  LaunchAgents that ran Amethyst with its log on and the layout HUD, the HUD
+  itself, and their logs. run_after_25-amethyst.sh stops the agents.
+*/}}
+{{ if eq .role "laptop" -}}
+.hammerspoon
+Library/Application Support/Amethyst/Layouts/float.js
+Library/LaunchAgents/com.carlosetejada.amethyst.plist
+Library/LaunchAgents/com.carlosetejada.layout-hud.plist
+.local/bin/layout-hud
+Library/Logs/amethyst.log
+Library/Logs/amethyst
+Library/Logs/layout-hud
+Library/Logs/layout-hud.stderr.log
+{{- end }}

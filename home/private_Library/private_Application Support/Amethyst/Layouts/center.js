@@ -8,17 +8,10 @@
 const WIDTH_SCALE = 0.9;
 const HEIGHT_SCALE = 1.0;
 
-// Each arrangement is written to Amethyst's log, which Hammerspoon reads to
-// know the layout of every Space: ~/.hammerspoon/amethyst-hud.lua.
-const report = (layout, screenFrame) => console.log("amethyst-hud " + JSON.stringify({
-    layout, x: screenFrame.x, y: screenFrame.y, w: screenFrame.width, h: screenFrame.height
-}));
-
 function layout() {
     return {
         name: "Center",
         getFrameAssignments: (windows, screenFrame) => {
-            report("center", screenFrame);
             const width = Math.round(screenFrame.width * WIDTH_SCALE);
             const height = Math.round(screenFrame.height * HEIGHT_SCALE);
             const frame = {
