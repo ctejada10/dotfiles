@@ -229,8 +229,10 @@ plistlib.dump(d, open(sys.argv[1] + "/Contents/Info.plist", "wb"))' "$1" "$2"
 
   sandbox laptop >/dev/null 2>&1
   render() { # <out> [sha256]: the installer with no release pinned, or this one
-    if [ -z "${2:-}" ]; then cz execute-template < "$installer" > "$1" 2>&1; return; fi
-    cz --override-data '{"pins":{"amethyst":{"repo":"ctejada10/Amethyst","tag":"'$ftag'","sha256":"'$2'"}}}' \
+    # The pins are given here, not read from pins.yaml, which names a real release.
+    local tag=$ftag sha=${2:-PLACEHOLDER}
+    [ -n "${2:-}" ] || tag=PLACEHOLDER
+    cz --override-data '{"pins":{"amethyst":{"repo":"ctejada10/Amethyst","tag":"'$tag'","sha256":"'$sha'"}}}' \
       execute-template < "$installer" > "$1" 2>&1
   }
   render "$T/placeholder.sh"
