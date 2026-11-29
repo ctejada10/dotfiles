@@ -205,7 +205,8 @@ floating:
   - com.apple.mobilephone
 floating-is-blacklist: true
 float-small-windows: true
-small-window-size: 500
+# A window under this both ways floats, so browser extension pop-ups stay put (1Password's is 400 x 632).
+small-window-size: 700
 
 window-margins: true
 window-margin-size: 8
