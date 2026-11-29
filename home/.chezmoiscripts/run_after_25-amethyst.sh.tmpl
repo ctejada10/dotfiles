@@ -114,6 +114,13 @@ stop_amethyst() {
   return 1
 }
 
+# Starts the old LaunchAgent again, when this run stopped it.
+reload_agent() {
+  [ "$stopped_agent" = 1 ] || return 0
+  launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$agent.plist" 2>/dev/null \
+    || warn "couldn't start the old LaunchAgent again; run: launchctl bootstrap $domain ~/Library/LaunchAgents/$agent.plist"
+}
+
 # Takes out whatever is at $app and puts back the app that was there before,
 # if there was one, and the LaunchAgent that ran it. Should that fail, the
 # old app is kept where it is.
@@ -125,10 +132,7 @@ restore() {
   [ -e "$tmp/previous.app" ] || return 0
   if mv "$tmp/previous.app" "$app"; then
     say "put the old Amethyst back"
-    if [ "$stopped_agent" = 1 ]; then
-      launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$agent.plist" 2>/dev/null \
-        || warn "couldn't start the old LaunchAgent again; run: launchctl bootstrap $domain ~/Library/LaunchAgents/$agent.plist"
-    fi
+    reload_agent
   else
     warn "FAILED to put the old Amethyst back. It's in $tmp/previous.app; move it to $app"
     tmp=""; return 1
@@ -140,6 +144,7 @@ install() {
   stop_amethyst || return 1
   if { [ -e "$app" ] || [ -L "$app" ]; } && ! mv "$app" "$tmp/previous.app"; then
     warn "FAILED to move the old $app aside, so the fork isn't installed"
+    reload_agent
     return 1
   fi
   if ! mv "$tmp/unzipped/Amethyst.app" "$app" || ! is_fork "$app"; then
@@ -172,7 +177,13 @@ end_old_setup() {
     [ "$label" = "$agent" ] && running && relaunch=1
     if ! stop_agent "$label"; then
       warn "couldn't stop the old LaunchAgent $label, so its files stay; run: launchctl bootout $domain/$label"
+      # What the job runs and writes stays too, as it may start again.
       keep+=("Library/LaunchAgents/$label.plist"); rc=1
+      if [ "$label" = "$agent" ]; then
+        keep+=(Library/Logs/amethyst.log Library/Logs/amethyst)
+      else
+        keep+=(.local/bin/layout-hud Library/Logs/layout-hud Library/Logs/layout-hud.stderr.log)
+      fi
     else
       say "stopped the old LaunchAgent $label"
     fi

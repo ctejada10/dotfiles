@@ -356,6 +356,7 @@ exit 0'
 
   old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" BOOTOUT_FAILS_FOR=com.carlosetejada.layout-hud
   [ "$code" != 0 ] && fork && [ -e "$S/home/Library/LaunchAgents/com.carlosetejada.layout-hud.plist" ] \
+    && [ -e "$S/home/.local/bin/layout-hud" ] && [ -e "$S/home/Library/Logs/layout-hud.stderr.log" ] \
     && pass "fails, keeping its files, when an old LaunchAgent won't stop after the install" \
     || fail "fails, keeping its files, when an old LaunchAgent won't stop after the install" "$(why)"
 
@@ -368,6 +369,11 @@ exit 0'
     && [ -d "$S/brew/Caskroom/amethyst" ] && [ -e "$S/state/loaded.com.carlosetejada.amethyst" ] \
     && pass "puts the old app back and starts it when the fork can't be moved in" \
     || fail "puts the old app back and starts it when the fork can't be moved in" "$(why)"
+
+  old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" MV_FAILS_FROM=/apps/Amethyst.app
+  [ "$code" != 0 ] && stock && [ -e "$S/state/loaded.com.carlosetejada.amethyst" ] && [ -d "$S/brew/Caskroom/amethyst" ] \
+    && pass "starts the old LaunchAgent again when the old app can't be moved aside" \
+    || fail "starts the old LaunchAgent again when the old app can't be moved aside" "$(why)"
 
   old_laptop; run "$T/good.sh" FAKE_ZIP="$Z/good.zip" DOTFILES_CHECK=1
   [ "$code" = 0 ] && grep -q "would install Amethyst $ftag" <<< "$out" && ! grep -q '^curl' "$S/log" && kept \
