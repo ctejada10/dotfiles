@@ -8,6 +8,12 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
+# The laptop role is macOS only; chezmoi refuses it anywhere else.
+if [ "$(uname)" != Darwin ]; then
+  echo "downloads-links: the script runs on the laptop only; nothing to check here"
+  exit 0
+fi
+
 src=$REPO/home/.chezmoiscripts/run_after_64-downloads-links.sh.tmpl
 
 section "roles"
