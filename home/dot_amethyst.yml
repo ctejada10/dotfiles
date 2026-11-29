@@ -201,4 +201,7 @@ focus-follows-mouse: false
 mouse-swaps-windows: true
 mouse-resizes-windows: true
 
-restore-layouts-on-launch: true
+# Off: Amethyst saves its layouts only when it quits cleanly, which ⌥⌃/ and a
+# crash skip, so what it restored was an old copy. It starts empty and
+# Hammerspoon gives each Space its default.
+restore-layouts-on-launch: false
