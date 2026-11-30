@@ -640,7 +640,10 @@ fi
 # hand over. macOS reads the setting only at login.
 spans_before=$(defaults read com.apple.spaces spans-displays 2>/dev/null || true)
 defaults_set com.apple.spaces spans-displays bool true
-[ "$CHECK" = 1 ] || [ "$spans_before" = 1 ] || say "log out and back in for shared Spaces to take effect"
+if [ "$CHECK" != 1 ] && [ "$spans_before" != 1 ] \
+   && [ "$(defaults read com.apple.spaces spans-displays 2>/dev/null)" = 1 ]; then
+  say "log out and back in for shared Spaces to take effect"
+fi
 
 # Five Spaces on the main display, the ones those keys reach. macOS lists them
 # in com.apple.spaces but makes them only through Mission Control, so missing
