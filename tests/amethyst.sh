@@ -77,15 +77,15 @@ print('counts=' + ' '.join(f'{kind}:{len(ls)}' for kind, ls in sorted(space.item
 pinned = next(ast.literal_eval(n.value) for n in ast.parse(open(sys.argv[4]).read()).body
               if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'PINS')
 mains = conf.get('space-main-windows', [])
-print('mains=' + str(len(mains)))
+print('mains=' + str(len(mains)) + ' of ' + str(max(pinned)))
 print('unpinned=' + ' '.join(f'{i}:{a}' for i, a in enumerate(mains, 1) if a.lower() not in pinned.get(i, [])))
 print('hud=' + ' '.join(f"{k}:{bound[k]['mod']}+{bound[k]['key']}" for k in ('display-current-layout', 'relaunch-amethyst') if k in bound))
 PY
 )
 val() { sed -n "s/^$1=//p" <<< "$out"; }
 [ -z "$(val dupes)" ] && pass "binds every key once" || fail "binds every key once" "$(val dupes)"
-[ "$(val mains)" -gt 0 ] && [ -z "$(val unpinned)" ] \
-  && pass "names a main app for each Space it pins there" || fail "names a main app for each Space it pins there" "mains $(val mains), not pinned: $(val unpinned)"
+m=$(val mains); [ "${m% of *}" = "${m#* of }" ] && [ -z "$(val unpinned)" ] \
+  && pass "names a main app for each Space it pins there" || fail "names a main app for each Space it pins there" "mains: $(val mains), not pinned: $(val unpinned)"
 [ -z "$(val leaks)" ] && pass "leaves no built-in key to come back" || fail "leaves no built-in key to come back" "$(val leaks)"
 [ -z "$(val unknown)" ] && pass "names only layouts that exist" || fail "names only layouts that exist" "$(val unknown)"
 [ -z "$(val selects)" ] && pass "has a key only for layouts in its list" || fail "has a key only for layouts in its list" "$(val selects)"
