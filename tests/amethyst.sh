@@ -200,6 +200,10 @@ out=$(printf 'not a plist' | python3 -I "$pins" 2>&1); code=$?
   && pass "refuses input that isn't a plist" || fail "refuses input that isn't a plist" "exit $code: $out"
 
 grep -q 'space-pins.py' "$settings" && pass "the settings script writes them" || fail "the settings script writes them"
+# With separate Spaces, a clamshell undock hands the desktops to the other
+# screen and macOS drops some pinned windows on Desktop 1.
+grep -qx 'defaults_set com.apple.spaces spans-displays bool true' "$settings" \
+  && pass "the settings script shares Spaces across displays" || fail "the settings script shares Spaces across displays"
 
 section "the fork's installer"
 # Run against a throwaway laptop: the app path, the home folder, Homebrew's
