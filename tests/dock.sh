@@ -62,8 +62,9 @@ out=$(python3 -I "$dock" "$T/none" < "$T/after.plist") && [ -z "$out" ] \
   && pass "writes nothing for a Dock already arranged" || fail "writes nothing for a Dock already arranged"
 
 # A Dock from before Chrome: Dia, which is no longer listed, comes out, and
-# Chrome, installed but not in the Dock, goes in at its place.
-mkdir -p "$T/apps/Google Chrome.app"
+# Chrome, installed but not in the Dock, takes its place. Other listed apps
+# that are installed but were taken out of the Dock stay out.
+mkdir -p "$T/apps/Google Chrome.app" "$T/apps/Messages.app" "$T/apps/Obsidian.app"
 python3 -I - "$T/dia.plist" <<'PY'
 import plistlib, sys
 def app(bundle, name):
@@ -75,8 +76,8 @@ got=$(order < "$T/chrome.plist" 2>&1)
 want="com.google.Chrome
 small-spacer-tile
 com.tinyspeck.slackmacgap"
-[ "$got" = "$want" ] && pass "adds a listed app that's installed but not in the Dock" \
-  || fail "adds a listed app that's installed but not in the Dock" "$got"
+[ "$got" = "$want" ] && pass "puts Chrome where Dia was, and nothing else taken out" \
+  || fail "puts Chrome where Dia was, and nothing else taken out" "$got"
 python3 -I "$dock" "$T/none" < "$T/dia.plist" > "$T/nochrome.plist"
 out=$(order < "$T/nochrome.plist" 2>&1)
 [ "$out" = "com.tinyspeck.slackmacgap" ] && pass "adds nothing that isn't installed" || fail "adds nothing that isn't installed" "$out"

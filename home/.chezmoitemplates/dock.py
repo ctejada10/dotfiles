@@ -1,8 +1,9 @@
 # Arranges the Dock's apps into groups split by small spacers. Reads the
 # com.apple.dock plist on stdin and writes the arranged one to stdout, or
-# nothing when it's already arranged. A listed app that's installed but not in
-# the Dock goes in at its place; any app not listed comes out of it. The
-# arguments, if any, are the folders to look for apps in, for the tests.
+# nothing when it's already arranged. Only apps already in the Dock are
+# placed, and any other app comes out of it, except that an app in REPLACED
+# goes in, if it's installed, while the app it replaced is still in the Dock.
+# The arguments, if any, are the folders to look for apps in, for the tests.
 import os, plistlib, sys
 from urllib.parse import quote
 
@@ -21,6 +22,9 @@ groups = [
     [('com.t3tools.t3code','T3 Code (Beta).app'), ('com.mitchellh.ghostty','Ghostty.app')],
     [('md.obsidian','Obsidian.app'), ('com.flexibits.fantastical2.mac','Fantastical.app'), ('com.todoist.mac.Todoist','Todoist.app')],
 ]
+# New app: the one it replaced, which comes out with the rest.
+REPLACED = {'com.google.Chrome': 'company.thebrowser.dia'}
+in_dock = set().union(*(keys(a) for a in apps))
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
 new, used = [], []
@@ -32,7 +36,7 @@ for g in groups:
                 items.append(a); used.append(a); break
         else:
             path = next((os.path.join(d, f) for d in roots if os.path.isdir(os.path.join(d, f))), None)
-            if path:
+            if path and REPLACED.get(b, '').lower() in in_dock:
                 items.append({'tile-data': {'bundle-identifier': b, 'file-data': {
                     '_CFURLString': 'file://' + quote(path) + '/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'})
     if not items: continue
