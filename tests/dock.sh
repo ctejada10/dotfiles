@@ -80,7 +80,20 @@ com.tinyspeck.slackmacgap"
   || fail "puts Chrome where Dia was, and nothing else taken out" "$got"
 python3 -I "$dock" "$T/none" < "$T/dia.plist" > "$T/nochrome.plist"
 out=$(order < "$T/nochrome.plist" 2>&1)
-[ "$out" = "com.tinyspeck.slackmacgap" ] && pass "adds nothing that isn't installed" || fail "adds nothing that isn't installed" "$out"
+want_keep="company.thebrowser.dia
+small-spacer-tile
+com.tinyspeck.slackmacgap"
+[ "$out" = "$want_keep" ] && pass "keeps Dia until Chrome is installed, so a later run can swap it" \
+  || fail "keeps Dia until Chrome is installed, so a later run can swap it" "$out"
+
+# A Dia tile known only by its path, with no bundle ID.
+python3 -I - "$T/dia-url.plist" <<'PY'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'file-data': {'_CFURLString': 'file:///Applications/Dia.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY
+python3 -I "$dock" "$T/apps" < "$T/dia-url.plist" > "$T/dia-url-out.plist"
+out=$(order < "$T/dia-url-out.plist" 2>&1)
+[ "$out" = "com.google.Chrome" ] && pass "swaps a Dia tile known only by its path" || fail "swaps a Dia tile known only by its path" "$out"
 
 rm -rf "$T"
 summary
