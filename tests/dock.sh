@@ -33,7 +33,8 @@ for a in plistlib.load(sys.stdin.buffer)["persistent-apps"]:
 }
 
 section "dock.py"
-python3 -I "$dock" < "$T/before.plist" > "$T/after.plist"
+mkdir -p "$T/none"
+python3 -I "$dock" "$T/none" < "$T/before.plist" > "$T/after.plist"
 want="com.google.Chrome
 small-spacer-tile
 com.mimestream.Mimestream
@@ -57,8 +58,28 @@ d = plistlib.load(open(sys.argv[1], 'rb'))
 for i, a in enumerate(d['persistent-apps']): a['GUID'] = i
 plistlib.dump(d, open(sys.argv[1], 'wb'))
 PY
-out=$(python3 -I "$dock" < "$T/after.plist") && [ -z "$out" ] \
+out=$(python3 -I "$dock" "$T/none" < "$T/after.plist") && [ -z "$out" ] \
   && pass "writes nothing for a Dock already arranged" || fail "writes nothing for a Dock already arranged"
+
+# A Dock from before Chrome: Dia, which is no longer listed, comes out, and
+# Chrome, installed but not in the Dock, goes in at its place.
+mkdir -p "$T/apps/Google Chrome.app"
+python3 -I - "$T/dia.plist" <<'PY'
+import plistlib, sys
+def app(bundle, name):
+    return {'tile-data': {'bundle-identifier': bundle, 'file-data': {'_CFURLString': f'file:///Applications/{name}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}
+plistlib.dump({'persistent-apps': [app('company.thebrowser.dia', 'Dia.app'), app('com.tinyspeck.slackmacgap', 'Slack.app')]}, open(sys.argv[1], 'wb'))
+PY
+python3 -I "$dock" "$T/apps" < "$T/dia.plist" > "$T/chrome.plist"
+got=$(order < "$T/chrome.plist" 2>&1)
+want="com.google.Chrome
+small-spacer-tile
+com.tinyspeck.slackmacgap"
+[ "$got" = "$want" ] && pass "adds a listed app that's installed but not in the Dock" \
+  || fail "adds a listed app that's installed but not in the Dock" "$got"
+python3 -I "$dock" "$T/none" < "$T/dia.plist" > "$T/nochrome.plist"
+out=$(order < "$T/nochrome.plist" 2>&1)
+[ "$out" = "com.tinyspeck.slackmacgap" ] && pass "adds nothing that isn't installed" || fail "adds nothing that isn't installed" "$out"
 
 rm -rf "$T"
 summary

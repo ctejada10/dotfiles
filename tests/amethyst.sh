@@ -152,7 +152,6 @@ com.mitchellh.ghostty=$s3
 com.t3tools.t3code=$s3
 com.tinyspeck.slackmacgap=$s2
 com.todoist.mac.todoist=$s4
-company.thebrowser.dia=
 md.obsidian=$s4"
 got=$(python3 -I "$pins" < "$fixture")
 [ "$got" = "$want" ] && pass "pins each app to its Space's desktop as it is now, Space 1 as \"\"" \

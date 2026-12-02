@@ -310,7 +310,8 @@ release is the one that job built and signed.
 
 Its config is `~/.amethyst.yml`, from `home/dot_amethyst.yml`. Four layouts
 are custom ones, in `~/Library/Application Support/Amethyst/Layouts`: Center
-(`center`, the window centred at 90% of the width), Grid (`grid`), BSP
+(`center`, the window centred at 90% of the width but no wider than 1440
+points, so web pages don't stretch on the Sony), Grid (`grid`), BSP
 (`bsp-left`, the main window always on the left) and Tall (`tall-left`).
 Floating (`floating`) is Amethyst's own. The window keys are the ⌥⌃ layer,
 with ⇧ for the second action in a family; the config lists them, and switches
@@ -331,7 +332,7 @@ without closing, as Electron apps such as Beeper do on close.
 Glass tile at the bottom of the screen for a second. Nothing else shows it.
 ⌥⌃/ restarts Amethyst.
 
-**Apps on their Spaces.** Dia opens on Space 1; Messages, Beeper, Mimestream
+**Apps on their Spaces.** Chrome opens on Space 1; Messages, Beeper, Mimestream
 and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
 4. The table is in `home/.chezmoitemplates/space-pins.py`. macOS keeps each
 pin as its desktop's UUID, and a desktop removed and added again gets a new

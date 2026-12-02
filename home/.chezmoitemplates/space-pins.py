@@ -15,6 +15,8 @@ PINS = {
     3: ['com.mitchellh.ghostty', 'com.t3tools.t3code'],
     4: ['com.flexibits.fantastical2.mac', 'com.todoist.mac.todoist', 'md.obsidian'],
 }
+# Apps once pinned here and no longer used: their pins come out.
+RETIRED = ['company.thebrowser.dia']
 UUID = re.compile(r'[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}')
 
 
@@ -62,6 +64,8 @@ for i, s in enumerate(desktops[:max(PINS)]):
     uuids.append(u)
 now = get(data, 'app-bindings', dict)
 want = dict(now)
+for app in RETIRED:
+    want.pop(app, None)
 for number, apps in PINS.items():
     for app in apps:
         want[app] = uuids[number - 1]
