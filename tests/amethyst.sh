@@ -106,6 +106,23 @@ logs=$(grep -l 'console\.log' "$layouts"/*.js 2>/dev/null | xargs -n1 basename 2
 [ -z "$logs" ] && pass "no layout writes to Amethyst's log" || fail "no layout writes to Amethyst's log" "$logs"
 [ ! -e "$layouts/float.js" ] && pass "has no custom float layout" || fail "has no custom float layout"
 
+# Center's frame, from the script itself, on a 2560-point external display
+# and the laptop's 1512-point screen: capped and centred on the wide one,
+# 90% of the narrow one, full height on both.
+if command -v node >/dev/null 2>&1; then
+  frames=$(node -e '
+    eval(require("fs").readFileSync(process.argv[1], "utf8") + ";globalThis.layout = layout;");
+    for (const width of [2560, 1512]) {
+      const f = layout().getFrameAssignments([{ id: "w" }], { x: 0, y: 25, width, height: 1415 }).w;
+      console.log(`${width}: ${f.x} ${f.y} ${f.width} ${f.height}`);
+    }' "$layouts/center.js" 2>&1)
+  expected=$'2560: 560 25 1440 1415\n1512: 76 25 1361 1415'
+  [ "$frames" = "$expected" ] && pass "center caps a window's width for reading and centres it" \
+    || fail "center caps a window's width for reading and centres it" "$frames"
+else
+  echo "  skip  center's frames need node"
+fi
+
 section "the Switch to Desktop shortcuts"
 # Desktop n is symbolic hot key 117 + n.
 desktops=$(python3 -I - "$hotkeys" <<'PY'
@@ -129,12 +146,12 @@ s2=96429144-27F1-4E35-BE65-7B716C835451 s3=F6F44D6A-C625-F5A8-AF6F-4B20D8B12D98 
 want="com.apple.mobilesms=$s2
 com.automattic.beeper.desktop=$s2
 com.flexibits.fantastical2.mac=$s4
+com.google.chrome=
 com.mimestream.mimestream=$s2
 com.mitchellh.ghostty=$s3
 com.t3tools.t3code=$s3
 com.tinyspeck.slackmacgap=$s2
 com.todoist.mac.todoist=$s4
-company.thebrowser.dia=
 md.obsidian=$s4"
 got=$(python3 -I "$pins" < "$fixture")
 [ "$got" = "$want" ] && pass "pins each app to its Space's desktop as it is now, Space 1 as \"\"" \

@@ -20,7 +20,7 @@ def app(bundle, name):
     return {'tile-data': td, 'tile-type': 'file-tile'}
 apps = [app('com.apple.Safari', 'Safari.app'), app('com.mitchellh.ghostty', 'Ghostty.app'),
         {'tile-data': {}, 'tile-type': 'spacer-tile'}, app('md.obsidian', 'Obsidian.app'),
-        app('company.thebrowser.dia', 'Dia.app'), app('com.mimestream.Mimestream', 'Mimestream.app'),
+        app('com.google.Chrome', 'Google Chrome.app'), app('com.mimestream.Mimestream', 'Mimestream.app'),
         app(None, 'T3 Code (Beta).app'), app('com.tinyspeck.slackmacgap', 'Slack.app')]
 plistlib.dump({'persistent-apps': apps, 'tilesize': 36}, open(sys.argv[1], 'wb'))
 PY
@@ -33,8 +33,9 @@ for a in plistlib.load(sys.stdin.buffer)["persistent-apps"]:
 }
 
 section "dock.py"
-python3 -I "$dock" < "$T/before.plist" > "$T/after.plist"
-want="company.thebrowser.dia
+mkdir -p "$T/none"
+python3 -I "$dock" "$T/none" < "$T/before.plist" > "$T/after.plist"
+want="com.google.Chrome
 small-spacer-tile
 com.mimestream.Mimestream
 com.tinyspeck.slackmacgap
@@ -57,8 +58,42 @@ d = plistlib.load(open(sys.argv[1], 'rb'))
 for i, a in enumerate(d['persistent-apps']): a['GUID'] = i
 plistlib.dump(d, open(sys.argv[1], 'wb'))
 PY
-out=$(python3 -I "$dock" < "$T/after.plist") && [ -z "$out" ] \
+out=$(python3 -I "$dock" "$T/none" < "$T/after.plist") && [ -z "$out" ] \
   && pass "writes nothing for a Dock already arranged" || fail "writes nothing for a Dock already arranged"
+
+# A Dock from before Chrome: Dia, which is no longer listed, comes out, and
+# Chrome, installed but not in the Dock, takes its place. Other listed apps
+# that are installed but were taken out of the Dock stay out.
+mkdir -p "$T/apps/Google Chrome.app" "$T/apps/Messages.app" "$T/apps/Obsidian.app"
+python3 -I - "$T/dia.plist" <<'PY'
+import plistlib, sys
+def app(bundle, name):
+    return {'tile-data': {'bundle-identifier': bundle, 'file-data': {'_CFURLString': f'file:///Applications/{name}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}
+plistlib.dump({'persistent-apps': [app('company.thebrowser.dia', 'Dia.app'), app('com.tinyspeck.slackmacgap', 'Slack.app')]}, open(sys.argv[1], 'wb'))
+PY
+python3 -I "$dock" "$T/apps" < "$T/dia.plist" > "$T/chrome.plist"
+got=$(order < "$T/chrome.plist" 2>&1)
+want="com.google.Chrome
+small-spacer-tile
+com.tinyspeck.slackmacgap"
+[ "$got" = "$want" ] && pass "puts Chrome where Dia was, and nothing else taken out" \
+  || fail "puts Chrome where Dia was, and nothing else taken out" "$got"
+python3 -I "$dock" "$T/none" < "$T/dia.plist" > "$T/nochrome.plist"
+out=$(order < "$T/nochrome.plist" 2>&1)
+want_keep="company.thebrowser.dia
+small-spacer-tile
+com.tinyspeck.slackmacgap"
+[ "$out" = "$want_keep" ] && pass "keeps Dia until Chrome is installed, so a later run can swap it" \
+  || fail "keeps Dia until Chrome is installed, so a later run can swap it" "$out"
+
+# A Dia tile known only by its path, with no bundle ID.
+python3 -I - "$T/dia-url.plist" <<'PY'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'file-data': {'_CFURLString': 'file:///Applications/Dia.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY
+python3 -I "$dock" "$T/apps" < "$T/dia-url.plist" > "$T/dia-url-out.plist"
+out=$(order < "$T/dia-url-out.plist" 2>&1)
+[ "$out" = "com.google.Chrome" ] && pass "swaps a Dia tile known only by its path" || fail "swaps a Dia tile known only by its path" "$out"
 
 rm -rf "$T"
 summary

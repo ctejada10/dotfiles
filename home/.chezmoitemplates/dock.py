@@ -1,8 +1,12 @@
 # Arranges the Dock's apps into groups split by small spacers. Reads the
 # com.apple.dock plist on stdin and writes the arranged one to stdout, or
 # nothing when it's already arranged. Only apps already in the Dock are
-# placed; any other app comes out of it.
+# placed, and any other app comes out of it, except that an app in REPLACED
+# takes the place of the app it replaced: once it's installed it goes in, and
+# until then the old app's tile stays, so a later run can make the swap.
+# The arguments, if any, are the folders to look for apps in, for the tests.
 import os, plistlib, sys
+from urllib.parse import quote
 
 data = plistlib.loads(sys.stdin.buffer.read())
 apps = data.get('persistent-apps', [])
@@ -13,12 +17,16 @@ def keys(a):
     if url: k.add(os.path.basename(url.rstrip('/')).replace('%20',' ').lower())
     return k
 groups = [
-    [('company.thebrowser.dia','Dia.app')],
+    [('com.google.Chrome','Google Chrome.app')],
     [('com.mimestream.Mimestream','Mimestream.app'), ('com.tinyspeck.slackmacgap','Slack.app'),
      ('com.apple.MobileSMS','Messages.app'), ('com.automattic.beeper.desktop','Beeper Desktop.app')],
     [('com.t3tools.t3code','T3 Code (Beta).app'), ('com.mitchellh.ghostty','Ghostty.app')],
     [('md.obsidian','Obsidian.app'), ('com.flexibits.fantastical2.mac','Fantastical.app'), ('com.todoist.mac.Todoist','Todoist.app')],
 ]
+# New app: the bundle ID and file of the one it replaced.
+REPLACED = {'com.google.Chrome': ('company.thebrowser.dia', 'Dia.app')}
+in_dock = set().union(*(keys(a) for a in apps))
+roots = sys.argv[1:] or ['/Applications', '/System/Applications']
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
 new, used = [], []
 for g in groups:
@@ -27,6 +35,16 @@ for g in groups:
         for a in pool:
             if a not in used and ({b.lower(), f.lower()} & keys(a)):
                 items.append(a); used.append(a); break
+        else:
+            old = {k.lower() for k in REPLACED.get(b, ())}
+            if not old & in_dock: continue
+            path = next((os.path.join(d, f) for d in roots if os.path.isdir(os.path.join(d, f))), None)
+            if path:
+                items.append({'tile-data': {'bundle-identifier': b, 'file-data': {
+                    '_CFURLString': 'file://' + quote(path) + '/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'})
+            else:
+                kept = next(a for a in pool if a not in used and old & keys(a))
+                items.append(kept); used.append(kept)
     if not items: continue
     if new: new.append({'tile-data': {}, 'tile-type': 'small-spacer-tile'})
     new += items
