@@ -9,7 +9,7 @@
 import plistlib, re, sys
 
 PINS = {
-    1: ['company.thebrowser.dia'],
+    1: ['com.google.chrome'],
     2: ['com.apple.mobilesms', 'com.automattic.beeper.desktop', 'com.mimestream.mimestream',
         'com.tinyspeck.slackmacgap'],
     3: ['com.mitchellh.ghostty', 'com.t3tools.t3code'],

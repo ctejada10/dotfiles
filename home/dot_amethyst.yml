@@ -40,10 +40,10 @@ space-layouts:
   external: [center, bsp-left, tall-left, tall-left, floating]
 
 # The app whose window takes the main pane on each Space, by number from 1, on
-# any display. The window stays there: swapping another into the main pane by
-# hand lasts only until the next re-tile.
+# any display. Swapping another app into the main pane by hand (⌥⌃↩) hands that
+# Space its own order until Amethyst restarts.
 space-main-windows:
-  - company.thebrowser.dia
+  - com.google.Chrome
   - com.apple.MobileSMS
   - com.t3tools.t3code
   - md.obsidian
