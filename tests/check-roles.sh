@@ -168,7 +168,110 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
     grep -qxF "$want" <<< "$config" && pass "$name's Host line matches what the playbook connects to" \
       || fail "$name's Host line matches what the playbook connects to" "$(grep "^Host $name" <<< "$config")"
   done <<< "$pairs"
+
+  # The drop-in's list, run with a stand-in ssh that knows what Ubuntu
+  # 24.04's OpenSSH 9.6 knows: no ML-KEM, and sntrup only by its old name.
+  section "the mini's sshd key exchange"
+  kexdir=$(mktemp -d)
+  printf '#!/bin/sh\nprintf "%%s\\n" diffie-hellman-group14-sha256 curve25519-sha256 curve25519-sha256@libssh.org sntrup761x25519-sha512@openssh.com\n' > "$kexdir/ssh"
+  chmod +x "$kexdir/ssh"
+  snippet=$(sed -n '/^kex_known=/,/^done$/p' <<< "$mini")
+  got=$(bash -c "${snippet//\/usr\/bin\/ssh/$kexdir/ssh}"$'\nprintf %s "$kex"')
+  [ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
+    && pass "keeps kex.yaml's order and only what sshd knows" || fail "keeps kex.yaml's order and only what sshd knows" "$got"
+  rm -rf "$kexdir"
+  grep -qxF 'KexAlgorithms $kex"' <<< "$mini" && pass "the drop-in sets KexAlgorithms, when there's one to set" || fail "the drop-in sets KexAlgorithms, when there's one to set"
+
+  # The drop-in's whole flow, with /etc/ssh in a throwaway folder and ssh,
+  # sshd, sudo and launchctl stood in for. sshd -t refuses a bare
+  # KexAlgorithms, as the real one does.
+  dropin_run() { # <kex names or ""> <can_root 0|1> <installed: none|old|stale>
+    local w; w=$(mktemp -d)
+    mkdir -p "$w/etc/ssh/sshd_config.d" "$w/home/.ssh"
+    echo 'ssh-ed25519 AAAAtest laptop' > "$w/home/.ssh/authorized_keys"
+    : > "$w/etc/ssh/ssh_host_ed25519_key.pub"
+    printf '#!/bin/sh\nfor k in %s; do echo "$k"; done\n' "$1" > "$w/kexlist"; chmod +x "$w/kexlist"
+    if [ "$3" != none ]; then # old: before key exchange was in it; stale: with an older list
+      sed -n '/^keyonly_want="/,/^AllowUsers \$me"$/p' <<< "$mini" > "$w/want.sh"
+      # shellcheck disable=SC2034,SC2154 # want.sh is the script's own assignment, which reads me
+      (me=$(id -un); . "$w/want.sh"; printf '%s\n' "$keyonly_want") > "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf"
+      [ "$3" = old ] || echo 'KexAlgorithms curve25519-sha256@libssh.org' >> "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf"
+    fi
+    { printf '%s\n' 'set -uo pipefail' "HOME=$w/home CHECK=0 CHANGED=0 UNCHANGED=0 SKIPPED=0 FAILED=0 me=$(id -un)" \
+        'say() { echo "say: $*"; }; warn() { echo "warn: $*"; }; listening() { return 0; }' \
+        'stat() { echo "root:wheel 644"; }' "can_root() { [ $2 = 1 ]; }" \
+        "ssh() { touch $w/live; echo 'x: Permission denied (publickey).'; }" \
+        'as_root() { case $1 in /usr/sbin/sshd) ! grep -qx "KexAlgorithms *" "$keyonly" ;; install) cp "${@: -2:1}" "${@: -1}" ;; launchctl) : ;; mktemp) mktemp "$2" ;; *) "$@" ;; esac; }'
+      { sed -n '/^kex_known=/,/^done$/p' <<< "$mini"; sed -n '/^keyonly=/,/^# The application firewall/p' <<< "$mini"; } \
+        | sed "s|/usr/bin/ssh -Q kex|$w/kexlist|; s|/etc/ssh|$w/etc/ssh|g"
+      echo 'echo "keyonly_in=$keyonly_in"'
+    } > "$w/s.sh"
+    /bin/bash "$w/s.sh" 2>&1
+    [ -e "$w/live" ] && echo "live check ran"
+    cat "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf" 2>/dev/null
+    rm -rf "$w"
+  }
+  out=$(dropin_run "curve25519-sha256" 0 old)
+  grep -qx 'keyonly_in=1' <<< "$out" && grep -qx 'live check ran' <<< "$out" && ! grep -q 'still takes passwords' <<< "$out" \
+    && pass "a hardened mini without sudo stays key-only and checked" || fail "a hardened mini without sudo stays key-only and checked" "$out"
+  out=$(dropin_run "curve25519-sha256" 0 stale)
+  grep -qx 'keyonly_in=1' <<< "$out" && grep -qx 'live check ran' <<< "$out" && ! grep -q 'still takes passwords' <<< "$out" \
+    && pass "so does one whose key exchange list is older" || fail "so does one whose key exchange list is older" "$out"
+  out=$(dropin_run "" 1 none)
+  grep -qx 'PasswordAuthentication no' <<< "$out" && ! grep -q '^KexAlgorithms' <<< "$out" \
+    && pass "with no key exchange to set, the mini still turns key-only" || fail "with no key exchange to set, the mini still turns key-only" "$out"
+  out=$(dropin_run "curve25519-sha256" 1 old)
+  grep -qx 'KexAlgorithms curve25519-sha256' <<< "$out" && grep -q 'say: made SSH key-only' <<< "$out" \
+    && pass "with sudo, the drop-in gains KexAlgorithms" || fail "with sudo, the drop-in gains KexAlgorithms" "$out"
 fi
+
+# ~/.ssh/config takes its KexAlgorithms from ~/.ssh/kex.conf, which the
+# macOS settings script writes, and ssh must take the config with or without
+# that file.
+section "SSH key exchange in ~/.ssh/config"
+sandbox ci >/dev/null 2>&1
+cz apply --exclude=scripts,externals >/dev/null 2>&1
+cfg="$SANDBOX/home/.ssh/config"
+# shellcheck disable=SC2088 # the config holds the ~ as written
+awk '/^Host \*$/ { f = 1; next } /^(Host|Match) / { f = 0 } f && $1 == "Include" { print $2 }' "$cfg" | grep -qxF '~/.ssh/kex.conf' \
+  && pass "Host * includes ~/.ssh/kex.conf" || fail "Host * includes ~/.ssh/kex.conf" "$(cat "$cfg")"
+# ssh expands ~ from the account, not HOME, so the copy it reads names the
+# sandbox's kex.conf instead.
+sed "s|~/.ssh/kex.conf|$SANDBOX/home/.ssh/kex.conf|" "$cfg" > "$SANDBOX/ssh-config"
+cfg="$SANDBOX/ssh-config"
+out=$(ssh -F "$cfg" -G example.invalid 2>&1) \
+  && pass "ssh takes the config without kex.conf" || fail "ssh takes the config without kex.conf" "$out"
+if [ "$(uname)" = Darwin ]; then
+  # The settings script's own SSH section, with this Mac's ssh, in the
+  # sandbox's home: a dry run writes nothing, a run writes kex.conf 644 even
+  # under a loose umask, and a second run changes nothing.
+  block=$(sed -n '/^kex_known=/,/^fi$/p' <<< "$laptop")
+  run_kex() {
+    HOME="$SANDBOX/home" CHECK=$1 bash -c 'umask 002; CHANGED=0 UNCHANGED=0 SKIPPED=0 FAILED=0
+      say() { :; }; warn() { echo "warn: $*"; }
+      '"$block"'
+      echo "$CHANGED $UNCHANGED $SKIPPED $FAILED"'
+  }
+  [ "$(run_kex 1)" = "1 0 0 0" ] && [ ! -e "$SANDBOX/home/.ssh/kex.conf" ] \
+    && pass "a dry run writes no kex.conf" || fail "a dry run writes no kex.conf"
+  [ "$(run_kex 0)" = "1 0 0 0" ] && [ "$(stat -f %Lp "$SANDBOX/home/.ssh/kex.conf")" = 644 ] \
+    && pass "a run writes kex.conf, 644" || fail "a run writes kex.conf, 644" "$(ls -l "$SANDBOX/home/.ssh")"
+  [ "$(run_kex 0)" = "0 1 0 0" ] && pass "a second run changes nothing" || fail "a second run changes nothing"
+  ls "$SANDBOX/home/.ssh"/.kex.conf.* >/dev/null 2>&1 && fail "leaves no temporary file" || pass "leaves no temporary file"
+  kex=$(sed -n 's/^KexAlgorithms //p' "$SANDBOX/home/.ssh/kex.conf")
+  out=$(ssh -F "$cfg" -G example.invalid 2>&1)
+  got=$(awk '$1 == "kexalgorithms" { print $2 }' <<< "$out")
+  [ -n "$kex" ] && [ "$got" = "$kex" ] \
+    && pass "ssh uses kex.conf's list" || fail "ssh uses kex.conf's list" "kex.conf: $kex"$'\n'"$out"
+  case ${kex%%,*} in
+    mlkem768x25519-sha256 | sntrup761x25519-sha512 | sntrup761x25519-sha512@openssh.com)
+      pass "this Mac's list starts with a post-quantum exchange" ;;
+    *) fail "this Mac's list starts with a post-quantum exchange" "$kex" ;;
+  esac
+  [ "$block" = "$(sed -n '/^kex_known=/,/^fi$/p' <<< "$mini")" ] \
+    && pass "the mini writes kex.conf the same way" || fail "the mini writes kex.conf the same way"
+fi
+cleanup_sandbox
 
 # Hand checks pasted from the READMEs expect plain cat on the servers. Each
 # role inits only on its own OS, and a template that didn't render would pass
@@ -510,13 +613,29 @@ if [ "$(uname)" = Darwin ]; then
     && pass "the laptop has the weekly personal backup" || fail "the laptop has the weekly personal backup"
   grep -qx 'jobs="personal-backup"' <<< "$loader" \
     && pass "and loads it, and nothing of the mini's" || fail "and loads it, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
-  age_pub=$(sed -n '/^age:/,/^[^ ]/s/^  public: "\(.*\)"$/\1/p' "$REPO/home/.chezmoidata/keys.yaml")
   grep -qx 'REPOS=ai-job-search cv' <<< "$conf" && grep -qx 'DATA=career-ops' <<< "$conf" \
     && pass "its settings list what personal.yaml does" || fail "its settings list what personal.yaml does" "$conf"
-  [ -n "$age_pub" ] && grep -qx "RECIPIENT=$age_pub" <<< "$conf" \
-    && grep -qx 'KEY_ITEM=dotfiles age key' <<< "$conf" && grep -qx 'KEY_VAULT=Private' <<< "$conf" \
-    && grep -qx 'KEY_FIELD=password' <<< "$conf" \
-    && pass "it encrypts to the personal age key and restores with its 1Password item" || fail "it encrypts to the personal age key and restores with its 1Password item" "$conf"
+  # The post-quantum key once its public half is in keys.yaml, the previous
+  # one until then.
+  sandbox laptop arnor arnor >/dev/null 2>&1
+  cur=$(cz execute-template '{{ .age.public }}|{{ .age.item }}|{{ .age.previous.public }}|{{ .age.previous.item }}' 2>/dev/null)
+  IFS='|' read -r age_pub age_item prev_pub prev_item <<< "$cur"
+  pq_conf=$(cz --override-data '{"age":{"public":"age1pq1test"}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
+  prev_conf=$(cz --override-data '{"age":{"public":""}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
+  cleanup_sandbox
+  [ "$age_item" = "dotfiles age key (post-quantum)" ] && [[ $age_pub =~ ^age1pq1[a-z0-9]+$ ]] && [ "${#age_pub}" -gt 1900 ] \
+    && [ "$prev_item" = "dotfiles age key" ] && [[ $prev_pub =~ ^age1[a-z0-9]{58}$ ]] \
+    && pass "keys.yaml names the post-quantum key and keeps the previous one" || fail "keys.yaml names the post-quantum key and keeps the previous one" "$cur"
+  grep -qx "RECIPIENT=age1pq1test" <<< "$pq_conf" && grep -qx "KEY_ITEM=$age_item" <<< "$pq_conf" \
+    && pass "with its public half set, it encrypts to the post-quantum key and restores with its item" \
+    || fail "with its public half set, it encrypts to the post-quantum key and restores with its item" "$pq_conf"
+  grep -qx "RECIPIENT=$prev_pub" <<< "$prev_conf" && grep -qx "KEY_ITEM=$prev_item" <<< "$prev_conf" \
+    && pass "without it, it keeps the previous key" || fail "without it, it keeps the previous key" "$prev_conf"
+  if [ -n "$age_pub" ]; then want_pub=$age_pub want_item=$age_item; else want_pub=$prev_pub want_item=$prev_item; fi
+  grep -qx "RECIPIENT=$want_pub" <<< "$conf" && grep -qx "KEY_ITEM=$want_item" <<< "$conf" \
+    && grep -qx 'KEY_VAULT=Private' <<< "$conf" && grep -qx 'KEY_FIELD=password' <<< "$conf" \
+    && pass "as written now, it encrypts to the personal age key and restores with its 1Password item" \
+    || fail "as written now, it encrypts to the personal age key and restores with its 1Password item" "$conf"
   lacks "$list" "src" && pass "chezmoi no longer links ~/src into Dropbox" || fail "chezmoi no longer links ~/src into Dropbox"
   grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/hurin" <<< "$clone" \
     && pass "it clones cv and scripts, and none of the mini's other repos" || fail "it clones cv and scripts, and none of the mini's other repos"

@@ -173,7 +173,10 @@ Remote Login is on, and only in an apply that can ask for sudo. It writes
 `/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf` and checks that the running
 sshd offers public keys alone. The same file allows 3 tries and 30 seconds to
 log in, drops a session after 10 silent minutes, turns agent forwarding off and
-keeps TCP forwarding to `ssh -L` alone. When the file changes and `sshd -t`
+keeps TCP forwarding to `ssh -L` alone. Its key exchange follows
+`home/.chezmoidata/kex.yaml`, post-quantum first, less what macOS's
+`ssh -Q kex` doesn't list. On both Macs the same apply writes that list to
+`~/.ssh/kex.conf`, which `~/.ssh/config` includes, so ssh offers it too. When the file changes and `sshd -t`
 passes, the apply restarts sshd; when `sshd -t` fails, the old file goes back.
 A hand-made `011-hardening-extra.conf` is removed once 010 sets everything it
 does. With Tailscale signed in, it also sets the mini's tailnet name to

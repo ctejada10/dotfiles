@@ -181,11 +181,13 @@ the old checkout* replaces that login.
   root login off, `AllowUsers`, no agent forwarding; TCP forwarding stays on
   for VS Code's Remote-SSH and ProxyJump. sshd listens on IPv4 and IPv6, as
   today, keeps Ubuntu's 3072-bit RSA host key, and gives files made over SFTP
-  (and so scp) Ubuntu's umask of 022. `sshd -T` and the SSH units' state are
-  checked after.
+  (and so scp) Ubuntu's umask of 022. Key exchange follows
+  `home/.chezmoidata/kex.yaml`, post-quantum first, less what the server's
+  `ssh -Q kex` doesn't list; devsec's own list for OpenSSH 8.5 and later
+  leaves out ML-KEM. `sshd -T` and the SSH units' state are checked after.
 - UFW, one named rule at a time, never reset. Docker and Tailscale come from
   their own apt repositories, each key checked against the fingerprint in
-  `pins.yml`; chezmoi and sops are pinned by checksum.
+  `pins.yml`; chezmoi, sops and age are pinned by checksum.
 - Unattended upgrades reboot for a new kernel at each server's
   `reboot_time`. CUPS goes, and apport is turned off, since it turns setuid
   core dumps back on at every boot.
@@ -204,7 +206,8 @@ the old checkout* replaces that login.
   tmpfs, out of sight and never cleared, so empty it of anything large
   before you reboot.
 - A deploy part on the servers that deploy: the `deploy` user, sops, age,
-  and an age key made on the server, whose public half the run prints. Where
+  and a post-quantum age key made on the server, whose public half the run
+  prints. Where
   the host file sets `deploy_op_token_ref` (Rivendell), also 1Password's CLI,
   pinned by checksum, and the service account token that reference names,
   read from 1Password on the laptop. A run therefore asks the laptop's
@@ -368,9 +371,17 @@ the admin user and its sudo password, also in 1Password.
 Rivendell reads 1Password and has no sealed files, so this section is Húrin's
 alone. Once Húrin's first re-seal is done, every sealed file in it opens with
 two keys: the personal age key, which lives only in 1Password as "dotfiles age
-key" (its public half is in `home/.chezmoidata/keys.yaml`), and the key of the
-server it deploys to, which the playbook makes on that server and whose public
-half its run prints. No Mac keeps the personal key on disk. On the mini,
+key (post-quantum)" (its public half is in `home/.chezmoidata/keys.yaml`), and
+the key of the server it deploys to, which the playbook makes on that server
+and whose public half its run prints.
+
+Both are post-quantum, `age1pq1…`, since a sealed file sits in a repo anyone
+with access can copy. sops 3.13 seals to them and opens with them. A server
+whose deploy already had a classical key keeps it next to the new one, so
+what is sealed to the old key still opens, and the run says which key to put
+in `.sops.yaml` in its place. Once no sealed file needs the old server key,
+delete its three lines (two comments and the key) from
+`~deploy/.config/sops/age/keys.txt` by hand. No Mac keeps the personal key on disk. On the mini,
 1Password's CLI integration stays off except during a re-seal or a MonoLisa
 upgrade, Claude Code denies `op`, and the rules every agent there reads
 (`~/.codex/AGENTS.md`, Codex's and Claude Code's alike) forbid it. To add a
@@ -380,8 +391,9 @@ server's key, replace a server or drop an old key:
    `.sops.yaml` next to the one it replaces.
 2. Turn 1Password's CLI integration back on on the mini for this step, then in
    that worktree run
-   `SOPS_AGE_KEY="$(op read 'op://Private/dotfiles age key/password')" make secrets-reseal`
-   and turn the integration off again. Húrin's first re-seal is the
+   `SOPS_AGE_KEY="$(op item get 'dotfiles age key (post-quantum)' --vault Private --fields label=password --reveal)" make secrets-reseal`
+   and turn the integration off again. (`op read` refuses the parentheses in
+   that name.) Húrin's first re-seal is the
    exception: until then the personal key doesn't open its blobs. Tilde's old
    key (`age1qmu9…`), kept in the note of "tilde age key", opens Húrin's,
    so that run reads `op://Private/tilde age key/notesPlain` instead, and the

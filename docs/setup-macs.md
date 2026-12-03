@@ -256,6 +256,42 @@ apply says so; run `personal-backup restore` once it is. A restore never
 overwrites: it skips a clone that already has local files and a data folder
 that isn't empty.
 
+### Moving to a post-quantum age key
+
+The archives sit in Dropbox, where anyone who gets a copy can keep it until
+the key can be broken, so the personal age key is post-quantum: ML-KEM-768
+with X25519, from `age-keygen -pq`, which needs age 1.3 or later
+(`age --version`; the Brewfile installs the current one). Making it is the one
+step that needs you, on the laptop, where 1Password's CLI is set up. The key goes to `op` on its standard input,
+never in its arguments, where other processes on the Mac could read it:
+
+```sh
+k=$(age-keygen -pq 2>/dev/null | grep -v '^#') &&
+  printf '{"title":"dotfiles age key (post-quantum)","category":"PASSWORD","fields":[{"id":"password","label":"password","type":"CONCEALED","purpose":"PASSWORD","value":"%s"}]}' "$k" |
+  op item create --vault Private - >/dev/null &&
+  unset k &&
+  op item get "dotfiles age key (post-quantum)" --vault Private --fields label=password --reveal |
+  age-keygen -y
+```
+
+(`op read` refuses the parentheses in an `op://` reference; `op item get`
+takes the name as it is, as `personal-backup` does.)
+
+It prints the public half, `age1pq1…`, about 2,000 characters long, which
+goes in `home/.chezmoidata/keys.yaml` as `age.public` (done on 3 Dec 2026).
+With it empty, backups go to the previous key. After the next
+`chezmoi update --init`, the next Sunday's backup writes a new archive to the
+new key, changed files or not.
+
+The archives made before then open only with the previous key, kept in
+1Password as "dotfiles age key". A restore takes the newest archive, which is
+the new key's from that Sunday on. For an older one:
+`personal-backup restore --key-item "dotfiles age key" --from <archive>`. They
+age out as eight newer archives arrive. Nothing else is sealed to the previous
+key (Húrin's blobs open with tilde's old key until their first re-seal, in
+docs/setup-servers.md), so once the last archive made with it is gone, the
+1Password item and `age.previous` in keys.yaml can go.
+
 ## Claude Code on the laptop
 
 Each role's plugins are declared in `home/dot_claude/modify_settings.json`;

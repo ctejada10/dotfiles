@@ -280,6 +280,40 @@ else
   warn "couldn't turn on restart after freeze; the next attended apply tries again"
   SKIPPED=$((SKIPPED + 1))
 fi
+
+###############################################################################
+# SSH key exchange                                                            #
+###############################################################################
+
+# kex.yaml's order, post-quantum first, less what this Mac's OpenSSH doesn't
+# know: ssh and sshd refuse a name they don't know. ~/.ssh/config includes the
+# file from its Host * block, and the mini's sshd drop-in below uses the same
+# list. Written here, not by the config's template, because templates may run
+# nothing but scutil. The Brewfile adds no ssh, so /usr/bin/ssh is the one used.
+kex_known=$(/usr/bin/ssh -Q kex 2>/dev/null)
+kex=""
+for k in {{ .kex | join " " }}; do
+  grep -qxF -- "$k" <<< "$kex_known" && kex="${kex:+$kex,}$k"
+done
+kexconf="$HOME/.ssh/kex.conf"
+kexconf_want="# Written by the dotfiles' macos-settings script from kex.yaml.
+KexAlgorithms $kex"
+if [ -z "$kex" ]; then
+  warn "ssh -Q kex lists none of kex.yaml's key exchanges, so $kexconf stays as it is"
+  SKIPPED=$((SKIPPED + 1))
+elif [ "$(cat "$kexconf" 2>/dev/null)" = "$kexconf_want" ] && [ "$(stat -f %Lp "$kexconf")" = 644 ]; then
+  UNCHANGED=$((UNCHANGED + 1))
+elif [ "$CHECK" = 1 ]; then
+  say "would set SSH key exchange to $kex"; CHANGED=$((CHANGED + 1))
+# Whole or not at all, and never group-writable, which ssh refuses: either
+# would stop ssh reaching any host.
+elif kextmp=$(mktemp "$HOME/.ssh/.kex.conf.XXXXXX") && printf '%s\n' "$kexconf_want" > "$kextmp" \
+     && chmod 644 "$kextmp" && mv -f "$kextmp" "$kexconf"; then
+  say "set SSH key exchange to $kex"; CHANGED=$((CHANGED + 1))
+else
+  [ -z "${kextmp:-}" ] || rm -f "$kextmp"
+  warn "FAILED to write $kexconf"; FAILED=$((FAILED + 1))
+fi
 {{- if .isAgent }}
 
 ###############################################################################
@@ -430,6 +464,10 @@ only_me screensharing "Screen Sharing"
 # the client's keys. TCP forwarding stays on for local forwards only, so
 # ssh -L can still reach Screen Sharing on localhost:5900. No Port or
 # ListenAddress: launchd owns the socket and sshd ignores both.
+#
+# Key exchange is $kex, from the SSH section above. Apple ships ssh and sshd
+# from the same OpenSSH, so what ssh -Q lists is what sshd knows. With none,
+# the line is left out and sshd keeps Apple's default.
 keyonly=/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf
 keyonly_want="# Written by the dotfiles' macos-settings script: keys only, $me only.
 PasswordAuthentication no
@@ -443,9 +481,15 @@ ClientAliveCountMax 2
 AllowTcpForwarding local
 AllowAgentForwarding no
 AllowUsers $me"
+[ -z "$kex" ] || keyonly_want="$keyonly_want
+KexAlgorithms $kex"
 keyonly_now=$(cat "$keyonly" 2>/dev/null)
 keyonly_mode=$(stat -f '%Su:%Sg %Lp' "$keyonly" 2>/dev/null)
 keyonly_in=0
+# A file that differs only in its KexAlgorithms line, or in having one, is
+# key-only already: only its key exchange is out of date, so the checks below
+# still run on it.
+[ "$(grep -v '^KexAlgorithms ' <<< "$keyonly_now")" = "$(grep -v '^KexAlgorithms ' <<< "$keyonly_want")" ] && keyonly_in=1
 if [ "$keyonly_now" = "$keyonly_want" ]; then
   # The right lines, so sshd is key-only. Owner and mode count too: sshd
   # doesn't check them, and whoever can write the file can change its settings.
@@ -472,7 +516,11 @@ elif ! listening 22 || ! ls /etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1; then
 elif [ "$CHECK" = 1 ]; then
   say "would make SSH key-only"; CHANGED=$((CHANGED + 1))
 elif ! can_root; then
-  warn "SSH still takes passwords: making it key-only needs sudo. The next attended apply does it."
+  if [ "$keyonly_in" = 1 ]; then
+    warn "SSH is key-only, but setting its key exchange to $kex needs sudo. The next attended apply does it."
+  else
+    warn "SSH still takes passwords: making it key-only needs sudo. The next attended apply does it."
+  fi
   SKIPPED=$((SKIPPED + 1))
 else
   staged=$(mktemp)
