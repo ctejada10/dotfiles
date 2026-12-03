@@ -1,0 +1,13 @@
+# Written by the dotfiles playbook. Hours after the 02:30 backup, so a run that
+# is slow but finishes doesn't alert. Persistent: the check stops nothing, so a
+# check missed while the server was down runs at boot.
+[Unit]
+Description=Rivendell's backup freshness check every day at 09:00 New York time
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 America/New_York
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
