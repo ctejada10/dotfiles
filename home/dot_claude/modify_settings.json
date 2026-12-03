@@ -20,6 +20,15 @@
 {{- $s = setValueAtPath "tui" "fullscreen" $s -}}
 {{- $s = setValueAtPath "skipWorkflowUsageWarning" true $s -}}
 {{- $s = setValueAtPath "agentPushNotifEnabled" true $s -}}
+{{- /* Sessions plan on Opus and build on Sonnet: opusplan runs Opus 5.5 in
+       plan mode and Sonnet 5.5 everywhere else, at half Opus's token price.
+       agents/opus-escalation.md takes a task to Opus when Sonnet fails twice
+       or hits a design call. T3 names each thread's and child's model itself,
+       so on the mini this only covers a plain `claude`. No advisorModel: an
+       always-on advisor adds tokens to every request and Sonnet rarely calls
+       it. No CLAUDE_CODE_SUBAGENT_MODEL: it would also put the
+       general-purpose agent, which edits code, on Haiku. */ -}}
+{{- $s = setValueAtPath "model" "opusplan" $s -}}
 {{- /* No AI attribution in commits or PRs, on any machine: empty strings turn
        off the Co-Authored-By trailer and the "Generated with" line. */ -}}
 {{- $s = setValueAtPath (list "attribution" "commit") "" $s -}}
