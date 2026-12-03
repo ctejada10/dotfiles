@@ -81,6 +81,9 @@ for unit in rivendell-backup.service rivendell-backup-check.service rivendell-ba
   bad=$(grep -E '^Exec' "$templates/$unit.j2" | grep -v '=/usr/local/bin/rivendell-backup ')
   [ -z "$bad" ] && pass "$unit goes through rivendell-backup" || fail "$unit goes through rivendell-backup" "$bad"
 done
+grep -qx 'ExecStart=/usr/local/bin/rivendell-backup freshness' "$templates/rivendell-backup-freshness.service.j2" \
+  && pass "the freshness unit runs rivendell-backup freshness" \
+  || fail "the freshness unit runs rivendell-backup freshness" "$(grep '^Exec' "$templates/rivendell-backup-freshness.service.j2")"
 grep -q '^Persistent=true$' "$templates/rivendell-backup-freshness.timer.j2" \
   && pass "a freshness check missed while the server was down runs at boot" \
   || fail "a freshness check missed while the server was down runs at boot" "$(cat "$templates/rivendell-backup-freshness.timer.j2")"
