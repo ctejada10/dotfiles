@@ -69,5 +69,5 @@ pins:
   # then change both lines here.
   amethyst:
     repo: ctejada10/Amethyst
-    tag: v0.25.0-ct.7
-    sha256: 0e5aeac34a8143c9a6e78e6d504284fb8cd2bfeb98ce2c4b49fdd0ede6915e89
+    tag: v0.25.0-ct.8
+    sha256: 971fe64f1de5b218244e10e1ff988da58cd1dcc2d5aaef86ce97ffe9b281b242

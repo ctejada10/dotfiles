@@ -213,9 +213,12 @@ floating:
   - com.apple.FaceTime
   - com.apple.mobilephone
 floating-is-blacklist: true
-float-small-windows: true
-# A window under this both ways floats, so browser extension pop-ups stay put (1Password's is 400 x 632).
-small-window-size: 700
+# App windows tile whatever their size, so a 594 x 627 Mimestream message
+# tiles. Pop-ups float instead: a window with no close, minimize, zoom or
+# full-screen button, such as Beeper's media preview, is one (the fork's
+# float-buttonless-windows).
+float-small-windows: false
+float-buttonless-windows: true
 
 window-margins: true
 window-margin-size: 8
