@@ -229,7 +229,7 @@ printf '  note  %s\n' "$(grep '^kexalgorithms ' <<< "$effective")"
 grep -qx "kexalgorithms $want_kex" <<< "$effective" \
   && pass "sshd -T: kexalgorithms $want_kex" || fail "sshd -T: kexalgorithms $want_kex" "$(grep '^kexalgorithms ' <<< "$effective")"
 grep -qE '^kexalgorithms (mlkem768x25519-sha256|sntrup761x25519-sha512)' <<< "$effective" \
-  && pass "sshd prefers a post-quantum exchange" || fail "sshd prefers a post-quantum exchange" "$(grep '^kexalgorithms ' <<< "$effective")"
+  && pass "sshd offers a post-quantum exchange first" || fail "sshd offers a post-quantum exchange first" "$(grep '^kexalgorithms ' <<< "$effective")"
 sudo ufw status | grep -qx 'Status: active' && pass "UFW is on" || fail "UFW is on" "$(sudo ufw status)"
 sudo ufw status | grep -qE '^22/tcp +ALLOW' && pass "UFW lets SSH in" || fail "UFW lets SSH in" "$(sudo ufw status)"
 [ "$(systemctl is-enabled tmp.mount 2>&1)" = enabled ] \
