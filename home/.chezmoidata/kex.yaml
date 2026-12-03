@@ -1,0 +1,15 @@
+# SSH key exchange, most preferred first, for every ssh and sshd this repo
+# configures: the Macs' ~/.ssh/config, the mini's sshd drop-in and the
+# servers' sshd_config through the playbook. The post-quantum hybrids come
+# first, against traffic recorded now and decrypted later; curve25519 is the
+# fallback for a peer that has none of them.
+#
+# ssh and sshd refuse to start on a name they don't know, so each machine
+# keeps only the names its own `ssh -Q kex` lists, in this order, worked out
+# when the config is applied.
+kex:
+  - mlkem768x25519-sha256
+  - sntrup761x25519-sha512
+  - sntrup761x25519-sha512@openssh.com
+  - curve25519-sha256
+  - curve25519-sha256@libssh.org

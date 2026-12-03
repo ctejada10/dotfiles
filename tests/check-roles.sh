@@ -168,7 +168,49 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
     grep -qxF "$want" <<< "$config" && pass "$name's Host line matches what the playbook connects to" \
       || fail "$name's Host line matches what the playbook connects to" "$(grep "^Host $name" <<< "$config")"
   done <<< "$pairs"
+
+  # The drop-in's list, run with a stand-in ssh that knows what Ubuntu
+  # 24.04's OpenSSH 9.6 knows: no ML-KEM, so it must be left out.
+  section "the mini's sshd key exchange"
+  kexdir=$(mktemp -d)
+  printf '#!/bin/sh\nprintf "%%s\\n" diffie-hellman-group14-sha256 curve25519-sha256 curve25519-sha256@libssh.org sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com\n' > "$kexdir/ssh"
+  chmod +x "$kexdir/ssh"
+  snippet=$(sed -n '/^kex_known=/,/^done$/p' <<< "$mini")
+  got=$(bash -c "${snippet//\/usr\/bin\/ssh/$kexdir/ssh}"$'\nprintf %s "$kex"')
+  [ "$got" = "sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
+    && pass "keeps kex.yaml's order and only what sshd knows" || fail "keeps kex.yaml's order and only what sshd knows" "$got"
+  rm -rf "$kexdir"
+  grep -qxF 'KexAlgorithms $kex' <<< "$mini" && pass "the drop-in sets KexAlgorithms" || fail "the drop-in sets KexAlgorithms"
 fi
+
+# ~/.ssh/config's KexAlgorithms: kex.yaml's order, less what the ssh it's
+# applied with doesn't know, and none at all when that's nothing.
+section "SSH key exchange in ~/.ssh/config"
+sandbox ci >/dev/null 2>&1
+printf '#!/bin/sh\nprintf "%%s\\n" ecdh-sha2-nistp256 curve25519-sha256 sntrup761x25519-sha512@openssh.com\n' > "$SANDBOX/stub/ssh"
+chmod +x "$SANDBOX/stub/ssh"
+got=$(cz cat "$SANDBOX/home/.ssh/config" 2>&1 | awk '$1 == "KexAlgorithms" { print $2 }')
+[ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256" ] \
+  && pass "keeps kex.yaml's order and only what ssh knows" || fail "keeps kex.yaml's order and only what ssh knows" "$got"
+printf '#!/bin/sh\necho diffie-hellman-group14-sha256\n' > "$SANDBOX/stub/ssh"
+got=$(cz cat "$SANDBOX/home/.ssh/config" 2>&1)
+grep -q KexAlgorithms <<< "$got" && fail "sets none when ssh knows none of them" "$got" || pass "sets none when ssh knows none of them"
+rm -f "$SANDBOX/stub/ssh"
+# With this machine's own ssh, which must take the config.
+cz apply --exclude=scripts,externals >/dev/null 2>&1
+cfg="$SANDBOX/home/.ssh/config"
+first=$(awk '$1 == "KexAlgorithms" { split($2, k, ","); print k[1] }' "$cfg")
+case $first in
+  mlkem768x25519-sha256 | sntrup761x25519-sha512 | sntrup761x25519-sha512@openssh.com)
+    pass "this machine's ssh starts with a post-quantum exchange ($first)" ;;
+  *) fail "this machine's ssh starts with a post-quantum exchange" "$(grep -i kex "$cfg")" ;;
+esac
+if out=$(ssh -F "$cfg" -G example.invalid 2>&1); then
+  pass "ssh takes the config"
+else
+  fail "ssh takes the config" "$out"
+fi
+cleanup_sandbox
 
 # Hand checks pasted from the READMEs expect plain cat on the servers. Each
 # role inits only on its own OS, and a template that didn't render would pass

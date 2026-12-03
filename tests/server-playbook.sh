@@ -220,6 +220,16 @@ for want in "port 22" "passwordauthentication no" "kbdinteractiveauthentication 
   grep -qx "$want" <<< "$effective" \
     && pass "sshd -T: $want" || fail "sshd -T: $want" "$(grep "^${want%% *} " <<< "$effective")"
 done
+# Key exchange: kex.yaml's order, less what this OpenSSH doesn't know.
+known=$(ssh -Q kex)
+want_kex=$(sed -n 's/^  - //p' "$REPO/home/.chezmoidata/kex.yaml" | while read -r k; do
+  grep -qxF -- "$k" <<< "$known" && printf '%s\n' "$k"; done | paste -sd, -)
+printf '  note  %s; ssh -Q kex: %s\n' "$(ssh -V 2>&1)" "$(paste -sd' ' <<< "$known")"
+printf '  note  %s\n' "$(grep '^kexalgorithms ' <<< "$effective")"
+grep -qx "kexalgorithms $want_kex" <<< "$effective" \
+  && pass "sshd -T: kexalgorithms $want_kex" || fail "sshd -T: kexalgorithms $want_kex" "$(grep '^kexalgorithms ' <<< "$effective")"
+grep -qE '^kexalgorithms (mlkem768x25519-sha256|sntrup761x25519-sha512)' <<< "$effective" \
+  && pass "sshd prefers a post-quantum exchange" || fail "sshd prefers a post-quantum exchange" "$(grep '^kexalgorithms ' <<< "$effective")"
 sudo ufw status | grep -qx 'Status: active' && pass "UFW is on" || fail "UFW is on" "$(sudo ufw status)"
 sudo ufw status | grep -qE '^22/tcp +ALLOW' && pass "UFW lets SSH in" || fail "UFW lets SSH in" "$(sudo ufw status)"
 [ "$(systemctl is-enabled tmp.mount 2>&1)" = enabled ] \
