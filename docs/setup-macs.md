@@ -267,7 +267,7 @@ never in its arguments, where other processes on the Mac could read it:
 
 ```sh
 k=$(age-keygen -pq 2>/dev/null | grep -v '^#') &&
-  printf '{"title":"dotfiles age key (post-quantum)","category":"PASSWORD","fields":[{"id":"password","type":"CONCEALED","purpose":"PASSWORD","value":"%s"}]}' "$k" |
+  printf '{"title":"dotfiles age key (post-quantum)","category":"PASSWORD","fields":[{"id":"password","label":"password","type":"CONCEALED","purpose":"PASSWORD","value":"%s"}]}' "$k" |
   op item create --vault Private - >/dev/null &&
   unset k &&
   op item get "dotfiles age key (post-quantum)" --vault Private --fields label=password --reveal |

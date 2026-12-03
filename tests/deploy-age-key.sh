@@ -72,4 +72,19 @@ for case in none classical no-newline moved; do
   ls "$d"/keys.txt.* >/dev/null 2>&1 && fail "$case: leaves no temporary file" || pass "$case: leaves no temporary file"
 done
 
+
+# An age-keygen whose new key doesn't read: the step fails, and keys.txt is
+# as it was, with no temporary file left beside it.
+d="$work/bad-key"
+mkdir -p "$d"
+age-keygen -o "$d/keys.txt" 2>/dev/null
+before=$(cat "$d/keys.txt")
+printf '#!/bin/sh\nif [ "$1" = -pq ]; then echo "%sJUNK"; else exec "%s" "$@"; fi\n' "$pq" "$kg" > "$work/age-keygen"
+chmod +x "$work/age-keygen"
+real_kg=$kg kg="$work/age-keygen"
+if out=$(run_step "$d"); then fail "a new key that doesn't read: the step fails" "$out"; else pass "a new key that doesn't read: the step fails"; fi
+kg=$real_kg
+if [ "$(cat "$d/keys.txt")" = "$before" ]; then pass "a new key that doesn't read: keys.txt is unchanged"; else fail "a new key that doesn't read: keys.txt is unchanged"; fi
+if ls "$d"/keys.txt.* >/dev/null 2>&1; then fail "a new key that doesn't read: leaves no temporary file"; else pass "a new key that doesn't read: leaves no temporary file"; fi
+
 summary
