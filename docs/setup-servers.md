@@ -181,8 +181,10 @@ the old checkout* replaces that login.
   root login off, `AllowUsers`, no agent forwarding; TCP forwarding stays on
   for VS Code's Remote-SSH and ProxyJump. sshd listens on IPv4 and IPv6, as
   today, keeps Ubuntu's 3072-bit RSA host key, and gives files made over SFTP
-  (and so scp) Ubuntu's umask of 022. `sshd -T` and the SSH units' state are
-  checked after.
+  (and so scp) Ubuntu's umask of 022. Key exchange follows
+  `home/.chezmoidata/kex.yaml`, post-quantum first, less what the server's
+  `ssh -Q kex` doesn't list; devsec's own list for OpenSSH 8.5 and later
+  leaves out ML-KEM. `sshd -T` and the SSH units' state are checked after.
 - UFW, one named rule at a time, never reset. Docker and Tailscale come from
   their own apt repositories, each key checked against the fingerprint in
   `pins.yml`; chezmoi and sops are pinned by checksum.

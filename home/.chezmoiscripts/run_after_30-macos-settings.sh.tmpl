@@ -280,6 +280,36 @@ else
   warn "couldn't turn on restart after freeze; the next attended apply tries again"
   SKIPPED=$((SKIPPED + 1))
 fi
+
+###############################################################################
+# SSH key exchange                                                            #
+###############################################################################
+
+# kex.yaml's order, post-quantum first, less what this Mac's OpenSSH doesn't
+# know: ssh and sshd refuse a name they don't know. ~/.ssh/config includes the
+# file from its Host * block, and the mini's sshd drop-in below uses the same
+# list. Written here, not by the config's template, because templates may run
+# nothing but scutil. The Brewfile adds no ssh, so /usr/bin/ssh is the one used.
+kex_known=$(/usr/bin/ssh -Q kex 2>/dev/null)
+kex=""
+for k in {{ .kex | join " " }}; do
+  grep -qxF -- "$k" <<< "$kex_known" && kex="${kex:+$kex,}$k"
+done
+kexconf="$HOME/.ssh/kex.conf"
+kexconf_want="# Written by the dotfiles' macos-settings script from kex.yaml.
+KexAlgorithms $kex"
+if [ -z "$kex" ]; then
+  warn "ssh -Q kex lists none of kex.yaml's key exchanges, so $kexconf stays as it is"
+  SKIPPED=$((SKIPPED + 1))
+elif [ "$(cat "$kexconf" 2>/dev/null)" = "$kexconf_want" ]; then
+  UNCHANGED=$((UNCHANGED + 1))
+elif [ "$CHECK" = 1 ]; then
+  say "would set SSH key exchange to $kex"; CHANGED=$((CHANGED + 1))
+elif printf '%s\n' "$kexconf_want" > "$kexconf"; then
+  say "set SSH key exchange to $kex"; CHANGED=$((CHANGED + 1))
+else
+  warn "FAILED to write $kexconf"; FAILED=$((FAILED + 1))
+fi
 {{- if .isAgent }}
 
 ###############################################################################
@@ -430,6 +460,10 @@ only_me screensharing "Screen Sharing"
 # the client's keys. TCP forwarding stays on for local forwards only, so
 # ssh -L can still reach Screen Sharing on localhost:5900. No Port or
 # ListenAddress: launchd owns the socket and sshd ignores both.
+#
+# Key exchange is $kex, from the SSH section above. Apple ships ssh and sshd
+# from the same OpenSSH, so what ssh -Q lists is what sshd knows. Were it
+# empty, sshd -t below would refuse the file and the old one would stay.
 keyonly=/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf
 keyonly_want="# Written by the dotfiles' macos-settings script: keys only, $me only.
 PasswordAuthentication no
@@ -442,6 +476,7 @@ ClientAliveInterval 300
 ClientAliveCountMax 2
 AllowTcpForwarding local
 AllowAgentForwarding no
+KexAlgorithms $kex
 AllowUsers $me"
 keyonly_now=$(cat "$keyonly" 2>/dev/null)
 keyonly_mode=$(stat -f '%Su:%Sg %Lp' "$keyonly" 2>/dev/null)

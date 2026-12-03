@@ -72,10 +72,24 @@
   register: ssh_socket_switch
   changed_when: "'changed' in ssh_socket_switch.stdout_lines"
 
+# devsec picks key exchange by OpenSSH version, and its newest list, for 8.5
+# and later, has neither mlkem768x25519-sha256 nor sntrup761x25519-sha512, so
+# from OpenSSH 9.9 on it would hold servers to sntrup's old name and to
+# classical exchanges. The list here is kex.yaml's, in its order, less what
+# this server's OpenSSH doesn't know: sshd won't start on a name it doesn't
+# know. ssh and sshd come from the same OpenSSH, so ssh -Q lists what sshd
+# knows.
+- name: Read the key exchanges this server's OpenSSH knows
+  ansible.builtin.command: ssh -Q kex
+  register: ssh_kex_known
+  changed_when: false
+  check_mode: false
+
 - name: Harden sshd
   ansible.builtin.include_role:
     name: devsec.hardening.ssh_hardening
   vars:
+    ssh_kex: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../home/.chezmoidata/kex.yaml') | from_yaml).kex | select('in', ssh_kex_known.stdout_lines) | list }}"
     ssh_server_ports: ["{{ ssh_port | string }}"]
     # Both families, as sshd listens today. The role's default is 0.0.0.0
     # alone, which leaves SSH refusing every IPv6 client.

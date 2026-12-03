@@ -170,45 +170,51 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
   done <<< "$pairs"
 
   # The drop-in's list, run with a stand-in ssh that knows what Ubuntu
-  # 24.04's OpenSSH 9.6 knows: no ML-KEM, so it must be left out.
+  # 24.04's OpenSSH 9.6 knows: no ML-KEM, and sntrup only by its old name.
   section "the mini's sshd key exchange"
   kexdir=$(mktemp -d)
-  printf '#!/bin/sh\nprintf "%%s\\n" diffie-hellman-group14-sha256 curve25519-sha256 curve25519-sha256@libssh.org sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com\n' > "$kexdir/ssh"
+  printf '#!/bin/sh\nprintf "%%s\\n" diffie-hellman-group14-sha256 curve25519-sha256 curve25519-sha256@libssh.org sntrup761x25519-sha512@openssh.com\n' > "$kexdir/ssh"
   chmod +x "$kexdir/ssh"
   snippet=$(sed -n '/^kex_known=/,/^done$/p' <<< "$mini")
   got=$(bash -c "${snippet//\/usr\/bin\/ssh/$kexdir/ssh}"$'\nprintf %s "$kex"')
-  [ "$got" = "sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
+  [ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
     && pass "keeps kex.yaml's order and only what sshd knows" || fail "keeps kex.yaml's order and only what sshd knows" "$got"
   rm -rf "$kexdir"
   grep -qxF 'KexAlgorithms $kex' <<< "$mini" && pass "the drop-in sets KexAlgorithms" || fail "the drop-in sets KexAlgorithms"
 fi
 
-# ~/.ssh/config's KexAlgorithms: kex.yaml's order, less what the ssh it's
-# applied with doesn't know, and none at all when that's nothing.
+# ~/.ssh/config takes its KexAlgorithms from ~/.ssh/kex.conf, which the
+# macOS settings script writes, and ssh must take the config with or without
+# that file.
 section "SSH key exchange in ~/.ssh/config"
 sandbox ci >/dev/null 2>&1
-printf '#!/bin/sh\nprintf "%%s\\n" ecdh-sha2-nistp256 curve25519-sha256 sntrup761x25519-sha512@openssh.com\n' > "$SANDBOX/stub/ssh"
-chmod +x "$SANDBOX/stub/ssh"
-got=$(cz cat "$SANDBOX/home/.ssh/config" 2>&1 | awk '$1 == "KexAlgorithms" { print $2 }')
-[ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256" ] \
-  && pass "keeps kex.yaml's order and only what ssh knows" || fail "keeps kex.yaml's order and only what ssh knows" "$got"
-printf '#!/bin/sh\necho diffie-hellman-group14-sha256\n' > "$SANDBOX/stub/ssh"
-got=$(cz cat "$SANDBOX/home/.ssh/config" 2>&1)
-grep -q KexAlgorithms <<< "$got" && fail "sets none when ssh knows none of them" "$got" || pass "sets none when ssh knows none of them"
-rm -f "$SANDBOX/stub/ssh"
-# With this machine's own ssh, which must take the config.
 cz apply --exclude=scripts,externals >/dev/null 2>&1
 cfg="$SANDBOX/home/.ssh/config"
-first=$(awk '$1 == "KexAlgorithms" { split($2, k, ","); print k[1] }' "$cfg")
-case $first in
-  mlkem768x25519-sha256 | sntrup761x25519-sha512 | sntrup761x25519-sha512@openssh.com)
-    pass "this machine's ssh starts with a post-quantum exchange ($first)" ;;
-  *) fail "this machine's ssh starts with a post-quantum exchange" "$(grep -i kex "$cfg")" ;;
-esac
-if out=$(ssh -F "$cfg" -G example.invalid 2>&1); then
-  pass "ssh takes the config"
-else
-  fail "ssh takes the config" "$out"
+# shellcheck disable=SC2088 # the config holds the ~ as written
+awk '/^Host \*$/ { f = 1; next } /^(Host|Match) / { f = 0 } f && $1 == "Include" { print $2 }' "$cfg" | grep -qxF '~/.ssh/kex.conf' \
+  && pass "Host * includes ~/.ssh/kex.conf" || fail "Host * includes ~/.ssh/kex.conf" "$(cat "$cfg")"
+# ssh expands ~ from the account, not HOME, so the copy it reads names the
+# sandbox's kex.conf instead.
+sed "s|~/.ssh/kex.conf|$SANDBOX/home/.ssh/kex.conf|" "$cfg" > "$SANDBOX/ssh-config"
+cfg="$SANDBOX/ssh-config"
+out=$(ssh -F "$cfg" -G example.invalid 2>&1) \
+  && pass "ssh takes the config without kex.conf" || fail "ssh takes the config without kex.conf" "$out"
+if [ "$(uname)" = Darwin ]; then
+  # The settings script's own lines, with this Mac's ssh.
+  snippet=$(sed -n '/^kex_known=/,/^done$/p' <<< "$laptop")
+  kex=$(bash -c "$snippet"$'\nprintf %s "$kex"')
+  printf 'KexAlgorithms %s\n' "$kex" > "$SANDBOX/home/.ssh/kex.conf"
+  out=$(ssh -F "$cfg" -G example.invalid 2>&1)
+  got=$(awk '$1 == "kexalgorithms" { print $2 }' <<< "$out")
+  [ -n "$kex" ] && [ "$got" = "$kex" ] \
+    && pass "ssh uses kex.conf's list" || fail "ssh uses kex.conf's list" "kex.conf: $kex"$'\n'"$out"
+  case ${kex%%,*} in
+    mlkem768x25519-sha256 | sntrup761x25519-sha512 | sntrup761x25519-sha512@openssh.com)
+      pass "this Mac's list starts with a post-quantum exchange" ;;
+    *) fail "this Mac's list starts with a post-quantum exchange" "$kex" ;;
+  esac
+  grep -qF 'kexconf="$HOME/.ssh/kex.conf"' <<< "$laptop" && grep -qF 'kexconf="$HOME/.ssh/kex.conf"' <<< "$mini" \
+    && pass "both Macs write kex.conf" || fail "both Macs write kex.conf"
 fi
 cleanup_sandbox
 
