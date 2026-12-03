@@ -101,13 +101,24 @@ Some t3-pstack skills cannot be called by name. Read their SKILL.md beside potet
 - Each review round is a new `delegate_task` that carries the original brief, the prior findings and the open objections. Never reopen a completed child.
 - TRIVIAL starts no children but its one Sol verdict child before a merge. QUESTION starts only its Investigation or council.
 
+## Escalation
+
+Feature, refactoring and bug-fix builders start on Sonnet, as the sheet seats them. Move a builder's step to `claudeAgent/claude-opus-5-5 effort=high` on its own, with no message from Carlos, when one of these holds:
+
+- its DONE WHEN still fails after its second attempt, or it reports it is stuck;
+- its work turns out to need a design choice the plan left open;
+- it touches what makes a council (Review, above): concurrency, safety or money design, auth, permissions, secrets, a schema or data migration, or code that writes to a real account. Start that builder on Opus instead of Sonnet.
+
+The Opus step is a new child whose CONTEXT carries what the Sonnet attempts tried and found; never reopen the Sonnet child. Never escalate on a first failure, and never send a Sonnet builder above `effort=high`: past its default, Opus does better for the money. Fable's first trigger then counts that Opus child as the full Opus attempt. Say in the PR body which step moved and why.
+
 ## Roster
 
 Each job goes to one seat. The t3-pstack model sheet (`~/.config/t3-pstack/models.md`, kept in the dotfiles repo) sets the seats poteto-mode reads; this table adds the seats it has no role for.
 
 | Job | Seat | Limits |
 | --- | --- | --- |
-| Conductor, builders, judgment and prose | `claudeAgent/claude-opus-5-5 effort=high` (the sheet) | |
+| Conductor, judgment and prose, perf and hillclimb builders | `claudeAgent/claude-opus-5-5 effort=high` (the sheet) | |
+| Feature, refactoring and bug-fix builders | `claudeAgent/claude-sonnet-5-5 effort=high` (the sheet) | Escalation, above, moves one to Opus. |
 | Swarm workers, verification, the adversarial pass | `claudeAgent/claude-sonnet-5-5 effort=high` | |
 | Chores: read-only lookups, CI and log triage, summaries, mechanical edits in the child's own worktree | `codex/gpt-6-luna reasoningEffort=medium` | Up to 4 per DEEP task. Never a review verdict, security work or a design choice. |
 | Fast spec work: a first spec or research draft, returned in the reply | `codex/gpt-6.2-sol reasoningEffort=medium` | One per DEEP task. You check it against the code and write it to `~/agent-drafts/<repo>/<branch>/`. |

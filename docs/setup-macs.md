@@ -269,6 +269,18 @@ plus your own skills and rules: email replies, Todoist triage, the vault
 researcher and `rules/job-search.md`. Claude Code's own commit attribution is
 switched off on every Mac.
 
+**Models.** Every machine's settings set `model` to `opusplan`: Opus 5.5 while
+in plan mode, Sonnet 5.5 for the rest, at half Opus's token price. Two agents
+come with it. `opus-escalation` runs on Opus, read-only: Sonnet hands it a
+failure that survived two fixes, or an architecture, auth or security call,
+and follows the plan it returns. `repo-scout` runs on Haiku for narrow "where
+is X" lookups only. The built-in Explore agent stays on the session's model,
+and the advisor tool stays off: always on, it adds tokens to every request and
+Sonnet rarely consults it. `/model opus` still switches a session; if Claude
+Code saves that choice, the next apply sets `opusplan` again. On the mini, T3 picks each thread's
+model, and the model sheet and `routing.md` do the same job there
+([its guide](setup-mini.md#seat-the-roles)).
+
 **Once, after the cutover:** run the "About Me" pass from the one-weekend setup
 roadmap. Ask Claude to interview you, four questions at a time, about how you
 work. It proposes each preference it finds as one item for `CLAUDE.md` or a

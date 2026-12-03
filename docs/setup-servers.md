@@ -220,6 +220,8 @@ the old checkout* replaces that login.
   UFW.
 
 The only Claude Code plugin on the servers is pstack.
+Sessions there default to `opusplan` and get the opus-escalation and
+repo-scout agents, as on the laptop ([its guide](setup-macs.md#claude-code-on-the-laptop)).
 
 ## Not yet, on purpose
 

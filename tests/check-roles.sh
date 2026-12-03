@@ -202,6 +202,12 @@ for role in "${roles[@]}"; do
   plugins=$(jq -r '(.enabledPlugins // {}) | to_entries | map(select(.value == true) .key) | join(" ")' <<< "$settings")
   [ "$(jq -c '.attribution' <<< "$settings")" = '{"commit":"","pr":"","sessionUrl":false}' ] \
     && pass "$role: Claude Code adds no AI attribution" || fail "$role: Claude Code adds no AI attribution" "$(jq -c '.attribution' <<< "$settings")"
+  [ "$(jq -r '.model' <<< "$settings")" = opusplan ] \
+    && pass "$role: sessions plan on Opus and build on Sonnet" || fail "$role: sessions plan on Opus and build on Sonnet" "$(jq -c '.model' <<< "$settings")"
+  jq -e 'has("advisorModel") or (.env // {} | has("CLAUDE_CODE_SUBAGENT_MODEL")) | not' <<< "$settings" >/dev/null \
+    && pass "$role: no always-on advisor and no global subagent model" || fail "$role: no always-on advisor and no global subagent model" "$(jq -c '{advisorModel, env}' <<< "$settings")"
+  has "$list" ".claude/agents/opus-escalation.md" && has "$list" ".claude/agents/repo-scout.md" \
+    && pass "$role: has the Opus escalation and Haiku scout agents" || fail "$role: has the Opus escalation and Haiku scout agents"
   case "$role" in
     laptop)
       # Personal work and job hunting only; development happens on the mini.
