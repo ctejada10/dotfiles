@@ -379,9 +379,8 @@ Both are post-quantum, `age1pq1…`, since a sealed file sits in a repo anyone
 with access can copy. sops 3.13 seals to them and opens with them. A server
 whose deploy already had a classical key keeps it next to the new one, so
 what is sealed to the old key still opens, and the run says which key to put
-in `.sops.yaml` in its place. Until a repo has re-sealed, its files open with
-the previous personal key, "dotfiles age key", so read that one in step 2.
-Once no sealed file needs the old server key, delete its two lines from
+in `.sops.yaml` in its place. Once no sealed file needs the old server key,
+delete its three lines (two comments and the key) from
 `~deploy/.config/sops/age/keys.txt` by hand. No Mac keeps the personal key on disk. On the mini,
 1Password's CLI integration stays off except during a re-seal or a MonoLisa
 upgrade, Claude Code denies `op`, and the rules every agent there reads
@@ -392,8 +391,9 @@ server's key, replace a server or drop an old key:
    `.sops.yaml` next to the one it replaces.
 2. Turn 1Password's CLI integration back on on the mini for this step, then in
    that worktree run
-   `SOPS_AGE_KEY="$(op read 'op://Private/dotfiles age key/password')" make secrets-reseal`
-   and turn the integration off again. Húrin's first re-seal is the
+   `SOPS_AGE_KEY="$(op item get 'dotfiles age key (post-quantum)' --vault Private --fields label=password --reveal)" make secrets-reseal`
+   and turn the integration off again. (`op read` refuses the parentheses in
+   that name.) Húrin's first re-seal is the
    exception: until then the personal key doesn't open its blobs. Tilde's old
    key (`age1qmu9…`), kept in the note of "tilde age key", opens Húrin's,
    so that run reads `op://Private/tilde age key/notesPlain` instead, and the

@@ -52,7 +52,9 @@
     dest: /opt/age/{{ pins.age.version }}
     remote_src: true
     include: [age/age, age/age-keygen]
-    creates: /opt/age/{{ pins.age.version }}/age/age-keygen
+    # age comes after age-keygen in the tarball, so it's there only once
+    # the unpack finished.
+    creates: /opt/age/{{ pins.age.version }}/age/age
     owner: root
     group: root
     mode: "0755"
@@ -79,6 +81,8 @@
 # the server. A keys.txt with an older key keeps it, so what is sealed to it
 # still opens: sops tries every key in the file. The new key is added once,
 # and the old one goes by hand once every repo has re-sealed to the new one.
+# The new file is built beside the old one and replaces it only once every
+# key in it reads, so no run can leave deploy with a file sops can't parse.
 - name: Give deploy a post-quantum age key, once
   ansible.builtin.shell:
     cmd: |
@@ -88,9 +92,19 @@
       pq='AGE-SECRET'"-KEY-PQ-1"
       if grep -q "^$pq" "$keys" 2>/dev/null; then exit 0; fi
       umask 077
-      new=$(/usr/local/bin/age-keygen -pq 2>/dev/null)
-      grep -q "^$pq" <<< "$new"
-      printf '%s\n' "$new" >> "$keys"
+      tmp=$(mktemp "$keys.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      # The old keys, ending in a newline even where the file didn't, then
+      # the new one, straight from age-keygen, never through a variable.
+      if [ -s "$keys" ]; then
+        cat "$keys" > "$tmp"
+        [ -z "$(tail -c 1 "$keys")" ] || printf '\n' >> "$tmp"
+      fi
+      /usr/local/bin/age-keygen -pq 2>/dev/null >> "$tmp"
+      grep -q "^$pq" "$tmp"
+      /usr/local/bin/age-keygen -y "$tmp" > /dev/null
+      mv -f "$tmp" "$keys"
+      trap - EXIT
       echo added
     executable: /bin/bash
   become: true
@@ -99,13 +113,20 @@
   changed_when: "'added' in deploy_age_keygen.stdout_lines"
   when: not ansible_check_mode
 
+- name: Look for deploy's age keys
+  ansible.builtin.stat:
+    path: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
+  register: deploy_age_file
+  check_mode: false
+
+# Under --check too where the file is there, so a wrong owner or mode shows.
 - name: Keep the age key private to deploy
   ansible.builtin.file:
     path: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
     owner: deploy
     group: deploy
     mode: "0600"
-  when: not ansible_check_mode
+  when: deploy_age_file.stat.exists
 
 # One public half per key in the file, the post-quantum one included.
 - name: Read the age keys' public halves
@@ -114,7 +135,6 @@
   become_user: deploy
   register: deploy_age
   changed_when: false
-  check_mode: false
   when: not ansible_check_mode
 
 - name: Show the public key to seal this server's secrets to
@@ -122,9 +142,11 @@
     msg: >-
       {{ inventory_hostname }}'s age key is
       {{ deploy_age.stdout_lines | select('match', 'age1pq1') | first }}. Put it
-      in .sops.yaml in each repo that deploys here, in place of
-      {{ (deploy_age.stdout_lines | reject('match', 'age1pq1') | list | join(' and ')) or 'nothing' }},
-      then re-seal.
+      in .sops.yaml in each repo that deploys here{{
+      (', in place of ' ~ (older | join(' and '))) if older else '' }}, then
+      re-seal.
+  vars:
+    older: "{{ deploy_age.stdout_lines | reject('match', 'age1pq1') | list }}"
   when: not ansible_check_mode
 
 # 1Password's CLI and a read-only service account's token, for a deploy that

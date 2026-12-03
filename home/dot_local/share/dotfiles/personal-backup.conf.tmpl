@@ -12,5 +12,8 @@ RECIPIENT={{ $key.public }}
 KEY_ITEM={{ $key.item }}
 KEY_VAULT={{ .age.vault }}
 KEY_FIELD={{ .age.field }}
+{{- if .age.public }}
+PREVIOUS_KEY_ITEM={{ .age.previous.item }}
+{{- end }}
 KEEP=8
 {{ end -}}

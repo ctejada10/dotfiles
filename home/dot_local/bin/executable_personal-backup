@@ -67,6 +67,7 @@ LOG_FILE="$STATE_DIR/personal-backup.log"
 ATTENTION_FILE="$STATE_DIR/attention.txt"
 LOG_MAX_LINES=20000
 REPOS="" DATA="" RECIPIENT="" KEY_ITEM="" KEY_VAULT="" KEY_FIELD="" KEEP=8
+PREVIOUS_KEY_ITEM=""
 # Caches that an install or a test run makes again. They stay out of a
 # clone's files, and a clone whose only untracked files are these counts as
 # having no local state.
@@ -139,6 +140,10 @@ holds anything a backup never writes.
   --key-item ITEM    The 1Password item that holds the age key (KEY_ITEM).
   --key-vault VAULT  The vault the item is in (KEY_VAULT).
   --key-field FIELD  The item's field that holds the key (KEY_FIELD).
+                     PREVIOUS_KEY_ITEM in the settings names the item of the
+                     key before it, same vault and field: a restore reads it
+                     too, so an archive made before the key changed opens.
+                     --key-item reads that item alone.
   --from FILE        The archive a restore reads. Default: the newest in DEST.
   --identity-file F  The age key a restore decrypts with, for the tests.
                      Default: read with op from that 1Password item.
@@ -233,6 +238,7 @@ read_config() {
       KEY_ITEM) KEY_ITEM=$value ;;
       KEY_VAULT) KEY_VAULT=$value ;;
       KEY_FIELD) KEY_FIELD=$value ;;
+      PREVIOUS_KEY_ITEM) PREVIOUS_KEY_ITEM=$value ;;
       KEEP) KEEP=$value ;;
       *) bad "$1, line $n: unknown key ${key:-(none)}" ;;
     esac
@@ -251,7 +257,7 @@ if given repos; then REPOS=$O_REPOS; fi
 if given data; then DATA=$O_DATA; fi
 if given recipient; then RECIPIENT=$O_RECIPIENT; fi
 if given keep; then KEEP=$O_KEEP; fi
-if given key-item; then KEY_ITEM=$O_KEY_ITEM; fi
+if given key-item; then KEY_ITEM=$O_KEY_ITEM PREVIOUS_KEY_ITEM=""; fi
 if given key-vault; then KEY_VAULT=$O_KEY_VAULT; fi
 if given key-field; then KEY_FIELD=$O_KEY_FIELD; fi
 
@@ -310,6 +316,8 @@ if [ "$CMD" = restore ]; then
     key_part KEY_ITEM "$KEY_ITEM" "the 1Password item that holds the age key"
     key_part KEY_VAULT "$KEY_VAULT" "the 1Password vault that item is in"
     key_part KEY_FIELD "$KEY_FIELD" "the field of that item that holds the key"
+    case $PREVIOUS_KEY_ITEM in *[[:cntrl:]]*) bad "PREVIOUS_KEY_ITEM holds a control character" ;; esac
+    [ "$PREVIOUS_KEY_ITEM" != "$KEY_ITEM" ] || PREVIOUS_KEY_ITEM=""
     KEY_NAME="1Password item \"$KEY_ITEM\" in $KEY_VAULT"
   fi
   # How a person runs this restore again.
@@ -1301,16 +1309,27 @@ restore() {
       err=$(one_line "$(head -n 1 "$STAGE/op.err")")
       stop_restore 4 "$KEY_NAME | 1Password didn't hand over its key${err:+ ($err)}, so nothing was restored; unlock 1Password with its CLI integration turned on, then run $RERUN"
     fi
+    # The key before it, for an archive made before the key changed. Without
+    # it, an archive made with the current key still opens, so a failure
+    # here stops nothing.
+    prev=""
+    if [ -n "$PREVIOUS_KEY_ITEM" ] &&
+      prev=$("$OP" item get "$PREVIOUS_KEY_ITEM" --vault "$KEY_VAULT" --fields "label=$KEY_FIELD" --reveal </dev/null 2>/dev/null && printf x); then
+      prev=${prev%x}
+      prev=${prev%$'\n'}
+    else
+      prev=""
+    fi
   fi
   # Decrypted into the private stage. Without --identity-file the key reaches
   # age through a pipe.
   if [ -n "$IDENTITY" ]; then
     "$AGE" -d -i "$IDENTITY" -o "$STAGE/plain.tar" "$archive" 2>"$STAGE/age.err"
   else
-    "$AGE" -d -i <(printf '%s\n' "$key") -o "$STAGE/plain.tar" "$archive" 2>"$STAGE/age.err"
+    "$AGE" -d -i <(printf '%s\n' "$key" ${prev:+"$prev"}) -o "$STAGE/plain.tar" "$archive" 2>"$STAGE/age.err"
   fi
   status=$?
-  key=""
+  key="" prev=""
   if [ "$status" != 0 ]; then
     err=$(one_line "$(head -n 1 "$STAGE/age.err")")
     if denied "$err"; then stop_restore 1 "$(refusal "$archive")"; fi
