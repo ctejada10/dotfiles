@@ -185,16 +185,17 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
   # The drop-in's whole flow, with /etc/ssh in a throwaway folder and ssh,
   # sshd, sudo and launchctl stood in for. sshd -t refuses a bare
   # KexAlgorithms, as the real one does.
-  dropin_run() { # <kex names or ""> <can_root 0|1> <installed: none|old>
+  dropin_run() { # <kex names or ""> <can_root 0|1> <installed: none|old|stale>
     local w; w=$(mktemp -d)
     mkdir -p "$w/etc/ssh/sshd_config.d" "$w/home/.ssh"
     echo 'ssh-ed25519 AAAAtest laptop' > "$w/home/.ssh/authorized_keys"
     : > "$w/etc/ssh/ssh_host_ed25519_key.pub"
     printf '#!/bin/sh\nfor k in %s; do echo "$k"; done\n' "$1" > "$w/kexlist"; chmod +x "$w/kexlist"
-    if [ "$3" = old ]; then # the drop-in as it was before key exchange was in it
+    if [ "$3" != none ]; then # old: before key exchange was in it; stale: with an older list
       sed -n '/^keyonly_want="/,/^AllowUsers \$me"$/p' <<< "$mini" > "$w/want.sh"
       # shellcheck disable=SC2034,SC2154 # want.sh is the script's own assignment, which reads me
       (me=$(id -un); . "$w/want.sh"; printf '%s\n' "$keyonly_want") > "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf"
+      [ "$3" = old ] || echo 'KexAlgorithms curve25519-sha256@libssh.org' >> "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf"
     fi
     { printf '%s\n' 'set -uo pipefail' "HOME=$w/home CHECK=0 CHANGED=0 UNCHANGED=0 SKIPPED=0 FAILED=0 me=$(id -un)" \
         'say() { echo "say: $*"; }; warn() { echo "warn: $*"; }; listening() { return 0; }' \
@@ -213,6 +214,9 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
   out=$(dropin_run "curve25519-sha256" 0 old)
   grep -qx 'keyonly_in=1' <<< "$out" && grep -qx 'live check ran' <<< "$out" && ! grep -q 'still takes passwords' <<< "$out" \
     && pass "a hardened mini without sudo stays key-only and checked" || fail "a hardened mini without sudo stays key-only and checked" "$out"
+  out=$(dropin_run "curve25519-sha256" 0 stale)
+  grep -qx 'keyonly_in=1' <<< "$out" && grep -qx 'live check ran' <<< "$out" && ! grep -q 'still takes passwords' <<< "$out" \
+    && pass "so does one whose key exchange list is older" || fail "so does one whose key exchange list is older" "$out"
   out=$(dropin_run "" 1 none)
   grep -qx 'PasswordAuthentication no' <<< "$out" && ! grep -q '^KexAlgorithms' <<< "$out" \
     && pass "with no key exchange to set, the mini still turns key-only" || fail "with no key exchange to set, the mini still turns key-only" "$out"

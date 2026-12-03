@@ -486,9 +486,10 @@ KexAlgorithms $kex"
 keyonly_now=$(cat "$keyonly" 2>/dev/null)
 keyonly_mode=$(stat -f '%Su:%Sg %Lp' "$keyonly" 2>/dev/null)
 keyonly_in=0
-# A file with every line but KexAlgorithms is key-only already: only its key
-# exchange is out of date, so the checks below still run on it.
-[ "$keyonly_now" = "$(grep -v '^KexAlgorithms ' <<< "$keyonly_want")" ] && keyonly_in=1
+# A file that differs only in its KexAlgorithms line, or in having one, is
+# key-only already: only its key exchange is out of date, so the checks below
+# still run on it.
+[ "$(grep -v '^KexAlgorithms ' <<< "$keyonly_now")" = "$(grep -v '^KexAlgorithms ' <<< "$keyonly_want")" ] && keyonly_in=1
 if [ "$keyonly_now" = "$keyonly_want" ]; then
   # The right lines, so sshd is key-only. Owner and mode count too: sshd
   # doesn't check them, and whoever can write the file can change its settings.
