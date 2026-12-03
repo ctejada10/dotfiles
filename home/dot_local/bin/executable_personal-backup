@@ -666,15 +666,17 @@ stage_data() {
 }
 
 # fingerprint: one SHA-256 over every path gathered, each file's size and
-# SHA-256, each link's target, each HEAD, and the heads of each bundle. A
-# bundle's own bytes can differ between two runs over the same commits, so
-# its heads stand for it. Nothing but the hash is kept, so the record names
-# no file.
+# SHA-256, each link's target, each HEAD, and the heads of each bundle, and
+# the RECIPIENT, so a new key makes a new archive the next run, though no
+# file changed. A bundle's own bytes can differ between two runs over the
+# same commits, so its heads stand for it. Nothing but the hash is kept, so
+# the record names no file.
 fingerprint() {
   (
     set -o pipefail
     cd "$STAGE/tree" || exit 1
     {
+      printf 'recipient %s\n' "$RECIPIENT"
       find . -type d | sed 's/^/dir /' || exit 1
       find . -type l -exec stat -f 'link %N%SY' {} + || exit 1
       find . -mindepth 3 -type f -exec stat -f 'size %z %N' {} + || exit 1

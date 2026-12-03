@@ -119,8 +119,9 @@ PERSONAL_BACKUP_AGE="$T/bin/age"
 PERSONAL_BACKUP_OP="$T/bin/op"
 export PERSONAL_BACKUP_PATH PERSONAL_BACKUP_GIT PERSONAL_BACKUP_AGE PERSONAL_BACKUP_OP
 
-# The throwaway key. Its private half is in $T/key.txt, outside HOME.
-age-keygen -o "$T/key.txt" 2>/dev/null
+# The throwaway key, post-quantum as the real one is. Its private half is in
+# $T/key.txt, outside HOME.
+age-keygen -pq -o "$T/key.txt" 2>/dev/null
 PUB=$(age-keygen -y "$T/key.txt")
 SECRET=$(grep "^$AGEKEY" "$T/key.txt")
 # Where the stand-in op is asked for it.
@@ -993,6 +994,23 @@ run 2026-03-21 restore cv --root "$FC/src" --dest "$FB" --identity-file "$T/key.
   grep -Fxq "$FB | holds only archives named for a day after tomorrow (2026-03-22), which no backup made by now can be, so nothing was restored; check where they came from, and restore with --from an archive you trust" "$ATT" \
   && pass "with only such archives there, nothing is restored, and attention says why" || fail "with only such archives there, nothing is restored, and attention says why" "$(cat "$OUT")"
 [ -z "$(stage_left)" ] && pass "and no plaintext is left" || fail "and no plaintext is left" "$(stage_left)"
+
+section "a new RECIPIENT makes a new archive, though no file changed"
+# Another post-quantum key, as when the personal key is replaced.
+age-keygen -pq -o "$T/key2.txt" 2>/dev/null
+PUB2=$(age-keygen -y "$T/key2.txt")
+run 2026-03-28
+run 2026-03-29
+grep -Fq "SAME    unchanged since" "$OUT" && pass "with the same key, nothing new" || fail "with the same key, nothing new" "$(cat "$OUT")"
+run 2026-03-30 --recipient "$PUB2"
+[ "$RC" = 0 ] && grep -Fq "WROTE   $DEST/2026-03-30.tar.age" "$OUT" \
+  && pass "with a new key, a new archive" || fail "with a new key, a new archive" "$(cat "$OUT")"
+age -d -i "$T/key2.txt" -o /dev/null "$DEST/2026-03-30.tar.age" 2>/dev/null \
+  && ! age -d -i "$T/key.txt" -o /dev/null "$DEST/2026-03-30.tar.age" 2>/dev/null \
+  && pass "which only the new key opens" || fail "which only the new key opens"
+run 2026-03-31 --recipient "$PUB2"
+grep -Fq "SAME    unchanged since 2026-03-30.tar.age" "$OUT" && pass "and the run after writes nothing" || fail "and the run after writes nothing" "$(cat "$OUT")"
+rm -f "$T/key2.txt"
 
 section "the git commands it ran"
 # Every one with the guards and GIT_OPTIONAL_LOCKS=0. The backup only reads

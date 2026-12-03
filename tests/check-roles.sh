@@ -613,13 +613,28 @@ if [ "$(uname)" = Darwin ]; then
     && pass "the laptop has the weekly personal backup" || fail "the laptop has the weekly personal backup"
   grep -qx 'jobs="personal-backup"' <<< "$loader" \
     && pass "and loads it, and nothing of the mini's" || fail "and loads it, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
-  age_pub=$(sed -n '/^age:/,/^[^ ]/s/^  public: "\(.*\)"$/\1/p' "$REPO/home/.chezmoidata/keys.yaml")
   grep -qx 'REPOS=ai-job-search cv' <<< "$conf" && grep -qx 'DATA=career-ops' <<< "$conf" \
     && pass "its settings list what personal.yaml does" || fail "its settings list what personal.yaml does" "$conf"
-  [ -n "$age_pub" ] && grep -qx "RECIPIENT=$age_pub" <<< "$conf" \
-    && grep -qx 'KEY_ITEM=dotfiles age key' <<< "$conf" && grep -qx 'KEY_VAULT=Private' <<< "$conf" \
-    && grep -qx 'KEY_FIELD=password' <<< "$conf" \
-    && pass "it encrypts to the personal age key and restores with its 1Password item" || fail "it encrypts to the personal age key and restores with its 1Password item" "$conf"
+  # The post-quantum key once its public half is in keys.yaml, the previous
+  # one until then.
+  sandbox laptop arnor arnor >/dev/null 2>&1
+  cur=$(cz execute-template '{{ .age.public }}|{{ .age.item }}|{{ .age.previous.public }}|{{ .age.previous.item }}' 2>/dev/null)
+  IFS='|' read -r age_pub age_item prev_pub prev_item <<< "$cur"
+  pq_conf=$(cz --override-data '{"age":{"public":"age1pq1test"}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
+  prev_conf=$(cz --override-data '{"age":{"public":""}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
+  cleanup_sandbox
+  [ "$age_item" = "dotfiles age key (post-quantum)" ] && [ "$prev_item" = "dotfiles age key" ] && [ -n "$prev_pub" ] \
+    && pass "keys.yaml names the post-quantum key and keeps the previous one" || fail "keys.yaml names the post-quantum key and keeps the previous one" "$cur"
+  grep -qx "RECIPIENT=age1pq1test" <<< "$pq_conf" && grep -qx "KEY_ITEM=$age_item" <<< "$pq_conf" \
+    && pass "with its public half set, it encrypts to the post-quantum key and restores with its item" \
+    || fail "with its public half set, it encrypts to the post-quantum key and restores with its item" "$pq_conf"
+  grep -qx "RECIPIENT=$prev_pub" <<< "$prev_conf" && grep -qx "KEY_ITEM=$prev_item" <<< "$prev_conf" \
+    && pass "without it, it keeps the previous key" || fail "without it, it keeps the previous key" "$prev_conf"
+  if [ -n "$age_pub" ]; then want_pub=$age_pub want_item=$age_item; else want_pub=$prev_pub want_item=$prev_item; fi
+  grep -qx "RECIPIENT=$want_pub" <<< "$conf" && grep -qx "KEY_ITEM=$want_item" <<< "$conf" \
+    && grep -qx 'KEY_VAULT=Private' <<< "$conf" && grep -qx 'KEY_FIELD=password' <<< "$conf" \
+    && pass "as written now, it encrypts to the personal age key and restores with its 1Password item" \
+    || fail "as written now, it encrypts to the personal age key and restores with its 1Password item" "$conf"
   lacks "$list" "src" && pass "chezmoi no longer links ~/src into Dropbox" || fail "chezmoi no longer links ~/src into Dropbox"
   grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/hurin" <<< "$clone" \
     && pass "it clones cv and scripts, and none of the mini's other repos" || fail "it clones cv and scripts, and none of the mini's other repos"

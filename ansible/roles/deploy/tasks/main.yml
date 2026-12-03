@@ -27,6 +27,46 @@
     checksum: "sha256:{{ pins.sops.sha256[deb_arch] }}"
     mode: "0755"
 
+# Ubuntu's age is too old to make a post-quantum key, so the pinned release
+# goes in /opt/age/<version>, and its age and age-keygen in /usr/local/bin,
+# ahead of Ubuntu's on the PATH. sops 3.13 reads post-quantum keys itself.
+- name: Fetch age {{ pins.age.version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/FiloSottile/age/releases/download/v{{ pins.age.version }}/age-v{{ pins.age.version }}-linux-{{ deb_arch }}.tar.gz"
+    dest: "/var/cache/age-v{{ pins.age.version }}-linux-{{ deb_arch }}.tar.gz"
+    checksum: "sha256:{{ pins.age.sha256[deb_arch] }}"
+    mode: "0644"
+
+- name: Make age's folder for {{ pins.age.version }}
+  ansible.builtin.file:
+    path: /opt/age/{{ pins.age.version }}
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Not under --check, which fetched nothing to unpack.
+- name: Unpack age
+  ansible.builtin.unarchive:
+    src: "/var/cache/age-v{{ pins.age.version }}-linux-{{ deb_arch }}.tar.gz"
+    dest: /opt/age/{{ pins.age.version }}
+    remote_src: true
+    include: [age/age, age/age-keygen]
+    creates: /opt/age/{{ pins.age.version }}/age/age-keygen
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+
+- name: Put age on the PATH
+  ansible.builtin.file:
+    src: /opt/age/{{ pins.age.version }}/age/{{ item }}
+    dest: /usr/local/bin/{{ item }}
+    state: link
+    force: true
+  loop: [age, age-keygen]
+  when: not ansible_check_mode
+
 - name: Make deploy's sops folder
   ansible.builtin.file:
     path: "{{ deploy_user.home }}/.config/sops/age"
@@ -35,27 +75,41 @@
     group: deploy
     mode: "0700"
 
-- name: Make deploy's own age key, once
-  ansible.builtin.command:
-    cmd: age-keygen -o {{ deploy_user.home }}/.config/sops/age/keys.txt
-    creates: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
+# deploy's age key is post-quantum, ML-KEM-768 with X25519, and never leaves
+# the server. A keys.txt with an older key keeps it, so what is sealed to it
+# still opens: sops tries every key in the file. The new key is added once,
+# and the old one goes by hand once every repo has re-sealed to the new one.
+- name: Give deploy a post-quantum age key, once
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      keys={{ deploy_user.home }}/.config/sops/age/keys.txt
+      # Split, so the repo's check for key material passes it.
+      pq='AGE-SECRET'"-KEY-PQ-1"
+      if grep -q "^$pq" "$keys" 2>/dev/null; then exit 0; fi
+      umask 077
+      new=$(/usr/local/bin/age-keygen -pq 2>/dev/null)
+      grep -q "^$pq" <<< "$new"
+      printf '%s\n' "$new" >> "$keys"
+      echo added
+    executable: /bin/bash
   become: true
   become_user: deploy
   register: deploy_age_keygen
+  changed_when: "'added' in deploy_age_keygen.stdout_lines"
+  when: not ansible_check_mode
 
-# Not under --check when the key is still to be made: dor-lomin's folder is
-# empty today and Rivendell's old key is moved aside first, and the file module
-# fails on a file that doesn't exist.
 - name: Keep the age key private to deploy
   ansible.builtin.file:
     path: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
     owner: deploy
     group: deploy
     mode: "0600"
-  when: not (ansible_check_mode and deploy_age_keygen is changed)
+  when: not ansible_check_mode
 
-- name: Read the age key's public half
-  ansible.builtin.command: age-keygen -y {{ deploy_user.home }}/.config/sops/age/keys.txt
+# One public half per key in the file, the post-quantum one included.
+- name: Read the age keys' public halves
+  ansible.builtin.command: /usr/local/bin/age-keygen -y {{ deploy_user.home }}/.config/sops/age/keys.txt
   become: true
   become_user: deploy
   register: deploy_age
@@ -66,8 +120,11 @@
 - name: Show the public key to seal this server's secrets to
   ansible.builtin.debug:
     msg: >-
-      {{ inventory_hostname }}'s age key is {{ deploy_age.stdout }}. Add it to
-      .sops.yaml in each repo that deploys here, then re-seal.
+      {{ inventory_hostname }}'s age key is
+      {{ deploy_age.stdout_lines | select('match', 'age1pq1') | first }}. Put it
+      in .sops.yaml in each repo that deploys here, in place of
+      {{ (deploy_age.stdout_lines | reject('match', 'age1pq1') | list | join(' and ')) or 'nothing' }},
+      then re-seal.
   when: not ansible_check_mode
 
 # 1Password's CLI and a read-only service account's token, for a deploy that

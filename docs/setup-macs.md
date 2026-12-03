@@ -256,6 +256,37 @@ apply says so; run `personal-backup restore` once it is. A restore never
 overwrites: it skips a clone that already has local files and a data folder
 that isn't empty.
 
+### Moving to a post-quantum age key
+
+The archives sit in Dropbox, where anyone who gets a copy can keep it until
+the key can be broken, so the personal age key is post-quantum: ML-KEM-768
+with X25519, from `age-keygen -pq`. Making it is the one step that needs you,
+on the laptop, where 1Password's CLI is set up:
+
+```sh
+k=$(age-keygen -pq 2>/dev/null | grep -v '^#') &&
+  op item create --vault Private --category password \
+    --title "dotfiles age key (post-quantum)" "password=$k" >/dev/null &&
+  unset k &&
+  op item get "dotfiles age key (post-quantum)" --vault Private --fields label=password --reveal |
+  age-keygen -y
+```
+
+(`op read` refuses the parentheses in an `op://` reference; `op item get`
+takes the name as it is, as `personal-backup` does.)
+
+It prints the public half, `age1pq1…`, about 2,000 characters long, which
+goes in `home/.chezmoidata/keys.yaml` as `age.public` (done on 3 Dec 2026).
+With it empty, backups go to the previous key. After the next
+`chezmoi update --init`, the next Sunday's backup writes a new archive to the
+new key, changed files or not.
+
+The archives made before then open only with the previous key, kept in
+1Password as "dotfiles age key". A restore takes the newest archive, which is
+the new key's from that Sunday on. For an older one:
+`personal-backup restore --key-item "dotfiles age key" --from <archive>`. They
+age out as eight newer archives arrive, and then the previous key can go.
+
 ## Claude Code on the laptop
 
 Each role's plugins are declared in `home/dot_claude/modify_settings.json`;

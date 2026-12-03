@@ -187,7 +187,7 @@ the old checkout* replaces that login.
   leaves out ML-KEM. `sshd -T` and the SSH units' state are checked after.
 - UFW, one named rule at a time, never reset. Docker and Tailscale come from
   their own apt repositories, each key checked against the fingerprint in
-  `pins.yml`; chezmoi and sops are pinned by checksum.
+  `pins.yml`; chezmoi, sops and age are pinned by checksum.
 - Unattended upgrades reboot for a new kernel at each server's
   `reboot_time`. CUPS goes, and apport is turned off, since it turns setuid
   core dumps back on at every boot.
@@ -206,7 +206,8 @@ the old checkout* replaces that login.
   tmpfs, out of sight and never cleared, so empty it of anything large
   before you reboot.
 - A deploy part on the servers that deploy: the `deploy` user, sops, age,
-  and an age key made on the server, whose public half the run prints. Where
+  and a post-quantum age key made on the server, whose public half the run
+  prints. Where
   the host file sets `deploy_op_token_ref` (Rivendell), also 1Password's CLI,
   pinned by checksum, and the service account token that reference names,
   read from 1Password on the laptop. A run therefore asks the laptop's
@@ -370,9 +371,18 @@ the admin user and its sudo password, also in 1Password.
 Rivendell reads 1Password and has no sealed files, so this section is Húrin's
 alone. Once Húrin's first re-seal is done, every sealed file in it opens with
 two keys: the personal age key, which lives only in 1Password as "dotfiles age
-key" (its public half is in `home/.chezmoidata/keys.yaml`), and the key of the
-server it deploys to, which the playbook makes on that server and whose public
-half its run prints. No Mac keeps the personal key on disk. On the mini,
+key (post-quantum)" (its public half is in `home/.chezmoidata/keys.yaml`), and
+the key of the server it deploys to, which the playbook makes on that server
+and whose public half its run prints.
+
+Both are post-quantum, `age1pq1…`, since a sealed file sits in a repo anyone
+with access can copy. sops 3.13 seals to them and opens with them. A server
+whose deploy already had a classical key keeps it next to the new one, so
+what is sealed to the old key still opens, and the run says which key to put
+in `.sops.yaml` in its place. Until a repo has re-sealed, its files open with
+the previous personal key, "dotfiles age key", so read that one in step 2.
+Once no sealed file needs the old server key, delete its two lines from
+`~deploy/.config/sops/age/keys.txt` by hand. No Mac keeps the personal key on disk. On the mini,
 1Password's CLI integration stays off except during a re-seal or a MonoLisa
 upgrade, Claude Code denies `op`, and the rules every agent there reads
 (`~/.codex/AGENTS.md`, Codex's and Claude Code's alike) forbid it. To add a
