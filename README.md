@@ -3,7 +3,8 @@
 My Macs and servers, set up and kept in shape by [chezmoi](https://www.chezmoi.io).
 
 **Status:** the mini, amon-sul, runs from this repo. The laptop still runs the
-old tilde until its cutover, and no server has had the playbook yet.
+old tilde until its cutover. Rivendell runs the server playbook's deploy role,
+with its backup units.
 
 ## Machines
 

@@ -1,0 +1,16 @@
+# Written by the dotfiles playbook. The code is that of the commit the
+# containers run, through rivendell-backup, so it changes with each apply.
+# Skipped until a deploy brings scripts/backup.sh in. The script reports a
+# missing or old snapshot through hermes-relay, so a nightly backup that never
+# started still reaches Carlos.
+[Unit]
+Description=Check that Rivendell's newest backup on B2 is under 26 hours old
+ConditionPathExists={{ deploy_repo }}/scripts/backup.sh
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/usr/local/bin/rivendell-backup freshness
+TimeoutStartSec=15min
