@@ -43,7 +43,7 @@ space-layouts:
 # any display. Swapping another app into the main pane by hand (⌥⌃↩) hands that
 # Space its own order until Amethyst restarts.
 space-main-windows:
-  - com.google.Chrome
+  - app.zen-browser.zen
   - com.apple.MobileSMS
   - com.t3tools.t3code
   - md.obsidian
