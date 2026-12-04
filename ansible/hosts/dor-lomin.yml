@@ -35,7 +35,7 @@ deploy_submodule_repos: []
 deploy_owned_dirs: []
 # The public half of the key GitHub Actions deploys with, which can only ask
 # the gate for a deploy. Empty until that key is made, in 1Password as
-# "morwen deploy key" (docs/setup-servers.md, "Moving a repo's deploy to the
+# "SSH Key - Morwen Deploy" (docs/setup-servers.md, "Moving a repo's deploy to the
 # gate").
 deploy_public_key: ""
 # Public halves of keys to take out of deploy's authorized_keys. A fresh

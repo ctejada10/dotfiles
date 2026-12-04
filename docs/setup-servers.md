@@ -260,14 +260,14 @@ The deploy key that can only ask the gate for a deploy goes in, in this order.
    `rivendell-deploy`, may read that vault and nothing else. Make it with
    `op service-account create rivendell-deploy --vault Rivendell:read_items`
    and keep its token in your Private vault as the `credential` field of
-   "rivendell-deploy service account", which `deploy_op_token_ref` names. The
+   "Service Account - Rivendell Deploy", which `deploy_op_token_ref` names. The
    run reads it there, on the laptop, and writes it to
    `/etc/rivendell/op-token`, readable by root and `deploy` only.
 2. Make the new key in 1Password, one per repo:
-   `op item create --category "SSH Key" --title "hurin deploy key" --vault Private --ssh-generate-key ed25519`.
-   Rivendell's is "rivendell deploy key". Set the host file's
+   `op item create --category "SSH Key" --title "SSH Key - Hurin Deploy" --vault Private --ssh-generate-key ed25519`.
+   Rivendell's is "SSH Key - Rivendell Deploy". Set the host file's
    `deploy_public_key_ref` to its public half,
-   `op://Private/hurin deploy key/public key`, and run: the run reads it from
+   `op://Private/SSH Key - Hurin Deploy/public key`, and run: the run reads it from
    1Password on the laptop. A host file never holds the key itself.
 3. In the repo's settings, make an environment named `production` whose
    deployment branches are limited to `main` (Settings → Environments → New
@@ -277,7 +277,7 @@ The deploy key that can only ask the gate for a deploy goes in, in this order.
    first, with no branch rule; set the rule all the same.
 4. Set the secret there straight from 1Password, so the private half never
    touches a disk or the screen:
-   `op read "op://Private/hurin deploy key/private key?ssh-format=openssh" | gh secret set VPS_SSH_KEY --env production -R ctejada10/hurin`.
+   `op read "op://Private/SSH Key - Hurin Deploy/private key?ssh-format=openssh" | gh secret set VPS_SSH_KEY --env production -R ctejada10/hurin`.
    The same line sets it again when a repo is recreated.
 5. Add the Actions variables the gate's workflow reads: `VPS_HOST`,
    `VPS_PORT` and `VPS_USER`, which today's workflow reads as secrets (Húrin's
@@ -370,8 +370,8 @@ the admin user and its sudo password, also in 1Password.
 
 Rivendell reads 1Password and has no sealed files, so this section is Húrin's
 alone. Once Húrin's first re-seal is done, every sealed file in it opens with
-two keys: the personal age key, which lives only in 1Password as "dotfiles age
-key (post-quantum)" (its public half is in `home/.chezmoidata/keys.yaml`), and
+two keys: the personal age key, which lives only in 1Password as "Age Key -
+Dotfiles" (its public half is in `home/.chezmoidata/keys.yaml`), and
 the key of the server it deploys to, which the playbook makes on that server
 and whose public half its run prints.
 
@@ -391,12 +391,11 @@ server's key, replace a server or drop an old key:
    `.sops.yaml` next to the one it replaces.
 2. Turn 1Password's CLI integration back on on the mini for this step, then in
    that worktree run
-   `SOPS_AGE_KEY="$(op item get 'dotfiles age key (post-quantum)' --vault Private --fields label=password --reveal)" make secrets-reseal`
-   and turn the integration off again. (`op read` refuses the parentheses in
-   that name.) Húrin's first re-seal is the
+   `SOPS_AGE_KEY="$(op item get 'Age Key - Dotfiles' --vault Private --fields label=password --reveal)" make secrets-reseal`
+   and turn the integration off again. Húrin's first re-seal is the
    exception: until then the personal key doesn't open its blobs. Tilde's old
-   key (`age1qmu9…`), kept in the note of "tilde age key", opens Húrin's,
-   so that run reads `op://Private/tilde age key/notesPlain` instead, and the
+   key (`age1qmu9…`), kept in the note of "Age Key - Tilde", opens Húrin's,
+   so that run reads `op://Private/Age Key - Tilde/notesPlain` instead, and the
    old keys step 3 removes are that one and `age198t3…`.
 3. Commit, push and open the PR. Once a deploy passes with the new key, remove
    the old one from `.sops.yaml` and re-seal the same way.

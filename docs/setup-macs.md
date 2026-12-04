@@ -18,7 +18,7 @@ still the live setup on arnor, and nothing here has been applied to it.
 2. Install 1Password and sign in. Under Settings → Developer, turn on
    **Integrate with 1Password CLI** and **Use the SSH agent**. When it asks how
    to show your keys, choose **Use Key Names**: it stores only the items'
-   titles, "SSH login key" and "SSH signing key", and its approval prompt then
+   titles, "SSH Key - Login" and "SSH Key - Signing", and its approval prompt then
    names the key it's about to use, so you can tell a login from a commit
    signature. Keep 1Password open and unlocked from here on. Check that the
    agent is running:
@@ -28,14 +28,14 @@ still the live setup on arnor, and nothing here has been applied to it.
    ssh-add -l
    ```
 
-   It lists "SSH login key" and "SSH signing key". `Error connecting to agent`
+   It lists "SSH Key - Login" and "SSH Key - Signing". `Error connecting to agent`
    means **Use the SSH agent** is off or 1Password is closed.
 3. Put both keys on GitHub, once per key: the apply clones the private
    `scripts` over SSH, and GitHub refuses a key it doesn't have. Check which
    are there already by comparing `curl -fsS https://github.com/ctejada10.keys | ssh-keygen -lf -`
    with `ssh-add -l`; that list holds login keys only. For each one missing,
-   copy it with `ssh-add -L | grep 'SSH login key' | pbcopy` (or
-   `'SSH signing key'`), then on GitHub go to Settings → SSH and GPG keys →
+   copy it with `ssh-add -L | grep 'SSH Key - Login' | pbcopy` (or
+   `'SSH Key - Signing'`), then on GitHub go to Settings → SSH and GPG keys →
    New SSH key, title it `arnor`, and choose **Authentication Key** for the
    login key and **Signing Key** for the signing key. In the same shell,
    `ssh -T git@github.com` then greets you by name.
@@ -267,15 +267,12 @@ never in its arguments, where other processes on the Mac could read it:
 
 ```sh
 k=$(age-keygen -pq 2>/dev/null | grep -v '^#') &&
-  printf '{"title":"dotfiles age key (post-quantum)","category":"PASSWORD","fields":[{"id":"password","label":"password","type":"CONCEALED","purpose":"PASSWORD","value":"%s"}]}' "$k" |
+  printf '{"title":"Age Key - Dotfiles","category":"PASSWORD","fields":[{"id":"password","label":"password","type":"CONCEALED","purpose":"PASSWORD","value":"%s"}]}' "$k" |
   op item create --vault Private - >/dev/null &&
   unset k &&
-  op item get "dotfiles age key (post-quantum)" --vault Private --fields label=password --reveal |
+  op item get "Age Key - Dotfiles" --vault Private --fields label=password --reveal |
   age-keygen -y
 ```
-
-(`op read` refuses the parentheses in an `op://` reference; `op item get`
-takes the name as it is, as `personal-backup` does.)
 
 It prints the public half, `age1pq1…`, about 2,000 characters long, which
 goes in `home/.chezmoidata/keys.yaml` as `age.public` (done on 3 Dec 2026).
@@ -284,10 +281,10 @@ With it empty, backups go to the previous key. After the next
 new key, changed files or not.
 
 The archives made before then open only with the previous key, kept in
-1Password as "dotfiles age key". A restore takes the newest archive, which is
-the new key's from that Sunday on. For an older one:
-`personal-backup restore --key-item "dotfiles age key" --from <archive>`. They
-age out as eight newer archives arrive. Nothing else is sealed to the previous
+1Password as "Age Key - Dotfiles Classic". A restore takes the newest archive,
+which is the new key's from that Sunday on. For an older one:
+`personal-backup restore --key-item "Age Key - Dotfiles Classic" --from <archive>`.
+They age out as eight newer archives arrive. Nothing else is sealed to the previous
 key (Húrin's blobs open with tilde's old key until their first re-seal, in
 docs/setup-servers.md), so once the last archive made with it is gone, the
 1Password item and `age.previous` in keys.yaml can go.
@@ -328,7 +325,7 @@ repo.
 MonoLisa is licensed and never enters this repo, not even encrypted: the
 EULA forbids sharing it in any way, and an encrypted blob in a public repo
 still publishes it. Both Macs fetch it from the 1Password document "MonoLisa
-fonts". To upgrade, change `version` and `family` in
+Fonts". To upgrade, change `version` and `family` in
 `home/.chezmoidata/fonts.toml` and replace the document; the next apply
 removes the old files, installs the new ones and renames the font in
 Ghostty's config. The mini needs 1Password's CLI integration on for that apply
