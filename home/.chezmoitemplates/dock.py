@@ -1,9 +1,9 @@
 # Arranges the Dock's apps into groups split by small spacers. Reads the
 # com.apple.dock plist on stdin and writes the arranged one to stdout, or
 # nothing when it's already arranged. Only apps already in the Dock are
-# placed, and any other app comes out of it, except that an app in REPLACED
-# takes the place of an app it replaced: once it's installed it goes in, and
-# until then the old app's tile stays, so a later run can make the swap.
+# placed, and any other app comes out of it, except an app in REPLACED: once
+# it's installed it goes in, in place of any app it replaced, and until then
+# the old app's tile stays, so a later run can make the swap.
 # The arguments, if any, are the folders to look for apps in, for the tests.
 import os, plistlib, sys
 from urllib.parse import quote
@@ -25,7 +25,6 @@ groups = [
 ]
 # New app: the bundle IDs and files of the ones it replaced.
 REPLACED = {'app.zen-browser.zen': ('com.google.Chrome', 'Google Chrome.app', 'company.thebrowser.dia', 'Dia.app')}
-in_dock = set().union(*(keys(a) for a in apps))
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
 new, used = [], []
@@ -37,14 +36,14 @@ for g in groups:
                 items.append(a); used.append(a); break
         else:
             old = {k.lower() for k in REPLACED.get(b, ())}
-            if not old & in_dock: continue
+            if not old: continue
             path = next((os.path.join(d, f) for d in roots if os.path.isdir(os.path.join(d, f))), None)
             if path:
                 items.append({'tile-data': {'bundle-identifier': b, 'file-data': {
                     '_CFURLString': 'file://' + quote(path) + '/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'})
             else:
-                kept = next(a for a in pool if a not in used and old & keys(a))
-                items.append(kept); used.append(kept)
+                kept = next((a for a in pool if a not in used and old & keys(a)), None)
+                if kept: items.append(kept); used.append(kept)
     if not items: continue
     if new: new.append({'tile-data': {}, 'tile-type': 'small-spacer-tile'})
     new += items
