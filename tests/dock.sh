@@ -95,5 +95,14 @@ python3 -I "$dock" "$T/apps" < "$T/chrome-url.plist" > "$T/chrome-url-out.plist"
 out=$(order < "$T/chrome-url-out.plist" 2>&1)
 [ "$out" = "app.zen-browser.zen" ] && pass "swaps a Chrome tile known only by its path" || fail "swaps a Chrome tile known only by its path" "$out"
 
+# A Dock that never had Chrome: Zen takes Dia's place too.
+python3 -I - "$T/dia.plist" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'company.thebrowser.dia', 'file-data': {'_CFURLString': 'file:///Applications/Dia.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+python3 -I "$dock" "$T/apps" < "$T/dia.plist" > "$T/dia-out.plist"
+out=$(order < "$T/dia-out.plist" 2>&1)
+[ "$out" = "app.zen-browser.zen" ] && pass "puts Zen where Dia was, on a Dock that never had Chrome" || fail "puts Zen where Dia was, on a Dock that never had Chrome" "$out"
+
 rm -rf "$T"
 summary

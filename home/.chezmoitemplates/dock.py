@@ -2,7 +2,7 @@
 # com.apple.dock plist on stdin and writes the arranged one to stdout, or
 # nothing when it's already arranged. Only apps already in the Dock are
 # placed, and any other app comes out of it, except that an app in REPLACED
-# takes the place of the app it replaced: once it's installed it goes in, and
+# takes the place of an app it replaced: once it's installed it goes in, and
 # until then the old app's tile stays, so a later run can make the swap.
 # The arguments, if any, are the folders to look for apps in, for the tests.
 import os, plistlib, sys
@@ -23,8 +23,8 @@ groups = [
     [('com.t3tools.t3code','T3 Code (Beta).app'), ('com.mitchellh.ghostty','Ghostty.app')],
     [('md.obsidian','Obsidian.app'), ('com.flexibits.fantastical2.mac','Fantastical.app'), ('com.todoist.mac.Todoist','Todoist.app')],
 ]
-# New app: the bundle ID and file of the one it replaced.
-REPLACED = {'app.zen-browser.zen': ('com.google.Chrome', 'Google Chrome.app')}
+# New app: the bundle IDs and files of the ones it replaced.
+REPLACED = {'app.zen-browser.zen': ('com.google.Chrome', 'Google Chrome.app', 'company.thebrowser.dia', 'Dia.app')}
 in_dock = set().union(*(keys(a) for a in apps))
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
