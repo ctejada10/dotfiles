@@ -17,14 +17,14 @@ def keys(a):
     if url: k.add(os.path.basename(url.rstrip('/')).replace('%20',' ').lower())
     return k
 groups = [
-    [('com.google.Chrome','Google Chrome.app')],
+    [('app.zen-browser.zen','Zen.app')],
     [('com.mimestream.Mimestream','Mimestream.app'), ('com.tinyspeck.slackmacgap','Slack.app'),
      ('com.apple.MobileSMS','Messages.app'), ('com.automattic.beeper.desktop','Beeper Desktop.app')],
     [('com.t3tools.t3code','T3 Code (Beta).app'), ('com.mitchellh.ghostty','Ghostty.app')],
     [('md.obsidian','Obsidian.app'), ('com.flexibits.fantastical2.mac','Fantastical.app'), ('com.todoist.mac.Todoist','Todoist.app')],
 ]
 # New app: the bundle ID and file of the one it replaced.
-REPLACED = {'com.google.Chrome': ('company.thebrowser.dia', 'Dia.app')}
+REPLACED = {'app.zen-browser.zen': ('com.google.Chrome', 'Google Chrome.app')}
 in_dock = set().union(*(keys(a) for a in apps))
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]

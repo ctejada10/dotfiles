@@ -143,10 +143,10 @@ section "the apps pinned to Spaces"
 # Mimestream and Slack pinned to a desktop that no longer exists.
 fixture=$REPO/tests/fixtures/spaces-before.plist
 s2=96429144-27F1-4E35-BE65-7B716C835451 s3=F6F44D6A-C625-F5A8-AF6F-4B20D8B12D98 s4=386A9315-7424-2518-29FF-5A5781D69DB0
-want="com.apple.mobilesms=$s2
+want="app.zen-browser.zen=
+com.apple.mobilesms=$s2
 com.automattic.beeper.desktop=$s2
 com.flexibits.fantastical2.mac=$s4
-com.google.chrome=
 com.mimestream.mimestream=$s2
 com.mitchellh.ghostty=$s3
 com.t3tools.t3code=$s3
@@ -171,6 +171,11 @@ edit "$T/pinned.plist" "$T/other.plist" "d['app-bindings']['com.example.mine'] =
 out=$(python3 -I "$pins" < "$T/other.plist")
 grep -qx "com.example.mine=$s3" <<< "$out" && grep -qx "md.obsidian=$s4" <<< "$out" \
   && pass "puts a moved app back and keeps a pin of its own" || fail "puts a moved app back and keeps a pin of its own" "$out"
+
+edit "$T/pinned.plist" "$T/chrome.plist" "d['app-bindings']['com.google.chrome'] = ''"
+out=$(python3 -I "$pins" < "$T/chrome.plist")
+[ -n "$out" ] && ! grep -q '^com.google.chrome=' <<< "$out" \
+  && pass "takes out Chrome's pin, now that Zen has Space 1" || fail "takes out Chrome's pin, now that Zen has Space 1" "$out"
 
 edit "$fixture" "$T/second.plist" "mons.insert(0, {'Display Identifier': 'ABCD', 'Spaces': [{'type': 0, 'uuid': 'X%d' % i} for i in range(5)]})"
 out=$(python3 -I "$pins" < "$T/second.plist")
