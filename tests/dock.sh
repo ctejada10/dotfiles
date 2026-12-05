@@ -104,5 +104,20 @@ python3 -I "$dock" "$T/apps" < "$T/dia.plist" > "$T/dia-out.plist"
 out=$(order < "$T/dia-out.plist" 2>&1)
 [ "$out" = "app.zen-browser.zen" ] && pass "puts Zen where Dia was, on a Dock that never had Chrome" || fail "puts Zen where Dia was, on a Dock that never had Chrome" "$out"
 
+# A Dock with no browser at all, as an older dock.py left it after taking
+# out a Zen tile it didn't list: Zen goes back in once it's installed.
+python3 -I - "$T/nobrowser.plist" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'com.tinyspeck.slackmacgap', 'file-data': {'_CFURLString': 'file:///Applications/Slack.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+python3 -I "$dock" "$T/apps" < "$T/nobrowser.plist" > "$T/nobrowser-out.plist"
+out=$(order < "$T/nobrowser-out.plist" 2>&1)
+want="app.zen-browser.zen
+small-spacer-tile
+com.tinyspeck.slackmacgap"
+[ "$out" = "$want" ] && pass "puts Zen in a Dock with no browser, once it's installed" || fail "puts Zen in a Dock with no browser, once it's installed" "$out"
+out=$(python3 -I "$dock" "$T/none" < "$T/nobrowser.plist") && [ -z "$out" ] \
+  && pass "leaves a Dock with no browser alone until Zen is installed" || fail "leaves a Dock with no browser alone until Zen is installed" "$out"
+
 rm -rf "$T"
 summary
