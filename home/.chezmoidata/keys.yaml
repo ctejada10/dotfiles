@@ -8,11 +8,11 @@
 # written.
 ssh:
   login:
-    item: "SSH login key"
+    item: "SSH Key - Login"
     vault: "Private"
     public: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHNkWXUBz2DtuTrYwmqEKAgTbbhB+jvrQ8z/SW4HqQWb"
   signing:
-    item: "SSH signing key"
+    item: "SSH Key - Signing"
     vault: "Private"
     public: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGBK/k7j9ORhQEKlvGhC4OVCWU8ctw8pc4sK4iNnR11x"
   # The mini signs with a key it made itself.
@@ -46,12 +46,12 @@ email: "carlos@carlosetejada.com"
 # post-quantum age key"), since what is sealed to it sits where others can
 # copy it. Were public emptied, the laptop's backup would go back to previous.
 age:
-  item: "dotfiles age key (post-quantum)"
+  item: "Age Key - Dotfiles"
   vault: "Private"
   field: "password"
   public: "age1pq1gezkzwam4xe0twjf8ffvrydkm6q269eg8asyqu6ke2dt6cjx3vjr87ev37f72kgvzcmtkpnvuq5ctea2ey795fvwl8zndtyu72yj4sjf2uk2c0qdrflstsdypzd5v8h9q0g0w4rcyvw4ksqxmpf9rwakv8ljvcpwc4nf2740lkuck49p2ayvwdm5ljtq2sj4pndgsh0mj0v3yh2quz9wv3fslmp9umf5syaqt2vkwqy8cc7r9gu5pnhhcc5wz7h7x6qkhkuedhxvnuypfh3vj73mz72mxatstemegm9tjmn2k2zs57q4c558ae3xfck6488wdzj25pt62xttwvpreawye4dw93lyhs0dts5edt9y72gtdetywz035fu74zcg527q6hrftkex82ahtjup7qxvh0vy3my507jjykmh8nq55zawu8jtdhcu2ralquywuuqgxfqqtpf2mce6ygzvq8aa9zj5ge40vfyk3vshqg08cthgwc7w26rzj7gkefscr52p32ng7q5g46qsrmgkem3m2zypchma4j08y3r25f7y8yx5nf97xuhn63djrg2valzr86dv4f8lwxz60wcvzpzt3ra62fsp8ykfcusggf6zlss2sfwqg22hzv7rk44lsvuje35rvsep8jjzx6laz5uw820x9urg43c45ktue9mahvz6lss4hnz83zgf8r8uhrxcx5ej5udewqdat6crdq0zyl72qla4xu7u2q5f4lre09cqzjzrrnctwxgladkrenw9frckf7nqc3qxkpu8sjgwpfc4e8m6hlh9ygzarr95w0r8y2ajt3r30s8zk262k9tp4qkqhte24gjx9fquesdf59ah44d8qqrn0xgsfrrsr06n2q3p5utwdl3zplgmkty4qsyxljwdwjduppkxsxgn4c57k7h3kgas20ykj0m43djxc2ntw30ck9e0ljfupttqvzg4fe2cgc74up5387rej4e9gsn203awcys45jrgnc2za5zv8qgzytmn56da8sfw42uvhap5r4jvjldz5dzymdvc07wzdrw9decn583mkn0wyd9jee3juzrsl43sj0u0nwcxweya2xq0mm5xk3lxexmhp9l4wj2rave0vtfq5lykrld9t3fhywu9zq54hhtf702yt95z90n88dnx4knfnuavgfat5auggn6gw5uafqw8n0kq5wcm5a0n5tz56dxlf7e2m35rkt74eksysjls7e7sckrm90tqqyng3wmacs04j7r46qf3yt52tchg08rgq7purxrju5aspr35nygtenx7kuplepsat8y4ar6n56a6z9tj2twjs3twzpvdhtd6qjtzck7kdxluede8vx2t2qmqlqmm9pul24u4x2t7tq3hn8ghmf7xy86qjtm74sgtqkv63yq4qd498qz5yq3n5zhu6gqa5rdvyk9yqndyzla7z352w56gt6yt0crrtkvhcag7j90sm4fm6362pdwgvgenca4n8fslsdgjjvph4pd8v374q0lttxstdzper8tfcy8mg58cxlftrqy6p49y74xpfef9wyd8p9ugqyennc3jernq8stsq62ewwkk644zk2dw3dmftu6utk7m3286dw6tp2dfkwrfvmpsq4mfevqhzp0r5vx9gxzmwpm9c32yzf2n33h6v5r447fk2auejmvqtp7xxuttnfjf6mtjemh9n587ym92svazj69kfatufp0equ5ssecjzyh8ge52xhfsnxvcxqcdsswfm9dqhqttetpkfd8rc5hmps2mhyszcke9asuzwxzhvt92nyjrgy60dzne8yahmkyeztn3qhz7vgrpkswatdgflnz364q6dyq7q9dermkpu6j4t7y94yn8zyr3pt4n8x4fvx753hfpp7gq646hy2jk8nm06k638aq6a04rxz0vw9232ml9tv6uzp3q"
   # The classical key before it, same vault and field. Only it opens the
   # backups made before the move; once they age out, it can go.
   previous:
-    item: "dotfiles age key"
+    item: "Age Key - Dotfiles Classic"
     public: "age1fkegjycfqp4ktjn5zrzv2mjj04rxexnmsh7rmwvg09hs0cumy5cs0a75pn"

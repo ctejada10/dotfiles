@@ -54,14 +54,14 @@ deploy_owned_dirs: []
 # deploy. The run reads its public half from 1Password on the laptop; its
 # private half is the repo's production environment secret VPS_SSH_KEY.
 deploy_public_key: ""
-deploy_public_key_ref: "op://Private/rivendell deploy key/public key"
+deploy_public_key_ref: "op://Private/SSH Key - Rivendell Deploy/public key"
 # Public halves of keys to take out of deploy's authorized_keys. Empty: the old
 # workflow's unrestricted key (github-actions-rivendell) is taken out by hand.
 deploy_retired_keys: []
 # Rivendell's scripts/deploy.sh reads the Rivendell vault with this read-only
 # service account. The run reads its token from 1Password on the laptop and
 # writes it to deploy_op_token_file, where deploy.sh looks for it.
-deploy_op_token_ref: "op://Private/rivendell-deploy service account/credential"
+deploy_op_token_ref: "op://Private/Service Account - Rivendell Deploy/credential"
 deploy_op_token_file: /etc/rivendell/op-token
 # rivendell-warden, the checkout's update window: its state folder, its timer
 # every 15 minutes, and the rivendell-warden command.

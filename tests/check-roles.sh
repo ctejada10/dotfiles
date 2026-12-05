@@ -623,8 +623,8 @@ if [ "$(uname)" = Darwin ]; then
   pq_conf=$(cz --override-data '{"age":{"public":"age1pq1test"}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
   prev_conf=$(cz --override-data '{"age":{"public":""}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
   cleanup_sandbox
-  [ "$age_item" = "dotfiles age key (post-quantum)" ] && [[ $age_pub =~ ^age1pq1[a-z0-9]+$ ]] && [ "${#age_pub}" -gt 1900 ] \
-    && [ "$prev_item" = "dotfiles age key" ] && [[ $prev_pub =~ ^age1[a-z0-9]{58}$ ]] \
+  [ "$age_item" = "Age Key - Dotfiles" ] && [[ $age_pub =~ ^age1pq1[a-z0-9]+$ ]] && [ "${#age_pub}" -gt 1900 ] \
+    && [ "$prev_item" = "Age Key - Dotfiles Classic" ] && [[ $prev_pub =~ ^age1[a-z0-9]{58}$ ]] \
     && pass "keys.yaml names the post-quantum key and keeps the previous one" || fail "keys.yaml names the post-quantum key and keeps the previous one" "$cur"
   grep -qx "RECIPIENT=age1pq1test" <<< "$pq_conf" && grep -qx "KEY_ITEM=$age_item" <<< "$pq_conf" \
     && pass "with its public half set, it encrypts to the post-quantum key and restores with its item" \
