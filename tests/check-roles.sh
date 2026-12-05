@@ -26,15 +26,38 @@ for role in "${roles[@]}"; do
   list=$(managed "$role")
   bad=$(grep -E "$never" <<< "$list" || true)
   if [ -z "$bad" ]; then pass "manages nothing on the never list"; else fail "manages nothing on the never list" "$bad"; fi
+  if [ "$role" = agent-mini ]; then
+    has "$list" ".claude/hooks/route-reminder.sh" && has "$list" ".claude/routing.md" \
+      && pass "has the router and its rules" || fail "has the router and its rules"
+    has "$list" ".claude/agents/adversarial-reviewer.md" && has "$list" ".claude/skills/pack-threat-model/SKILL.md" \
+      && pass "has the adversarial reviewer and its packs" || fail "has the adversarial reviewer and its packs"
+  else
+    lacks "$list" ".claude/hooks/route-reminder.sh" && lacks "$list" ".claude/routing.md" \
+      && pass "has no router" || fail "has no router" "$(grep -E 'route-reminder|routing\.md' <<< "$list")"
+    grep -qE '^\.claude/(agents/adversarial-reviewer\.md|skills/pack-)' <<< "$list" \
+      && fail "has no adversarial reviewer" "$(grep -E '^\.claude/(agents/adversarial-reviewer|skills/pack-)' <<< "$list")" \
+      || pass "has no adversarial reviewer"
+  fi
 
   case "$role" in
     laptop)
       lacks "$list" ".claude/pstack-models.md" && pass "has no pstack model sheet" || fail "has no pstack model sheet"
       has "$list" ".claude/rules/job-search.md" && pass "has the job-search rules" || fail "has the job-search rules"
-      bad=$(grep -E '^\.codex|^\.claude/(skills/(rpi-|grill|to-spec|i-have-adhd|github-actions|openscad|read-only-log|frontend-e2e|codebase-design|domain-modeling|improve-codebase|writing-for-agents|go/)|agents/(rpi-|ecc-))|^\.local/share/(openscad|georgeskills|dotfiles/git/read)' <<< "$list" | grep -v '^\.local/share/dotfiles/git/read-only-hooks' || true)
+      lacks "$list" ".claude/claude-rules.md" && lacks "$list" ".local/share/dotfiles/t3-pstack/models.md" \
+        && pass "has no agent rules or t3-pstack sheet" || fail "has no agent rules or t3-pstack sheet"
+      bad=$(grep -E '^\.codex|^\.claude/(skills/(rpi-|grill|to-spec|i-have-adhd|github-actions|openscad|read-only-log|frontend-e2e|codebase-design|domain-modeling|improve-codebase|writing-for-agents|go/|pack-)|agents/(rpi-|ecc-|adversarial-reviewer))|^\.local/share/(openscad|georgeskills|dotfiles/git/read)' <<< "$list" | grep -v '^\.local/share/dotfiles/git/read-only-hooks' || true)
       [ -z "$bad" ] && pass "has no development rules, skills, agents or tools" || fail "has no development rules, skills, agents or tools" "$bad"
       has "$list" "Library/CloudStorage/Dropbox/config-files/1Password/ssh/agent.toml" \
         && pass "writes 1Password's agent.toml into Dropbox's config-files" || fail "writes 1Password's agent.toml into Dropbox's config-files"
+      has "$list" ".amethyst.yml" \
+        && has "$list" "Library/Application Support/Amethyst/Layouts/center.js" \
+        && has "$list" "Library/Application Support/Amethyst/Layouts/tall-left.js" \
+        && has "$list" "Library/Application Support/Amethyst/Layouts/grid.js" \
+        && has "$list" "Library/Application Support/Amethyst/Layouts/bsp-left.js" \
+        && pass "has Amethyst's config and custom layouts" || fail "has Amethyst's config and custom layouts"
+      old=$(grep -E '^(\.hammerspoon|\.local/bin/layout-hud|Library/LaunchAgents/com\.carlosetejada\.(amethyst|layout-hud)|Library/Application Support/Amethyst/Layouts/float\.js)' <<< "$list" || true)
+      [ -z "$old" ] && pass "has no Hammerspoon, layout HUD, float layout or Amethyst LaunchAgent" \
+        || fail "has no Hammerspoon, layout HUD, float layout or Amethyst LaunchAgent" "$old"
       has "$list" ".config" && pass "manages the ~/.config link" || fail "manages the ~/.config link"
       grep -q '^\.config/' <<< "$list" && fail "manages nothing inside ~/.config" "$(grep '^\.config/' <<< "$list")" || pass "manages nothing inside ~/.config"
       lacks "$list" ".ssh/authorized_keys" && pass "has no authorized_keys" || fail "has no authorized_keys"
@@ -43,6 +66,7 @@ for role in "${roles[@]}"; do
     agent-mini)
       lacks "$list" ".claude/pstack-models.md" && pass "has no pstack model sheet" || fail "has no pstack model sheet"
       grep -q 'Dropbox/config-files' <<< "$list" && fail "writes nothing into Dropbox's config-files" || pass "writes nothing into Dropbox's config-files"
+      grep -qE '^(\.amethyst\.yml|\.hammerspoon|Library/Application Support/Amethyst|Library/LaunchAgents/com\.carlosetejada\.(amethyst|layout-hud))' <<< "$list" && fail "has no Amethyst, Hammerspoon or layout HUD" || pass "has no Amethyst, Hammerspoon or layout HUD"
       grep -q '^\.config' <<< "$list" && fail "keeps a local ~/.config, untouched" || pass "keeps a local ~/.config, untouched"
       has "$list" "agent-drafts" && pass "has agent-drafts" || fail "has agent-drafts"
       # The laptop logs in to the mini with its 1Password login key, and the
@@ -69,10 +93,12 @@ for role in "${roles[@]}"; do
       lacks "$list" ".claude/rules/job-search.md" && pass "has no job-search rules" || fail "has no job-search rules"
       for path in .codex/AGENTS.md .claude/skills/rpi-create-plan/SKILL.md \
                   .claude/skills/grill-me/SKILL.md .claude/agents/ecc-python-reviewer.md \
-                  .claude/skills/github-actions-hardening/SKILL.md .claude/skills/openscad-bosl2 .claude/skills/go/SKILL.md \
+                  .claude/skills/github-actions-hardening/SKILL.md .claude/skills/openscad-bosl2 .claude/claude-rules.md \
+                  .local/share/dotfiles/t3-pstack/models.md \
                   .local/share/openscad/libraries/BOSL2 .local/share/georgeskills; do
         has "$list" "$path" && pass "has $path" || fail "has $path"
       done
+      grep -q '^\.claude/skills/go' <<< "$list" && fail "has no /go skill" "$(grep '^\.claude/skills/go' <<< "$list")" || pass "has no /go skill"
       ;;
     server)
       has "$list" ".claude/pstack-models.md" && pass "has the pstack model sheet" || fail "has the pstack model sheet"
@@ -142,7 +168,110 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
     grep -qxF "$want" <<< "$config" && pass "$name's Host line matches what the playbook connects to" \
       || fail "$name's Host line matches what the playbook connects to" "$(grep "^Host $name" <<< "$config")"
   done <<< "$pairs"
+
+  # The drop-in's list, run with a stand-in ssh that knows what Ubuntu
+  # 24.04's OpenSSH 9.6 knows: no ML-KEM, and sntrup only by its old name.
+  section "the mini's sshd key exchange"
+  kexdir=$(mktemp -d)
+  printf '#!/bin/sh\nprintf "%%s\\n" diffie-hellman-group14-sha256 curve25519-sha256 curve25519-sha256@libssh.org sntrup761x25519-sha512@openssh.com\n' > "$kexdir/ssh"
+  chmod +x "$kexdir/ssh"
+  snippet=$(sed -n '/^kex_known=/,/^done$/p' <<< "$mini")
+  got=$(bash -c "${snippet//\/usr\/bin\/ssh/$kexdir/ssh}"$'\nprintf %s "$kex"')
+  [ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
+    && pass "keeps kex.yaml's order and only what sshd knows" || fail "keeps kex.yaml's order and only what sshd knows" "$got"
+  rm -rf "$kexdir"
+  grep -qxF 'KexAlgorithms $kex"' <<< "$mini" && pass "the drop-in sets KexAlgorithms, when there's one to set" || fail "the drop-in sets KexAlgorithms, when there's one to set"
+
+  # The drop-in's whole flow, with /etc/ssh in a throwaway folder and ssh,
+  # sshd, sudo and launchctl stood in for. sshd -t refuses a bare
+  # KexAlgorithms, as the real one does.
+  dropin_run() { # <kex names or ""> <can_root 0|1> <installed: none|old|stale>
+    local w; w=$(mktemp -d)
+    mkdir -p "$w/etc/ssh/sshd_config.d" "$w/home/.ssh"
+    echo 'ssh-ed25519 AAAAtest laptop' > "$w/home/.ssh/authorized_keys"
+    : > "$w/etc/ssh/ssh_host_ed25519_key.pub"
+    printf '#!/bin/sh\nfor k in %s; do echo "$k"; done\n' "$1" > "$w/kexlist"; chmod +x "$w/kexlist"
+    if [ "$3" != none ]; then # old: before key exchange was in it; stale: with an older list
+      sed -n '/^keyonly_want="/,/^AllowUsers \$me"$/p' <<< "$mini" > "$w/want.sh"
+      # shellcheck disable=SC2034,SC2154 # want.sh is the script's own assignment, which reads me
+      (me=$(id -un); . "$w/want.sh"; printf '%s\n' "$keyonly_want") > "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf"
+      [ "$3" = old ] || echo 'KexAlgorithms curve25519-sha256@libssh.org' >> "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf"
+    fi
+    { printf '%s\n' 'set -uo pipefail' "HOME=$w/home CHECK=0 CHANGED=0 UNCHANGED=0 SKIPPED=0 FAILED=0 me=$(id -un)" \
+        'say() { echo "say: $*"; }; warn() { echo "warn: $*"; }; listening() { return 0; }' \
+        'stat() { echo "root:wheel 644"; }' "can_root() { [ $2 = 1 ]; }" \
+        "ssh() { touch $w/live; echo 'x: Permission denied (publickey).'; }" \
+        'as_root() { case $1 in /usr/sbin/sshd) ! grep -qx "KexAlgorithms *" "$keyonly" ;; install) cp "${@: -2:1}" "${@: -1}" ;; launchctl) : ;; mktemp) mktemp "$2" ;; *) "$@" ;; esac; }'
+      { sed -n '/^kex_known=/,/^done$/p' <<< "$mini"; sed -n '/^keyonly=/,/^# The application firewall/p' <<< "$mini"; } \
+        | sed "s|/usr/bin/ssh -Q kex|$w/kexlist|; s|/etc/ssh|$w/etc/ssh|g"
+      echo 'echo "keyonly_in=$keyonly_in"'
+    } > "$w/s.sh"
+    /bin/bash "$w/s.sh" 2>&1
+    [ -e "$w/live" ] && echo "live check ran"
+    cat "$w/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf" 2>/dev/null
+    rm -rf "$w"
+  }
+  out=$(dropin_run "curve25519-sha256" 0 old)
+  grep -qx 'keyonly_in=1' <<< "$out" && grep -qx 'live check ran' <<< "$out" && ! grep -q 'still takes passwords' <<< "$out" \
+    && pass "a hardened mini without sudo stays key-only and checked" || fail "a hardened mini without sudo stays key-only and checked" "$out"
+  out=$(dropin_run "curve25519-sha256" 0 stale)
+  grep -qx 'keyonly_in=1' <<< "$out" && grep -qx 'live check ran' <<< "$out" && ! grep -q 'still takes passwords' <<< "$out" \
+    && pass "so does one whose key exchange list is older" || fail "so does one whose key exchange list is older" "$out"
+  out=$(dropin_run "" 1 none)
+  grep -qx 'PasswordAuthentication no' <<< "$out" && ! grep -q '^KexAlgorithms' <<< "$out" \
+    && pass "with no key exchange to set, the mini still turns key-only" || fail "with no key exchange to set, the mini still turns key-only" "$out"
+  out=$(dropin_run "curve25519-sha256" 1 old)
+  grep -qx 'KexAlgorithms curve25519-sha256' <<< "$out" && grep -q 'say: made SSH key-only' <<< "$out" \
+    && pass "with sudo, the drop-in gains KexAlgorithms" || fail "with sudo, the drop-in gains KexAlgorithms" "$out"
 fi
+
+# ~/.ssh/config takes its KexAlgorithms from ~/.ssh/kex.conf, which the
+# macOS settings script writes, and ssh must take the config with or without
+# that file.
+section "SSH key exchange in ~/.ssh/config"
+sandbox ci >/dev/null 2>&1
+cz apply --exclude=scripts,externals >/dev/null 2>&1
+cfg="$SANDBOX/home/.ssh/config"
+# shellcheck disable=SC2088 # the config holds the ~ as written
+awk '/^Host \*$/ { f = 1; next } /^(Host|Match) / { f = 0 } f && $1 == "Include" { print $2 }' "$cfg" | grep -qxF '~/.ssh/kex.conf' \
+  && pass "Host * includes ~/.ssh/kex.conf" || fail "Host * includes ~/.ssh/kex.conf" "$(cat "$cfg")"
+# ssh expands ~ from the account, not HOME, so the copy it reads names the
+# sandbox's kex.conf instead.
+sed "s|~/.ssh/kex.conf|$SANDBOX/home/.ssh/kex.conf|" "$cfg" > "$SANDBOX/ssh-config"
+cfg="$SANDBOX/ssh-config"
+out=$(ssh -F "$cfg" -G example.invalid 2>&1) \
+  && pass "ssh takes the config without kex.conf" || fail "ssh takes the config without kex.conf" "$out"
+if [ "$(uname)" = Darwin ]; then
+  # The settings script's own SSH section, with this Mac's ssh, in the
+  # sandbox's home: a dry run writes nothing, a run writes kex.conf 644 even
+  # under a loose umask, and a second run changes nothing.
+  block=$(sed -n '/^kex_known=/,/^fi$/p' <<< "$laptop")
+  run_kex() {
+    HOME="$SANDBOX/home" CHECK=$1 bash -c 'umask 002; CHANGED=0 UNCHANGED=0 SKIPPED=0 FAILED=0
+      say() { :; }; warn() { echo "warn: $*"; }
+      '"$block"'
+      echo "$CHANGED $UNCHANGED $SKIPPED $FAILED"'
+  }
+  [ "$(run_kex 1)" = "1 0 0 0" ] && [ ! -e "$SANDBOX/home/.ssh/kex.conf" ] \
+    && pass "a dry run writes no kex.conf" || fail "a dry run writes no kex.conf"
+  [ "$(run_kex 0)" = "1 0 0 0" ] && [ "$(stat -f %Lp "$SANDBOX/home/.ssh/kex.conf")" = 644 ] \
+    && pass "a run writes kex.conf, 644" || fail "a run writes kex.conf, 644" "$(ls -l "$SANDBOX/home/.ssh")"
+  [ "$(run_kex 0)" = "0 1 0 0" ] && pass "a second run changes nothing" || fail "a second run changes nothing"
+  ls "$SANDBOX/home/.ssh"/.kex.conf.* >/dev/null 2>&1 && fail "leaves no temporary file" || pass "leaves no temporary file"
+  kex=$(sed -n 's/^KexAlgorithms //p' "$SANDBOX/home/.ssh/kex.conf")
+  out=$(ssh -F "$cfg" -G example.invalid 2>&1)
+  got=$(awk '$1 == "kexalgorithms" { print $2 }' <<< "$out")
+  [ -n "$kex" ] && [ "$got" = "$kex" ] \
+    && pass "ssh uses kex.conf's list" || fail "ssh uses kex.conf's list" "kex.conf: $kex"$'\n'"$out"
+  case ${kex%%,*} in
+    mlkem768x25519-sha256 | sntrup761x25519-sha512 | sntrup761x25519-sha512@openssh.com)
+      pass "this Mac's list starts with a post-quantum exchange" ;;
+    *) fail "this Mac's list starts with a post-quantum exchange" "$kex" ;;
+  esac
+  [ "$block" = "$(sed -n '/^kex_known=/,/^fi$/p' <<< "$mini")" ] \
+    && pass "the mini writes kex.conf the same way" || fail "the mini writes kex.conf the same way"
+fi
+cleanup_sandbox
 
 # Hand checks pasted from the READMEs expect plain cat on the servers. Each
 # role inits only on its own OS, and a template that didn't render would pass
@@ -176,15 +305,24 @@ for role in "${roles[@]}"; do
   plugins=$(jq -r '(.enabledPlugins // {}) | to_entries | map(select(.value == true) .key) | join(" ")' <<< "$settings")
   [ "$(jq -c '.attribution' <<< "$settings")" = '{"commit":"","pr":"","sessionUrl":false}' ] \
     && pass "$role: Claude Code adds no AI attribution" || fail "$role: Claude Code adds no AI attribution" "$(jq -c '.attribution' <<< "$settings")"
+  [ "$(jq -r '.model' <<< "$settings")" = opusplan ] \
+    && pass "$role: sessions plan on Opus and build on Sonnet" || fail "$role: sessions plan on Opus and build on Sonnet" "$(jq -c '.model' <<< "$settings")"
+  jq -e 'has("advisorModel") or (.env // {} | has("CLAUDE_CODE_SUBAGENT_MODEL")) | not' <<< "$settings" >/dev/null \
+    && pass "$role: no always-on advisor and no global subagent model" || fail "$role: no always-on advisor and no global subagent model" "$(jq -c '{advisorModel, env}' <<< "$settings")"
+  has "$list" ".claude/agents/opus-escalation.md" && has "$list" ".claude/agents/repo-scout.md" \
+    && pass "$role: has the Opus escalation and Haiku scout agents" || fail "$role: has the Opus escalation and Haiku scout agents"
   case "$role" in
     laptop)
       # Personal work and job hunting only; development happens on the mini.
       lacks "$list" ".claude/hooks/guard-git.py" && pass "laptop has no git guard" || fail "laptop has no git guard"
+      grep -q 'claude/hooks/merge-' <<< "$list" && fail "laptop has no merge hooks" || pass "laptop has no merge hooks"
       grep -q 'claude-plugins\|agent-gate\|attended.md' <<< "$list" && fail "laptop has no superpowers" || pass "laptop has no superpowers"
       grep -qE '^\.local/bin/worktree-ttl$|LaunchAgents/com\.carlosetejada\.worktree-ttl' <<< "$list" \
         && fail "laptop has no worktree cleanup job" || pass "laptop has no worktree cleanup job"
       grep -qE '^\.local/bin/repo-snapshots$|LaunchAgents/com\.carlosetejada\.repo-snapshots' <<< "$list" \
         && fail "laptop has no snapshot job" || pass "laptop has no snapshot job"
+      grep -q 'storage-watch' <<< "$list" \
+        && fail "laptop has no storage job" "$(grep storage-watch <<< "$list")" || pass "laptop has no storage job"
       grep -qE '^\.local/bin/git$|read-only-hooks|agent-owned' <<< "$list" \
         && fail "laptop has no read-only guard left" || pass "laptop has no read-only guard left"
       [ "$plugins" = "career-ops@career-ops freehire@freehire humanizer@humanizer obsidian@obsidian-skills playwright@claude-plugins-official" ] \
@@ -215,6 +353,12 @@ for role in "${roles[@]}"; do
       jq -e '.hooks.SessionStart[].hooks[] | select(.command | endswith("/agent-gate.sh"))' <<< "$settings" >/dev/null \
         && jq -e '.hooks.PreToolUse[] | select(.matcher == "Skill|AskUserQuestion") | .hooks[] | select(.command | endswith("/agent-gate.sh"))' <<< "$settings" >/dev/null \
         && pass "the gate runs at session start and before Skill and AskUserQuestion" || fail "the gate runs at session start and before Skill and AskUserQuestion"
+      jq -e '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[] | select(.command | endswith("/agent-gate.sh"))' <<< "$settings" >/dev/null \
+        && pass "the gate runs before every edit tool, for review children" || fail "the gate runs before every edit tool, for review children"
+      jq -e '[.permissions.deny[] | select(endswith("/.claude/claude-rules.md)") or endswith("/.claude/routing.md)"))] | length == 2' <<< "$settings" >/dev/null \
+        && pass "agents may not edit the deployed claude-rules.md or routing.md" || fail "agents may not edit the deployed claude-rules.md or routing.md"
+      jq -e '.hooks.UserPromptSubmit[].hooks[] | select(.command | endswith("/route-reminder.sh"))' <<< "$settings" >/dev/null \
+        && pass "the router runs on every message" || fail "the router runs on every message"
       has "$list" ".local/share/claude-plugins/sp-gated/.claude-plugin/marketplace.json" \
         && pass "the mini has the local marketplace" || fail "the mini has the local marketplace"
       mkt="$REPO/home/dot_local/share/claude-plugins/sp-gated/dot_claude-plugin/marketplace.json"
@@ -223,6 +367,15 @@ for role in "${roles[@]}"; do
       jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | endswith("/guard-git.py"))' <<< "$settings" >/dev/null \
         && pass "the mini runs the git guard" || fail "the mini runs the git guard"
       has "$list" ".claude/hooks/guard-git.py" && pass "the mini has the git guard" || fail "the mini has the git guard"
+      jq -e '.hooks.PreToolUse[] | select(.matcher == "mcp__t3.*__pull_request_.*") | .hooks[] | select(.command | endswith("/guard-t3.py")) | select(.onFailure == "block")' <<< "$settings" >/dev/null \
+        && pass "the mini guards T3's PR tools, blocking when the guard fails" || fail "the mini guards T3's PR tools, blocking when the guard fails"
+      has "$list" ".claude/hooks/guard-t3.py" && pass "the mini has the T3 guard" || fail "the mini has the T3 guard"
+      jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | endswith("/guard-git.py")) | select(.onFailure == "block" and .timeout == 60)' <<< "$settings" >/dev/null \
+        && pass "a git guard that fails or times out blocks the command" || fail "a git guard that fails or times out blocks the command"
+      jq -e '.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | endswith("/merge-notify.py"))' <<< "$settings" >/dev/null \
+        && pass "the mini tells Carlos after a merge" || fail "the mini tells Carlos after a merge"
+      has "$list" ".claude/hooks/merge-check.py" && has "$list" ".claude/hooks/merge-wait.json" && has "$list" ".claude/hooks/merge-notify.py" \
+        && pass "the mini has the merge check, its wait list and the merge notice" || fail "the mini has the merge check, its wait list and the merge notice"
       # Every deployed agent or shell file is behind an Edit deny.
       uncovered=$(grep -E '^(\.codex/|\.claude/(settings\.json|CLAUDE\.md|attended\.md|hooks/|skills/|agents/)|\.local/share/claude-plugins/|\.gitconfig$|\.zshrc$|\.zshenv$|\.zprofile$|\.zsh/)' <<< "$list" | while read -r path; do
         jq -e --arg p "$path" --arg h "$HOME" '[.permissions.deny[] | select(startswith("Edit(/"))
@@ -259,14 +412,20 @@ for role in "${roles[@]}"; do
         && pass "the mini has the worktree cleanup job" || fail "the mini has the worktree cleanup job"
       has "$list" ".local/bin/repo-snapshots" && has "$list" "Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist" \
         && pass "the mini has the snapshot job" || fail "the mini has the snapshot job"
+      has "$list" ".local/share/dotfiles/hermes/storage-watch.sh" && has "$list" ".local/share/dotfiles/hermes/storage-watch/SKILL.md" \
+        && pass "the mini has the storage job's Hermes script and skill" || fail "the mini has the storage job's Hermes script and skill"
+      grep -qE '^\.local/bin/storage-watch$|LaunchAgents/com\.carlosetejada\.storage-watch' <<< "$list" \
+        && fail "the mini runs the storage job from Hermes, not launchd" "$(grep storage-watch <<< "$list")" \
+        || pass "the mini runs the storage job from Hermes, not launchd"
       grep -qE 'personal-backup' <<< "$list" && fail "the mini has no personal backup" "$(grep personal-backup <<< "$list")" || pass "the mini has no personal backup"
       jq -e '.env.CAREER_OPS_ROOT' <<< "$settings" >/dev/null && fail "nor career-ops" || pass "nor career-ops"
       dbx="$HOME/Library/CloudStorage/Dropbox/repositories"
       gp "$dbx/career-ops/x.md" 0 && fail "the mini never edits a repo in Dropbox's old repositories folder" || pass "the mini never edits a repo in Dropbox's old repositories folder"
       gp "${dbx/CloudStorage/cloudstorage}/career-ops/x.md" 0 && fail "nor through a differently cased path there" || pass "nor through a differently cased path there"
       gp "$HOME/worktrees/career-ops/fix/x.md" 0 && pass "a clone of another repo in ~/worktrees is fine" || fail "a clone of another repo in ~/worktrees is fine"
-      [ "$mini_claude" = "@~/.codex/AGENTS.md"$'\n'"." ] && pass "the mini's CLAUDE.md is the one line that imports the shared rules" \
-        || fail "the mini's CLAUDE.md is the one line that imports the shared rules" "${mini_claude%.}"
+      [ "$mini_claude" = "@~/.codex/AGENTS.md"$'\n'"@~/.claude/claude-rules.md"$'\n'"." ] \
+        && pass "the mini's CLAUDE.md only imports the shared rules, then Claude Code's own" \
+        || fail "the mini's CLAUDE.md only imports the shared rules, then Claude Code's own" "${mini_claude%.}"
       cleanup_sandbox
       [ "$(grep -v '^#' <<< "$sshcfg" | grep -v '^$' | head -n 1)" = "Include ~/.colima/ssh_config" ] \
         && pass "the mini's SSH config starts with Colima's Include" || fail "the mini's SSH config starts with Colima's Include" "$sshcfg"
@@ -350,6 +509,9 @@ for role in "${roles[@]}"; do
   cleanup_sandbox
   case "$role" in
     server) grep -qx '@~/.claude/pstack-models.md' <<< "$out" && pass "$role includes the sheet" || fail "$role includes the sheet" ;;
+    agent-mini) grep -qx '@~/.claude/claude-rules.md' <<< "$out" && grep -qx '@~/.codex/AGENTS.md' <<< "$out" \
+                  && pass "$role includes AGENTS.md and claude-rules.md" || fail "$role includes AGENTS.md and claude-rules.md" "$out"
+                grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
     *)             grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
   esac
 done
@@ -451,13 +613,29 @@ if [ "$(uname)" = Darwin ]; then
     && pass "the laptop has the weekly personal backup" || fail "the laptop has the weekly personal backup"
   grep -qx 'jobs="personal-backup"' <<< "$loader" \
     && pass "and loads it, and nothing of the mini's" || fail "and loads it, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
-  age_pub=$(sed -n '/^age:/,/^[^ ]/s/^  public: "\(.*\)"$/\1/p' "$REPO/home/.chezmoidata/keys.yaml")
   grep -qx 'REPOS=ai-job-search cv' <<< "$conf" && grep -qx 'DATA=career-ops' <<< "$conf" \
     && pass "its settings list what personal.yaml does" || fail "its settings list what personal.yaml does" "$conf"
-  [ -n "$age_pub" ] && grep -qx "RECIPIENT=$age_pub" <<< "$conf" \
-    && grep -qx 'KEY_ITEM=dotfiles age key' <<< "$conf" && grep -qx 'KEY_VAULT=Private' <<< "$conf" \
-    && grep -qx 'KEY_FIELD=password' <<< "$conf" \
-    && pass "it encrypts to the personal age key and restores with its 1Password item" || fail "it encrypts to the personal age key and restores with its 1Password item" "$conf"
+  # The post-quantum key once its public half is in keys.yaml, the previous
+  # one until then.
+  sandbox laptop arnor arnor >/dev/null 2>&1
+  cur=$(cz execute-template '{{ .age.public }}|{{ .age.item }}|{{ .age.previous.public }}|{{ .age.previous.item }}' 2>/dev/null)
+  IFS='|' read -r age_pub age_item prev_pub prev_item <<< "$cur"
+  pq_conf=$(cz --override-data '{"age":{"public":"age1pq1test"}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
+  prev_conf=$(cz --override-data '{"age":{"public":""}}' cat "$SANDBOX/home/.local/share/dotfiles/personal-backup.conf" 2>/dev/null)
+  cleanup_sandbox
+  [ "$age_item" = "Age Key - Dotfiles" ] && [[ $age_pub =~ ^age1pq1[a-z0-9]+$ ]] && [ "${#age_pub}" -gt 1900 ] \
+    && [ "$prev_item" = "Age Key - Dotfiles Classic" ] && [[ $prev_pub =~ ^age1[a-z0-9]{58}$ ]] \
+    && pass "keys.yaml names the post-quantum key and keeps the previous one" || fail "keys.yaml names the post-quantum key and keeps the previous one" "$cur"
+  grep -qx "RECIPIENT=age1pq1test" <<< "$pq_conf" && grep -qx "KEY_ITEM=$age_item" <<< "$pq_conf" \
+    && pass "with its public half set, it encrypts to the post-quantum key and restores with its item" \
+    || fail "with its public half set, it encrypts to the post-quantum key and restores with its item" "$pq_conf"
+  grep -qx "RECIPIENT=$prev_pub" <<< "$prev_conf" && grep -qx "KEY_ITEM=$prev_item" <<< "$prev_conf" \
+    && pass "without it, it keeps the previous key" || fail "without it, it keeps the previous key" "$prev_conf"
+  if [ -n "$age_pub" ]; then want_pub=$age_pub want_item=$age_item; else want_pub=$prev_pub want_item=$prev_item; fi
+  grep -qx "RECIPIENT=$want_pub" <<< "$conf" && grep -qx "KEY_ITEM=$want_item" <<< "$conf" \
+    && grep -qx 'KEY_VAULT=Private' <<< "$conf" && grep -qx 'KEY_FIELD=password' <<< "$conf" \
+    && pass "as written now, it encrypts to the personal age key and restores with its 1Password item" \
+    || fail "as written now, it encrypts to the personal age key and restores with its 1Password item" "$conf"
   lacks "$list" "src" && pass "chezmoi no longer links ~/src into Dropbox" || fail "chezmoi no longer links ~/src into Dropbox"
   grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/hurin" <<< "$clone" \
     && pass "it clones cv and scripts, and none of the mini's other repos" || fail "it clones cv and scripts, and none of the mini's other repos"

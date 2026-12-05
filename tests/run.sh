@@ -20,21 +20,35 @@ run tests/migrate-bin.sh
 run tests/lint.sh
 run tests/check-roles.sh
 run tests/guard-git.sh
+run tests/guard-t3.sh
+run tests/merge-check.sh
+run tests/merge-notify.sh
 run tests/guard-vault.sh
 run tests/warn-risky.sh
 run tests/agent-gate.sh
+run tests/route-reminder.sh
+run tests/check-model-sheet.sh
+run tests/check-doia.sh
+run tests/check-tstack.sh
 run tests/worktree.sh
 run tests/worktree-ttl.sh
 run tests/repo-snapshots.sh
+run tests/storage-watch.sh
 run tests/dock.sh
+run tests/amethyst.sh
 run tests/hermes.sh
 run tests/personal-backup.sh
-run tests/cf-amonsul.sh
+run tests/amonsul-ssh.sh
+run tests/deploy-gate.sh
+run tests/deploy-age-key.sh
+run tests/rivendell-units.sh
+run tests/reboot-check.sh
 run tests/ansible.sh
 run tests/apply-twice.sh
 run tests/zsh-baseline.sh
 run tests/ssh-completion.sh
 run tests/finder-view.sh
+run tests/downloads-links.sh
 
 if [ "$status" -eq 0 ]; then printf '\nall passed\n'; else printf '\nSOME FAILED\n'; fi
 exit "$status"

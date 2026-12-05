@@ -82,8 +82,8 @@ Library/CloudStorage/Dropbox
 .local/bin/personal-backup
 .local/share/dotfiles/personal-backup.conf
 Library/LaunchAgents/com.carlosetejada.personal-backup.plist
-.ssh/cf-amonsul.sh
-.local/bin/cf-token
+Library/Application Support/Amethyst
+.amethyst.yml
 {{- end }}
 
 {{- /* The mini: where all development happens. */}}
@@ -91,8 +91,20 @@ Library/LaunchAgents/com.carlosetejada.personal-backup.plist
 .claude/agents/ecc-*
 .claude/agents/rpi-*
 .claude/hooks/guard-git.py
+.claude/hooks/guard-t3.py
+.claude/hooks/merge-check.py
+.claude/hooks/merge-notify.py
+.claude/hooks/merge-wait.json
 .claude/hooks/worktree.sh
 .claude/hooks/agent-gate.sh
+.claude/hooks/route-reminder.sh
+.claude/agents/adversarial-reviewer.md
+.claude/skills/pack-*
+.claude/skills/sol-loop
+.claude/skills/council
+.claude/routing.md
+.claude/claude-rules.md
+.local/share/dotfiles/t3-pstack
 .local/bin/worktree-ttl
 .local/bin/repo-snapshots
 .local/bin/hermes-config-sync
@@ -108,7 +120,6 @@ Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist
 .claude/skills/domain-modeling
 .claude/skills/frontend-e2e-evaluator-ops
 .claude/skills/github-actions-hardening
-.claude/skills/go
 .claude/skills/grill-me
 .claude/skills/grill-with-docs
 .claude/skills/grilling

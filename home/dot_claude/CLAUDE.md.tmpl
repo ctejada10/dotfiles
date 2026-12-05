@@ -1,8 +1,10 @@
 {{- if .isAgent -}}
-{{- /* On the mini every agent reads one rules file, ~/.codex/AGENTS.md
+{{- /* On the mini every agent reads one shared rules file, ~/.codex/AGENTS.md
        (home/dot_codex/AGENTS.md here): Codex directly, Claude Code through
-       this import. Edit that file, not this one. */ -}}
+       this import. Claude Code also reads its own rules after it,
+       ~/.claude/claude-rules.md. Edit those files, not this one. */ -}}
 @~/.codex/AGENTS.md
+@~/.claude/claude-rules.md
 {{- else -}}
 # How I work
 
@@ -48,6 +50,14 @@
 - Check the work, don't just do it: read back every write to a file or service, and cite the
   command or output that proves it's done. A live check that sends, posts or writes is still
   proposed as one item first.
+
+## Models
+- Sessions run `opusplan`: Opus while in plan mode, Sonnet for the work. Plan first for
+  anything that spans several files or needs a design choice.
+- On Sonnet, hand the problem to the opus-escalation agent when the same failure survives
+  two fix attempts, or before an architecture, concurrency, auth or security decision. Give
+  it what you tried and what you saw, then follow its plan.
+- Use repo-scout only for narrow lookups. Never for "find every caller", audits or debugging.
 
 ## Local tools
 - Nothing is on PATH in the Python repos. Everything runs through `uv run`.

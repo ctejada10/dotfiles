@@ -3,7 +3,8 @@
 My Macs and servers, set up and kept in shape by [chezmoi](https://www.chezmoi.io).
 
 **Status:** the mini, amon-sul, runs from this repo. The laptop still runs the
-old tilde until its cutover, and no server has had the playbook yet.
+old tilde until its cutover. Rivendell runs the server playbook's deploy role,
+with its backup units.
 
 ## Machines
 
@@ -20,8 +21,8 @@ old tilde until its cutover, and no server has had the playbook yet.
   repos it clones only scripts, which its Raycast and Hazel run, and it's the
   only machine with 1Password's SSH agent and Ansible.
 - **The mini** is where all development happens, run by agents in T3 Code, and
-  where Hermes, the everyday assistant, lives. It runs on your Claude and
-  ChatGPT subscriptions, headless after its first setup.
+  where Hermes, the everyday assistant, lives. It runs on your AI
+  subscriptions, headless after its first setup.
 - **The servers** run Húrin (dor-lomin) and Rivendell's services, and esgaroth
   sits at home. The Ansible playbook sets them up, and applies this repo as
   its last step.
@@ -63,9 +64,9 @@ chezmoi init --apply --promptChoice role=server \
   cask whose download failed. `brew bundle --file=~/.local/share/chezmoi/Brewfile`
   does it by hand, App Store apps included. The shell sets
   `HOMEBREW_TILDE_ROLE`, which picks this Mac's part of the shared Brewfile.
-- `DOTFILES_CHECK=1 chezmoi apply` dry-runs the macOS settings and applies
-  everything else. To change nothing at all, run the rendered script on its
-  own, as the cutover's step 6 does.
+- `DOTFILES_CHECK=1 chezmoi apply` dry-runs the macOS settings and the
+  laptop's Amethyst install, and applies everything else. To change nothing
+  at all, run the rendered script on its own, as the cutover's step 6 does.
 
 ### When an installer changes the shell
 
@@ -79,12 +80,12 @@ a line that only adds it can go.
 
 - **[Personal Macs](docs/setup-macs.md):** bootstrap, Dropbox and `~/.config`,
   the repos the laptop clones and the weekly backup of its personal files,
-  Claude Code there, fonts,
+  Claude Code there, fonts, Amethyst,
   renaming a Mac, and cutting arnor over from the old tilde.
 - **[The mini](docs/setup-mini.md):** bootstrap and macOS, Dropbox, T3 Code and
   T3 Connect, t3-pstack, Hermes, scheduled jobs, the final checks, how the
-  mini's rules, Git hooks and worktree cleanup work, and what's still to bring
-  into this repo.
+  mini's rules, Git hooks, worktree cleanup and storage job work, and what's
+  still to bring into this repo.
 - **[Servers](docs/setup-servers.md):** a new server, every run after, the
   checks before the first runs on dor-lomin and Rivendell, moving a deploy to
   the gate, phones and tablets, re-sealing secrets, and adding or renaming a

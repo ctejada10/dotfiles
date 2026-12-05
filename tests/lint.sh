@@ -41,8 +41,8 @@ for file in "$REPO"/tests/*.sh "$REPO"/.githooks/pre-commit \
             "$REPO"/home/dot_claude/hooks/*.sh "$REPO"/home/executable_dot_tmux-window-name.sh \
             "$REPO"/home/dot_local/bin/executable_worktree-ttl \
             "$REPO"/home/dot_local/bin/executable_repo-snapshots \
-            "$REPO"/home/dot_local/bin/executable_personal-backup \
-            "$REPO"/home/dot_local/bin/executable_cf-token; do
+            "$REPO"/home/dot_local/share/dotfiles/hermes/storage-watch.sh \
+            "$REPO"/home/dot_local/bin/executable_personal-backup; do
   name="${file#"$REPO"/}"
   if out=$(shellcheck -S warning -x "$file" 2>&1); then pass "$name"; else fail "$name" "$out"; fi
 done
@@ -68,11 +68,29 @@ if [ -f "$rules" ]; then
     && pass "opens with the no-AI-attribution rule" || fail "opens with the no-AI-attribution rule"
   stray=$(sed 's/`[^`]*`//g' "$rules" | grep -n '@' || true)
   [ -z "$stray" ] && pass "has no @ outside backticks" || fail "has no @ outside backticks" "$stray"
+  # A clone you work in stays in ~/worktrees; only a throwaway one goes to scratch.
+  clones=$(grep -n 'clone' "$rules" | grep 'scratch' | grep -v -F '/worktrees`' || true)
+  [ -z "$clones" ] && pass "sends only throwaway clones to scratch" || fail "sends only throwaway clones to scratch" "$clones"
   lines=$(wc -l < "$rules" | tr -d ' ')
   [ "$lines" -le 200 ] && pass "stays under 200 lines ($lines)" || fail "stays under 200 lines" "$lines lines"
 else
   fail "exists" "$rules"
 fi
+
+# Claude Code's own rules on the mini, imported after AGENTS.md: the same
+# limits, since an @ outside backticks would be read as another import.
+section "Claude Code's rules file"
+cc="$REPO/home/dot_claude/claude-rules.md"
+grep -n $'\xe2\x80\x94' "$cc" >/dev/null && fail "has no em dashes" "$(grep -n $'\xe2\x80\x94' "$cc")" || pass "has no em dashes"
+odd=$(LC_ALL=C grep -n '[^ -~]' "$cc" || true)
+[ -z "$odd" ] && pass "is plain ASCII" || fail "is plain ASCII" "$odd"
+stray=$(sed 's/`[^`]*`//g' "$cc" | grep -n '@' || true)
+[ -z "$stray" ] && pass "has no @ outside backticks" || fail "has no @ outside backticks" "$stray"
+for section_name in Asking Routing 'Skills and reviews' Models 'Memory and permission prompts'; do
+  grep -qx "## $section_name" "$cc" && pass "has $section_name" || fail "has $section_name"
+  grep -qx "### $section_name" "$REPO/home/dot_codex/AGENTS.md" && fail "AGENTS.md no longer has $section_name" || pass "AGENTS.md no longer has $section_name"
+done
+grep -n $'\xe2\x80\x94' "$REPO/home/dot_claude/routing.md" >/dev/null && fail "routing.md has no em dashes" || pass "routing.md has no em dashes"
 
 # Parsed, not compiled: py_compile would leave a bytecode cache in the source.
 section "Python hooks parse with macOS's own python3"

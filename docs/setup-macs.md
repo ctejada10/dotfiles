@@ -18,7 +18,7 @@ still the live setup on arnor, and nothing here has been applied to it.
 2. Install 1Password and sign in. Under Settings → Developer, turn on
    **Integrate with 1Password CLI** and **Use the SSH agent**. When it asks how
    to show your keys, choose **Use Key Names**: it stores only the items'
-   titles, "SSH login key" and "SSH signing key", and its approval prompt then
+   titles, "SSH Key - Login" and "SSH Key - Signing", and its approval prompt then
    names the key it's about to use, so you can tell a login from a commit
    signature. Keep 1Password open and unlocked from here on. Check that the
    agent is running:
@@ -28,14 +28,14 @@ still the live setup on arnor, and nothing here has been applied to it.
    ssh-add -l
    ```
 
-   It lists "SSH login key" and "SSH signing key". `Error connecting to agent`
+   It lists "SSH Key - Login" and "SSH Key - Signing". `Error connecting to agent`
    means **Use the SSH agent** is off or 1Password is closed.
 3. Put both keys on GitHub, once per key: the apply clones the private
    `scripts` over SSH, and GitHub refuses a key it doesn't have. Check which
    are there already by comparing `curl -fsS https://github.com/ctejada10.keys | ssh-keygen -lf -`
    with `ssh-add -l`; that list holds login keys only. For each one missing,
-   copy it with `ssh-add -L | grep 'SSH login key' | pbcopy` (or
-   `'SSH signing key'`), then on GitHub go to Settings → SSH and GPG keys →
+   copy it with `ssh-add -L | grep 'SSH Key - Login' | pbcopy` (or
+   `'SSH Key - Signing'`), then on GitHub go to Settings → SSH and GPG keys →
    New SSH key, title it `arnor`, and choose **Authentication Key** for the
    login key and **Signing Key** for the signing key. In the same shell,
    `ssh -T git@github.com` then greets you by name.
@@ -72,6 +72,10 @@ the link into Dropbox ([`~/.config`](#config) says how) and writes 1Password's
 `agent.toml` into `config-files`. The
 repos don't wait for Dropbox: the first apply already cloned them into `~/src`
 from GitHub.
+
+**iPhone and iPad apps.** CARROT Weather and Sequel run on the laptop as
+iPhone and iPad apps, which mas can't install. Get them from the App Store's
+**iPhone & iPad Apps** tab; the Brewfile lists them in a comment.
 
 **Time zone.** The laptop's time zone follows its location. That needs System
 Settings → Privacy & Security → Location Services → System Services → Setting
@@ -114,13 +118,11 @@ name.
 The laptop's SSH config comes from `home/.chezmoidata/hosts.yaml`, so every
 machine there answers by name:
 
-- `ssh amonsul` reaches the mini, at home or away, through its Cloudflare
-  Tunnel, and so does its address, `amonsul.middlearth.io`. The apply pins its
-  host key in `~/.ssh/known_hosts` and drops entries under its old names
-  (`amon-sul`, `amon-sul.local`). Cloudflare Access lets the tunnel in only
-  with the `amonsul-ssh` service token: the first attended apply asks for its
-  Client ID and Secret and keeps them in the Keychain. When the token is
-  renewed, run `cf-token rotate`.
+- `ssh amonsul` reaches the mini over the tailnet, at its tailnet name
+  `amon-sul`, so Tailscale has to be connected, at home or away. `ssh amon-sul`
+  works the same way. The apply pins its host key in `~/.ssh/known_hosts`
+  under `amonsul` and drops entries under its other names (`amon-sul`,
+  `amon-sul.local`).
 - `open vnc://amon-sul` opens Screen Sharing. Sign in with the mini's macOS
   account name and password, not a separate VNC password.
 - `ssh dor-lomin`, `ssh rivendell` and `ssh esgaroth` reach the servers, on the
@@ -169,6 +171,15 @@ pull needs [1Password in the terminal](#after-the-first-apply) allowed first.
 `scripts doctor` then shows `secrets readable  yes`. Read the other repos on
 GitHub, or on the mini through T3.
 
+**Downloads.** On the laptop, `~/Downloads` holds only links to the Dropbox
+folders where the mini's Hazel keeps what it sorted: `Images`, `Videos`,
+`Documents` and `Work Orders`. Media bound for the server waits in the mini's
+upload queue, so it gets no link. The first apply moves whatever `~/Downloads`
+held to the Trash; later applies only put back a missing link. Until Dropbox
+is set up, or when the apply can't read `~/Downloads` (over SSH, or before the
+terminal is allowed into it), it leaves the folder alone and clears it on the
+next apply that can.
+
 ### `~/.config`
 
 On the laptop `~/.config` links to Dropbox's `config-files` too, so gh, op,
@@ -190,7 +201,9 @@ The preflight also stops the apply while
 
 This repo writes nothing inside that link except 1Password's `agent.toml`,
 which has to live there. Its own files sit outside it: the shell in `~/.zsh`,
-and Ghostty's config in `~/Library/Application Support/com.mitchellh.ghostty`.
+Ghostty's config in `~/Library/Application Support/com.mitchellh.ghostty`, and
+Amethyst's in `~/.amethyst.yml`, which Amethyst reads before anything in
+`~/.config/amethyst`.
 The personal age key is on no Mac at all (see
 [Re-sealing secrets](setup-servers.md#re-sealing-secrets)).
 
@@ -243,6 +256,39 @@ apply says so; run `personal-backup restore` once it is. A restore never
 overwrites: it skips a clone that already has local files and a data folder
 that isn't empty.
 
+### Moving to a post-quantum age key
+
+The archives sit in Dropbox, where anyone who gets a copy can keep it until
+the key can be broken, so the personal age key is post-quantum: ML-KEM-768
+with X25519, from `age-keygen -pq`, which needs age 1.3 or later
+(`age --version`; the Brewfile installs the current one). Making it is the one
+step that needs you, on the laptop, where 1Password's CLI is set up. The key goes to `op` on its standard input,
+never in its arguments, where other processes on the Mac could read it:
+
+```sh
+k=$(age-keygen -pq 2>/dev/null | grep -v '^#') &&
+  printf '{"title":"Age Key - Dotfiles","category":"PASSWORD","fields":[{"id":"password","label":"password","type":"CONCEALED","purpose":"PASSWORD","value":"%s"}]}' "$k" |
+  op item create --vault Private - >/dev/null &&
+  unset k &&
+  op item get "Age Key - Dotfiles" --vault Private --fields label=password --reveal |
+  age-keygen -y
+```
+
+It prints the public half, `age1pq1…`, about 2,000 characters long, which
+goes in `home/.chezmoidata/keys.yaml` as `age.public` (done on 3 Dec 2026).
+With it empty, backups go to the previous key. After the next
+`chezmoi update --init`, the next Sunday's backup writes a new archive to the
+new key, changed files or not.
+
+The archives made before then open only with the previous key, kept in
+1Password as "Age Key - Dotfiles Classic". A restore takes the newest archive,
+which is the new key's from that Sunday on. For an older one:
+`personal-backup restore --key-item "Age Key - Dotfiles Classic" --from <archive>`.
+They age out as eight newer archives arrive. Nothing else is sealed to the previous
+key (Húrin's blobs open with tilde's old key until their first re-seal, in
+docs/setup-servers.md), so once the last archive made with it is gone, the
+1Password item and `age.previous` in keys.yaml can go.
+
 ## Claude Code on the laptop
 
 Each role's plugins are declared in `home/dot_claude/modify_settings.json`;
@@ -256,6 +302,18 @@ plus your own skills and rules: email replies, Todoist triage, the vault
 researcher and `rules/job-search.md`. Claude Code's own commit attribution is
 switched off on every Mac.
 
+**Models.** Every machine's settings set `model` to `opusplan`: Opus 5.5 while
+in plan mode, Sonnet 5.5 for the rest, at half Opus's token price. Two agents
+come with it. `opus-escalation` runs on Opus, read-only: Sonnet hands it a
+failure that survived two fixes, or an architecture, auth or security call,
+and follows the plan it returns. `repo-scout` runs on Haiku for narrow "where
+is X" lookups only. The built-in Explore agent stays on the session's model,
+and the advisor tool stays off: always on, it adds tokens to every request and
+Sonnet rarely consults it. `/model opus` still switches a session; if Claude
+Code saves that choice, the next apply sets `opusplan` again. On the mini, T3 picks each thread's
+model, and the model sheet and `routing.md` do the same job there
+([its guide](setup-mini.md#seat-the-roles)).
+
 **Once, after the cutover:** run the "About Me" pass from the one-weekend setup
 roadmap. Ask Claude to interview you, four questions at a time, about how you
 work. It proposes each preference it finds as one item for `CLAUDE.md` or a
@@ -267,13 +325,93 @@ repo.
 MonoLisa is licensed and never enters this repo, not even encrypted: the
 EULA forbids sharing it in any way, and an encrypted blob in a public repo
 still publishes it. Both Macs fetch it from the 1Password document "MonoLisa
-fonts". To upgrade, change `version` and `family` in
+Fonts". To upgrade, change `version` and `family` in
 `home/.chezmoidata/fonts.toml` and replace the document; the next apply
 removes the old files, installs the new ones and renames the font in
 Ghostty's config. The mini needs 1Password's CLI integration on for that apply
 (see [its guide](setup-mini.md#fonts-on-the-mini)).
 
 Libron comes from the `font-libron` cask.
+
+## Amethyst
+
+The laptop tiles its windows with Amethyst, from Carlos's fork,
+[ctejada10/Amethyst](https://github.com/ctejada10/Amethyst). The apply
+(`run_after_25-amethyst.sh`) installs the release that `pins.yaml` names into
+`/Applications`, once it has checked the zip's sha256, the release tag the
+app carries (`AmethystForkTag` in its Info.plist, which stock Amethyst
+lacks) and the app's signature (`codesign --verify --strict`), and makes it a
+login item. An app there that isn't that release, or whose signature no
+longer verifies, is replaced. A failed download or check changes nothing; a
+failure while replacing the app puts the old one back. Either way the apply
+fails and the next one tries again. There's no Homebrew cask: the fork never
+updates itself, and brew would put stock Amethyst back over it.
+
+To move to a new release, change its tag and sha256 in
+`home/.chezmoidata/pins.yaml`. Take the sha256 from the log of the fork's
+release job, not from the release page alone, and check that it matches the
+release's `Amethyst.zip.sha256`. The two agreeing shows the zip on the
+release is the one that job built and signed.
+
+Its config is `~/.amethyst.yml`, from `home/dot_amethyst.yml`. Four layouts
+are custom ones, in `~/Library/Application Support/Amethyst/Layouts`: Center
+(`center`, the window centred at 90% of the width but no wider than 1440
+points, so web pages don't stretch on the Sony), Grid (`grid`), BSP
+(`bsp-left`, the main window always on the left) and Tall (`tall-left`).
+Floating (`floating`) is Amethyst's own. The window keys are the ⌥⌃ layer,
+with ⇧ for the second action in a family; the config lists them, and switches
+off every key Amethyst would otherwise bring back on its own.
+
+**A layout per Space.** The fork gives each Space a layout by its number and
+the kind of display it's on: `space-layouts` in the config holds one list for
+the laptop's own screen and one for any other (the Sony, used in clamshell). A
+Space past the end of its list floats. A layout picked by hand stays on that
+Space number and display kind for good, saved the moment it's picked, and a
+desktop removed and added again keeps it. Pressing the key of the layout
+that's already on keeps it on; to go back to the default, pick it by hand.
+
+**Closed windows.** The fork re-tiles when a window stops being visible
+without closing, as Electron apps such as Beeper do on close.
+
+**The HUD.** ⌥⌃I shows the Space's layout, its glyph and name, in a Liquid
+Glass tile at the bottom of the screen for a second. Nothing else shows it.
+⌥⌃/ restarts Amethyst.
+
+**Apps on their Spaces.** Zen opens on Space 1; Messages, Beeper, Mimestream
+and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
+4. The table is in `home/.chezmoitemplates/space-pins.py`. macOS keeps each
+pin as its desktop's UUID, and a desktop removed and added again gets a new
+one, so a pin can point at a desktop that's gone, and the app then lands on
+Space 1. The settings script works the pins out again on every apply from the
+main display's desktops, writes `com.apple.spaces` `app-bindings` when one
+changed and restarts the Dock. With fewer than four desktops it says so, and
+the next apply pins them. A pin to an app that isn't in the table is left
+alone.
+
+The first time Amethyst runs, allow it under System Settings → Privacy &
+Security → Accessibility. Every release is signed with the same certificate,
+so it asks only once. After an apply that changed a layout or the config,
+restart Amethyst with ⌥⌃/; it reads both only when it starts.
+
+Amethyst moves a window to a Space by pressing macOS's Switch to Desktop
+shortcut for it, so the settings script turns those on: ⌃1 to ⌃4 for
+Desktops 1 to 4 and ⌃9 for Desktop 5, matching ⌥⌃⇧1 to 4 and ⌥⌃⇧9. It also
+turns off ⌃⌥Space for switching input sources, which Amethyst uses to cycle
+layouts, and adds Spaces through Mission Control until the main display has
+five. That last step needs the terminal running the apply allowed under
+Accessibility too; without it the apply says so and tries again next time.
+
+**From stock Amethyst and Hammerspoon.** Until the fork, Amethyst came from
+Homebrew and ran from a LaunchAgent with its log on, and Hammerspoon read the
+log to set each Space's layout and to show a separate HUD app. The first
+apply that installs the fork stops both LaunchAgents, makes Homebrew forget
+its `amethyst` cask (by removing its Caskroom record, since `brew uninstall`
+would delete the fork in its place), uninstalls `hammerspoon`, and removes `~/.hammerspoon`, the custom
+`float.js`, the two plists, `~/.local/bin/layout-hud` and their logs, all
+only once the fork is in place and checked: while `pins.yaml` names no
+release, or the install fails, the old setup keeps running. Then allow the
+fork under Accessibility. Hammerspoon's own login item may stay in
+System Settings → General → Login Items; remove it there.
 
 ## Renaming a Mac
 

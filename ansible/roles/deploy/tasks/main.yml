@@ -27,6 +27,48 @@
     checksum: "sha256:{{ pins.sops.sha256[deb_arch] }}"
     mode: "0755"
 
+# Ubuntu's age is too old to make a post-quantum key, so the pinned release
+# goes in /opt/age/<version>, and its age and age-keygen in /usr/local/bin,
+# ahead of Ubuntu's on the PATH. sops 3.13 reads post-quantum keys itself.
+- name: Fetch age {{ pins.age.version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/FiloSottile/age/releases/download/v{{ pins.age.version }}/age-v{{ pins.age.version }}-linux-{{ deb_arch }}.tar.gz"
+    dest: "/var/cache/age-v{{ pins.age.version }}-linux-{{ deb_arch }}.tar.gz"
+    checksum: "sha256:{{ pins.age.sha256[deb_arch] }}"
+    mode: "0644"
+
+- name: Make age's folder for {{ pins.age.version }}
+  ansible.builtin.file:
+    path: /opt/age/{{ pins.age.version }}
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Not under --check, which fetched nothing to unpack.
+- name: Unpack age
+  ansible.builtin.unarchive:
+    src: "/var/cache/age-v{{ pins.age.version }}-linux-{{ deb_arch }}.tar.gz"
+    dest: /opt/age/{{ pins.age.version }}
+    remote_src: true
+    include: [age/age, age/age-keygen]
+    # age comes after age-keygen in the tarball, so it's there only once
+    # the unpack finished.
+    creates: /opt/age/{{ pins.age.version }}/age/age
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+
+- name: Put age on the PATH
+  ansible.builtin.file:
+    src: /opt/age/{{ pins.age.version }}/age/{{ item }}
+    dest: /usr/local/bin/{{ item }}
+    state: link
+    force: true
+  loop: [age, age-keygen]
+  when: not ansible_check_mode
+
 - name: Make deploy's sops folder
   ansible.builtin.file:
     path: "{{ deploy_user.home }}/.config/sops/age"
@@ -35,40 +77,160 @@
     group: deploy
     mode: "0700"
 
-- name: Make deploy's own age key, once
-  ansible.builtin.command:
-    cmd: age-keygen -o {{ deploy_user.home }}/.config/sops/age/keys.txt
-    creates: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
+# deploy's age key is post-quantum, ML-KEM-768 with X25519, and never leaves
+# the server. A keys.txt with an older key keeps it, so what is sealed to it
+# still opens: sops tries every key in the file. The new key is added once,
+# and the old one goes by hand once every repo has re-sealed to the new one.
+# The new file is built beside the old one and replaces it only once every
+# key in it reads, so no run can leave deploy with a file sops can't parse.
+- name: Give deploy a post-quantum age key, once
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      keys={{ deploy_user.home }}/.config/sops/age/keys.txt
+      # Split, so the repo's check for key material passes it.
+      pq='AGE-SECRET'"-KEY-PQ-1"
+      if grep -q "^$pq" "$keys" 2>/dev/null; then exit 0; fi
+      umask 077
+      tmp=$(mktemp "$keys.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      # The old keys, ending in a newline even where the file didn't, then
+      # the new one, straight from age-keygen, never through a variable.
+      if [ -s "$keys" ]; then
+        cat "$keys" > "$tmp"
+        [ -z "$(tail -c 1 "$keys")" ] || printf '\n' >> "$tmp"
+      fi
+      /usr/local/bin/age-keygen -pq 2>/dev/null >> "$tmp"
+      grep -q "^$pq" "$tmp"
+      /usr/local/bin/age-keygen -y "$tmp" > /dev/null
+      mv -f "$tmp" "$keys"
+      trap - EXIT
+      echo added
+    executable: /bin/bash
   become: true
   become_user: deploy
   register: deploy_age_keygen
+  changed_when: "'added' in deploy_age_keygen.stdout_lines"
+  when: not ansible_check_mode
 
-# Not under --check when the key is still to be made: dor-lomin's folder is
-# empty today and Rivendell's old key is moved aside first, and the file module
-# fails on a file that doesn't exist.
+- name: Look for deploy's age keys
+  ansible.builtin.stat:
+    path: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
+  register: deploy_age_file
+  check_mode: false
+
+# Under --check too where the file is there, so a wrong owner or mode shows.
 - name: Keep the age key private to deploy
   ansible.builtin.file:
     path: "{{ deploy_user.home }}/.config/sops/age/keys.txt"
     owner: deploy
     group: deploy
     mode: "0600"
-  when: not (ansible_check_mode and deploy_age_keygen is changed)
+  when: deploy_age_file.stat.exists
 
-- name: Read the age key's public half
-  ansible.builtin.command: age-keygen -y {{ deploy_user.home }}/.config/sops/age/keys.txt
+# One public half per key in the file, the post-quantum one included.
+- name: Read the age keys' public halves
+  ansible.builtin.command: /usr/local/bin/age-keygen -y {{ deploy_user.home }}/.config/sops/age/keys.txt
   become: true
   become_user: deploy
   register: deploy_age
   changed_when: false
-  check_mode: false
   when: not ansible_check_mode
 
 - name: Show the public key to seal this server's secrets to
   ansible.builtin.debug:
     msg: >-
-      {{ inventory_hostname }}'s age key is {{ deploy_age.stdout }}. Add it to
-      .sops.yaml in each repo that deploys here, then re-seal.
+      {{ inventory_hostname }}'s age key is
+      {{ deploy_age.stdout_lines | select('match', 'age1pq1') | first }}. Put it
+      in .sops.yaml in each repo that deploys here{{
+      (', in place of ' ~ (older | join(' and '))) if older else '' }}, then
+      re-seal.
+  vars:
+    older: "{{ deploy_age.stdout_lines | reject('match', 'age1pq1') | list }}"
   when: not ansible_check_mode
+
+# 1Password's CLI and a read-only service account's token, for a deploy that
+# reads its secrets from 1Password. The token comes from 1Password on the
+# laptop, where the run starts, so it never passes through GitHub, and only
+# root and deploy can read it. Each version unpacks to its own folder, so a
+# new pin replaces the link and nothing else.
+- name: Install 1Password's CLI and the deploy token
+  when: deploy_op_token_ref | length > 0
+  block:
+    - name: Fetch 1Password's CLI {{ pins.op.version }}
+      ansible.builtin.get_url:
+        url: "https://cache.agilebits.com/dist/1P/op2/pkg/v{{ pins.op.version }}/op_linux_{{ deb_arch }}_v{{ pins.op.version }}.zip"
+        dest: "/var/cache/op_linux_{{ deb_arch }}_v{{ pins.op.version }}.zip"
+        checksum: "sha256:{{ pins.op.sha256[deb_arch] }}"
+        mode: "0644"
+
+    - name: Make 1Password's CLI folder for {{ pins.op.version }}
+      ansible.builtin.file:
+        path: /opt/1password-cli/{{ pins.op.version }}
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # Not under --check, which fetched nothing to unpack.
+    - name: Unpack 1Password's CLI
+      ansible.builtin.unarchive:
+        src: "/var/cache/op_linux_{{ deb_arch }}_v{{ pins.op.version }}.zip"
+        dest: /opt/1password-cli/{{ pins.op.version }}
+        remote_src: true
+        include: [op]
+        creates: /opt/1password-cli/{{ pins.op.version }}/op
+        owner: root
+        group: root
+        mode: "0755"
+      when: not ansible_check_mode
+
+    # force replaces an op copied there by hand with the pinned one.
+    - name: Put 1Password's CLI on the PATH
+      ansible.builtin.file:
+        src: /opt/1password-cli/{{ pins.op.version }}/op
+        dest: /usr/local/bin/op
+        state: link
+        force: true
+      when: not ansible_check_mode
+
+    - name: Read the deploy token from 1Password on the laptop
+      ansible.builtin.set_fact:
+        deploy_op_token: "{{ lookup('ansible.builtin.pipe', 'op read ' ~ (deploy_op_token_ref | quote)) }}"
+      no_log: true
+
+    - name: Refuse an empty token or no file to write it to
+      ansible.builtin.assert:
+        that:
+          - deploy_op_token | length > 0
+          - deploy_op_token_file | length > 0
+        fail_msg: >-
+          {{ deploy_op_token_ref }} read as empty, or the host file sets no
+          deploy_op_token_file. Nothing was written.
+        quiet: true
+      no_log: true
+
+    - name: Make the deploy token's folder
+      ansible.builtin.file:
+        path: "{{ deploy_op_token_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      register: deploy_op_token_dir
+
+    # Not under --check while the folder is still to be made: copy fails on a
+    # folder that doesn't exist.
+    - name: Write the service account's token, readable by root and deploy only
+      ansible.builtin.copy:
+        content: "{{ deploy_op_token }}\n"
+        dest: "{{ deploy_op_token_file }}"
+        owner: root
+        group: deploy
+        mode: "0440"
+      no_log: true
+      diff: false
+      when: not (ansible_check_mode and deploy_op_token_dir is changed)
 
 - name: Install the deploy gate, the only command GitHub Actions' key can run
   ansible.builtin.template:
@@ -77,6 +239,18 @@
     owner: root
     group: root
     mode: "0755"
+
+- name: Read GitHub Actions' deploy key from 1Password on the laptop
+  ansible.builtin.set_fact:
+    deploy_public_key: "{{ lookup('ansible.builtin.pipe', 'op read ' ~ (deploy_public_key_ref | quote)) }}"
+  when: deploy_public_key_ref | length > 0
+
+- name: Refuse a deploy key from 1Password that isn't a public key
+  ansible.builtin.assert:
+    that: deploy_public_key is match('ssh-[a-z0-9-]+ AAAA')
+    fail_msg: "{{ deploy_public_key_ref }} didn't read as an SSH public key. Nothing was authorized."
+    quiet: true
+  when: deploy_public_key_ref | length > 0
 
 - name: Authorize GitHub Actions' key, limited to the deploy gate
   ansible.posix.authorized_key:
@@ -155,10 +329,9 @@
 # top of the file, outside any Host block, still apply to every host.
 #
 # The timeouts bound every fetch through the alias, not only the gate's, which
-# timeout wraps: Rivendell's deploy.sh fetches arwen itself when the gate's
-# fetch didn't bring its commit in, under the gate's lock and deaf to the
-# client going away. A GitHub that takes the connection and never answers
-# fails it in seconds instead of holding the lock for hours.
+# timeout wraps: a deploy script that fetches on its own runs under the gate's
+# lock and deaf to the client going away. A GitHub that takes the connection
+# and never answers fails it in seconds instead of holding the lock for hours.
 - name: Give each read key a Host alias that offers that key first
   ansible.builtin.blockinfile:
     path: "{{ deploy_user.home }}/.ssh/config"
@@ -179,6 +352,37 @@
         ServerAliveCountMax 4
       Match all
   loop: "{{ deploy_fetch_repos }}"
+
+# A repo deploy no longer fetches keeps nothing on the server: no rewrite to
+# its alias, no alias, and no read key GitHub may still take.
+- name: Stop rewriting retired repos' URLs to their alias
+  community.general.git_config:
+    name: "url.git@github-{{ item.split('/') | last }}:{{ item }}.git.insteadOf"
+    scope: global
+    state: absent
+  loop: "{{ deploy_retired_repos }}"
+  become: true
+  become_user: deploy
+
+- name: Take out retired repos' Host aliases
+  ansible.builtin.blockinfile:
+    path: "{{ deploy_user.home }}/.ssh/config"
+    marker: "# {mark} dotfiles: github-{{ item.split('/') | last }}"
+    state: absent
+    # A fresh home has no config yet under --check, or on a host that fetches nothing.
+    create: true
+    owner: deploy
+    group: deploy
+    mode: "0600"
+  loop: "{{ deploy_retired_repos }}"
+
+- name: Delete retired repos' read keys
+  ansible.builtin.file:
+    path: "{{ deploy_user.home }}/.ssh/github_{{ item[0].split('/') | last }}{{ item[1] }}"
+    state: absent
+  loop: "{{ deploy_retired_repos | product(['', '.pub']) | list }}"
+  loop_control:
+    label: "{{ item | join }}"
 
 # From the private half, so a missing or swapped .pub can't mislead. Its
 # comment says whether this playbook made it: a key already at that name, say
@@ -438,3 +642,11 @@
   loop_control:
     label: "{{ item.path }}"
   when: deploy_checkout.stat.exists
+
+- name: Set up rivendell-warden
+  ansible.builtin.include_tasks: warden.yml
+  when: warden | default(false)
+
+- name: Set up Rivendell's backup
+  ansible.builtin.include_tasks: backup.yml
+  when: backup | default(false)

@@ -4,8 +4,6 @@
 # Open to the internet besides SSH. The scan after each run fails when what
 # answers differs from this.
 public_ports:
-  - { port: 80, proto: tcp, comment: swag http }
-  - { port: 443, proto: tcp, comment: swag https }
   - { port: 32400, proto: tcp, comment: plex }
   # Plex's compose file publishes UDP 32400 too. Whether Plex stays public is
   # still to decide; until then it is declared as it is.
@@ -13,14 +11,17 @@ public_ports:
 # Open to the home network only. Rivendell isn't on it.
 lan_ports: []
 # Rules to delete from UFW, matched as they were added: nothing listens on
-# 548 or 636.
+# 548 or 636, and 80 and 443 closed when the Cloudflare Tunnel replaced SWAG
+# (ctejada10/rivendell#84): the tunnel dials out, so the web reaches nothing here.
 ufw_remove:
   - { port: "548" }
   - { port: "636" }
+  - { port: "80", proto: tcp }
+  - { port: "443", proto: tcp }
 
 docker: true
-# Off until Rivendell's compose files publish SWAG and Plex on an explicit
-# 0.0.0.0, or they stop answering.
+# Off until Rivendell's compose file publishes Plex on an explicit 0.0.0.0, or
+# it stops answering.
 docker_loopback_default: false
 tailscale: true
 # Samba belongs to Rivendell's repo; the playbook only fails if it listens
@@ -28,6 +29,9 @@ tailscale: true
 samba: true
 
 reboot_time: "05:00"
+# The kernel reboot waits a day, for 3 days at most, while rivendell-warden says
+# a restart would cut off a Plex stream (exit 1). Any other failure reboots.
+reboot_check: runuser -u deploy -- /usr/local/bin/rivendell-warden busy
 # Off, as on dor-lomin (decided 26 Oct). Only Húrin's plex-collection-suggest
 # logged in with a password, twice a year; its Rivendell step fails until the
 # task *Stop Húrin writing into the old checkout* replaces that login. The run
@@ -36,17 +40,32 @@ password_login: false
 # The checkout the deploy gate deploys, and the branch a commit must be on.
 deploy_repo: /home/deploy/rivendell
 deploy_branch: main
+# A merged commit is staged for rivendell-warden, and a rollback is a revert
+# on main, so the gate refuses an older commit or a merged branch's own.
+deploy_forward_only: true
 # The repo deploy fetches, which the run clones there once GitHub takes the
-# read key it prints, and its arwen submodule, which needs a read key of its
-# own. The deploy brings arwen in itself.
+# read key it prints. The site comes from arwen's image now (rivendell#106),
+# so the arwen submodule, its read key and its alias are retired.
 deploy_github_repo: ctejada10/rivendell
-deploy_submodule_repos: [ctejada10/arwen]
+deploy_submodule_repos: []
+deploy_retired_repos: [ctejada10/arwen]
 deploy_owned_dirs: []
-# The public half of the key GitHub Actions deploys with, which can only ask
-# the gate for a deploy. Empty until that key is made, in 1Password as
-# "rivendell deploy key" (README, "The deploy key").
+# The key GitHub Actions deploys with, which can only ask the gate for a
+# deploy. The run reads its public half from 1Password on the laptop; its
+# private half is the repo's production environment secret VPS_SSH_KEY.
 deploy_public_key: ""
-# Public halves of keys to take out of deploy's authorized_keys. Once the
-# workflow deploys with the key above, today's unrestricted one
-# (github-actions-rivendell) goes here.
+deploy_public_key_ref: "op://Private/SSH Key - Rivendell Deploy/public key"
+# Public halves of keys to take out of deploy's authorized_keys. Empty: the old
+# workflow's unrestricted key (github-actions-rivendell) is taken out by hand.
 deploy_retired_keys: []
+# Rivendell's scripts/deploy.sh reads the Rivendell vault with this read-only
+# service account. The run reads its token from 1Password on the laptop and
+# writes it to deploy_op_token_file, where deploy.sh looks for it.
+deploy_op_token_ref: "op://Private/Service Account - Rivendell Deploy/credential"
+deploy_op_token_file: /etc/rivendell/op-token
+# rivendell-warden, the checkout's update window: its state folder, its timer
+# every 15 minutes, and the rivendell-warden command.
+warden: true
+# The checkout's scripts/backup.sh: app_configs to B2 every night, and a check
+# of the repository every week, with the rivendell-backup command.
+backup: true

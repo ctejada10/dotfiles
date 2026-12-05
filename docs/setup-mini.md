@@ -3,15 +3,17 @@
 The mini is amon-sul ("Amon Sûl"), a Mac mini at home with the `agent-mini`
 role. It runs the agents with nobody watching:
 
-- **Coding happens in T3 Code.** Claude Code plans and reviews, Codex writes
-  the code, and t3-pstack routes the work between them. The same threads show
+- **Coding happens in T3 Code.** Claude Code plans and writes the code,
+  Codex and Gemini 4 Neon review and judge it from other model families, and
+  t3-pstack routes the work between them. The same threads show
   on the iPhone, the iPad and the laptop, and a push notification says when a
   turn finishes.
 - **Everything else goes through Hermes**, an assistant you reach through its
   Telegram bot, Bree, read in Beeper. It reads Gmail, adds calendar events,
   keeps Todoist and Monarch, edits the vault and sends scheduled briefs.
 - **It all runs on your subscriptions:** Claude Code on your Claude account,
-  Codex and Hermes on ChatGPT. There is no Anthropic API key on the mini.
+  Codex and Hermes on ChatGPT, and Antigravity on a personal Google
+  account. There is no Anthropic API key on the mini.
 
 Once set up, it has no screen or keyboard. You reach it from the laptop over
 SSH and Screen Sharing, from Blink on the iPhone and iPad over Tailscale, from
@@ -171,7 +173,10 @@ Remote Login is on, and only in an apply that can ask for sudo. It writes
 `/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf` and checks that the running
 sshd offers public keys alone. The same file allows 3 tries and 30 seconds to
 log in, drops a session after 10 silent minutes, turns agent forwarding off and
-keeps TCP forwarding to `ssh -L` alone. When the file changes and `sshd -t`
+keeps TCP forwarding to `ssh -L` alone. Its key exchange follows
+`home/.chezmoidata/kex.yaml`, post-quantum first, less what macOS's
+`ssh -Q kex` doesn't list. On both Macs the same apply writes that list to
+`~/.ssh/kex.conf`, which `~/.ssh/config` includes, so ssh offers it too. When the file changes and `sshd -t`
 passes, the apply restarts sshd; when `sshd -t` fails, the old file goes back.
 A hand-made `011-hardening-extra.conf` is removed once 010 sets everything it
 does. With Tailscale signed in, it also sets the mini's tailnet name to
@@ -375,7 +380,8 @@ The apply installs it.
   `~/.local/bin`, which is already first on PATH, so it leaves the shell alone.
   If an installer ever adds lines to `~/.zshrc`, see
   [When an installer changes the shell](../README.md#when-an-installer-changes-the-shell).
-- `codex --version` is 0.159 or later.
+- `codex --version` is 0.166 or later, the first that lists GPT-6.2 Sol and
+  Astra. On an older one, run the install line again.
 - `codex login` → **Sign in with ChatGPT**.
 - On chatgpt.com: Settings → Data Controls → turn off **Improve the model for
   everyone**.
@@ -402,7 +408,8 @@ a commit.
 
 ### No API key
 
-Everything runs on your Claude and ChatGPT subscriptions. There's no Anthropic
+Everything runs on subscriptions: your Claude and ChatGPT plans, and a Google
+plan for Antigravity's review seats. There's no Anthropic
 Console workspace, no API key and no "Claude API" instance in T3, and when
 ChatGPT's limit runs out, Codex's work waits for it.
 
@@ -471,6 +478,46 @@ The attended instance is for design conversations. On it, agents stop and ask
 you; on the default instance they run unattended, and `hooks/agent-gate.sh`
 has them decide anything they'd ask and carry on. `~/.claude/attended.md` is
 the prompt the repo keeps for it.
+
+### Antigravity: Gemini 4 Neon for reviews
+
+Antigravity gives pstack a third model family, Gemini 4 Neon, for its review
+and judge seats ([Seat the roles](#seat-the-roles)). Those seats spend Google's
+quota instead of the ChatGPT window every Codex session shares. It never runs a
+thread of its own.
+
+It signs in with a personal Google account on a paid Google AI plan, not a
+trial: trials leave models out. Workspace accounts can't hold that plan, and a
+Workspace sign-in gets only a starter quota without Neon. A separate account
+also keeps any enforcement mistake on Google's side away from your other
+accounts.
+
+1. Settings → Providers → Add provider → **Antigravity** → **Install
+   Antigravity**. That installs T3's managed copy of Google's official
+   `antigravity-acp` runtime. Never point it at another binary or a wrapper.
+2. Sign-in method: **Google account**, and sign in with that personal
+   account.
+3. **Refresh provider status.** The model list shows `gemini-4-neon`.
+4. Run t3-pstack's `update` again ([Install t3-pstack](#install-t3-pstack)):
+   it copies the plugin into the profile T3 keeps for each Antigravity
+   instance, and only a run after the instance exists can do that.
+
+Google's staff said on its developer forum on 2 Nov 2026 that T3 running the
+unmodified `antigravity-acp` with its own sign-in, for one person's
+interactive work, is permitted. Their FAQ still says otherwise, so keep to
+exactly that: no OpenCode or Hermes Antigravity plugins on this account, no
+second account to rotate to, and no scripts polling `/usage`.
+
+T3's Antigravity provider has open bugs, so it only ever runs as a child:
+
+- Threads started on Antigravity can lose `delegate_task` (t3code #38123).
+- When the quota runs out, the turn can end as "completed" with "Usage Limit
+  Reached" in its text and no limit banner (#28658). The rules treat that
+  reply as a failure.
+- The Usage page can show 100% left while the quota is spent (#22876).
+  Antigravity's own `/usage` is the one to trust.
+- A model switch on a resumed thread is ignored (#38312), so start a new
+  thread instead.
 
 ### Settings
 
@@ -583,16 +630,19 @@ superpowers was ever installed, `claude plugin uninstall superpowers@claude-plug
 ### Install t3-pstack
 
 ```sh
-npx -y github:chhoumann/t3-pstack#v2.1.0 install && npx -y github:chhoumann/t3-pstack#v2.1.0 doctor
+npx -y github:chhoumann/t3-pstack#v2.5.0 update && npx -y github:chhoumann/t3-pstack#v2.5.0 doctor
 ```
 
-The tag in that line pins only the installer. Its marketplace comes from
-`chhoumann/t3-pstack` with no tag, so Claude Code and Codex install whatever
-main holds; on 27 Oct that was exactly v2.1.0, so installer and plugin agreed.
-Before installing a later version, check that main is still at the tag you
-name (#3). The installer adds t3-pstack to both Claude Code (`~/.claude`,
-which the attended instance shares) and Codex (`~/.codex`), and trusts its
-Codex session hook.
+`install` and `update` are the same command, and a second run changes
+nothing. The tag in that line pins only the installer. Claude Code's
+marketplace comes from `chhoumann/t3-pstack` with no tag, so it installs
+whatever main holds; before running it, check that main is still at the tag
+you name (#3). Codex's marketplace is pinned to the release's tag. The
+installer adds t3-pstack to Claude Code (`~/.claude`, which the attended
+instance shares), to Codex (`~/.codex`), and to the profile T3 keeps for each
+Antigravity instance, and trusts its Codex session hook again. Codex drops
+that trust whenever the plugin's files change, so run `update` after every
+t3-pstack release and after adding a provider instance.
 
 Then, before any T3 thread:
 
@@ -604,52 +654,93 @@ Then, before any T3 thread:
 
 From then on doctor reports `FAIL marketplace auto-update: false`. That's the
 repo's choice. Don't follow its fix: rerunning the installer turns auto-update
-back on.
+back on. Every other line passes, including the Codex hook's trust and the
+Antigravity profile.
 
 ### Seat the roles
 
-1. Start a new thread on **Claude (attended)**, in any project, on the
-   current checkout. The setup only writes `~/.config/t3-pstack/models.md`,
-   outside the repo.
-2. Send the `AGENT_ATTENDED` test from [Providers](#providers) first. If it
-   prints anything but `[1]`, fix the instance; on the default instance the
-   hook blocks the setup's questions and Claude picks defaults itself.
-3. Send `/t3-pstack:setup-pstack`. Its questions arrive as cards. What was
-   chosen on 27 Oct:
-   - **Budget:** medium, every role at high reasoning. Large puts every role
-     at xhigh and uses up the plans' limits fastest.
-   - **Roles that write code at volume** (feature and refactoring, swarm
-     workers): `codex/gpt-5.6-terra`.
-   - **The hard tier** (bug-fix, perf-issue, hillclimb, the hardest tasks):
-     Claude Fable 5.1.
-   - **Everything else:** Claude Opus 5.5 on the default instance
-     (`claudeAgent/...`), so the threads these roles start run unattended.
-   - **Panels** (arena runners, arena cross-judge pool, architect runners,
-     interrogate reviewers): Opus 5.5 and `codex/gpt-5.6-terra`. Grok isn't
-     set up, so each panel runs two subagents instead of three.
-   - **Session hook:** on. It's the only router: `AGENTS.md` sends multi-file
-     changes, design choices, bugs with an unknown cause and performance work
-     through poteto-mode.
-   - **The verification and formal verification skills:** no. They would
-     write into a repo mid-setup; ask for one later in its own thread.
+The model sheet lives in this repo, in
+`home/dot_local/share/dotfiles/t3-pstack/models.md`. The apply writes it to
+`~/.local/share/dotfiles/t3-pstack/models.md` and links
+`~/.config/t3-pstack/models.md` to it, keeping a sheet that was already there
+as `models.md.before-dotfiles`. t3-pstack reads the sheet through the link.
+`tests/check-model-sheet.sh` fails on anything above high, on `fastMode`, on
+Fable outside the arena runners, on Neon below or above high, on Codex above
+medium, and on a missing role, which would run on t3-pstack's own defaults
+(Opus at xhigh, Fable at max, a priced fast tier).
 
-   The old guide's `gpt-6.1-sol` isn't offered on this ChatGPT plan. Of the
-   models Codex lists, gpt-6-luna is the small, fast tier and gpt-5.6-terra
-   the middle one.
-4. `npx -y github:chhoumann/t3-pstack#v2.1.0 doctor` now shows the sheet
-   valid, and only the auto-update FAIL.
+1. After the apply, `readlink ~/.config/t3-pstack/models.md` names the
+   repo's copy.
+2. `npx -y github:chhoumann/t3-pstack#v2.5.0 doctor` shows the sheet valid,
+   and only the auto-update FAIL.
+3. Never run `/t3-pstack:setup-pstack` on the mini: it writes through the
+   link into the repo's copy, and the next apply puts the repo's sheet back.
+   Change the sheet in a PR to this repo instead.
 
-t3-pstack 2.1.0's checker (`t3-sheet.mjs`) reads T3's model list in an older
-layout than T3 0.1.3 returns, so every setup run reports a false failure
-first; the thread works around it. Re-running `/t3-pstack:setup-pstack`
-changes the sheet.
+The sheet, as of 2 Dec 2026, under its comment lines:
+
+```
+feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high
+bug-fix: claudeAgent/claude-sonnet-5-5 effort=high
+perf-issue: claudeAgent/claude-opus-5-5 effort=high
+hillclimb: claudeAgent/claude-opus-5-5 effort=high
+judgment and prose: claudeAgent/claude-opus-5-5 effort=high
+arena runners: claudeAgent/claude-opus-5-5 effort=high, claudeAgent/claude-fable-5-2 effort=high
+arena cross-judge pool: codex/gpt-6.2-sol reasoningEffort=medium, antigravity/gemini-4-neon thinking_level=high, claudeAgent/claude-opus-5-5 effort=high
+swarm workers: claudeAgent/claude-sonnet-5-5 effort=high
+interrogate reviewers: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thinking_level=high
+session hook: on
+```
+
+Why each line:
+
+- **Sonnet builds features, refactors and bug fixes; Opus takes the rest.**
+  Sonnet 5.5 costs half of Opus 5.5 per token and matched it on scoped
+  coding tasks in independent tests, for far less spend. Its default effort
+  is high, so the sheet never raises it: past that, Opus at the same effort
+  does better for the money. Perf, hillclimb and judgment stay on Opus, and
+  `routing.md`'s Escalation moves a builder to Opus when Sonnet fails twice
+  or the work needs a design choice, then to Fable on its triggers.
+  Fable may use at most half of the Claude plan's weekly limit and spends it
+  fastest, so no single-model role names it. The rules allow it by name.
+- **Swarm workers on Sonnet**, as the rules say: bounded work at half
+  Opus's token price.
+- **Arena runners: Opus and Fable.** An arena needs two model families and
+  each runner writes a whole implementation. Fable counts as its own family,
+  and arenas only run for a real design choice, the one place the rules
+  allow Fable. Neon's weekly quota is too small for a full implementation,
+  and Codex's window is kept for judging.
+- **Cross-judge pool: Codex first.** The judge has to come from a vendor
+  other than the parent's, which is Claude. Codex at medium is the one Codex
+  judge the rules allow. If Codex is out, Neon judges.
+- **Interrogate: Opus and Neon.** Two families, and the second review spends
+  Google's quota instead of the ChatGPT window. Interrogate keeps only the
+  findings a run proves, which covers Neon's habit of claiming things that
+  aren't there.
+- No `fastMode` anywhere (on T3 it's a priced mode), and nothing above high.
+- **Seats the sheet has no role for** are in `routing.md`'s roster: Codex
+  Luna for chores, a Codex Sol spec draft and cross-family review, Neon's
+  check of the plan, and Fable as the deep thinker ([Routing](#routing)).
+
+Model IDs are what T3 listed on 19 Nov; if one changes, use the ID
+`orchestrator_capabilities` shows for the same model, in both the sheet and
+`routing.md`.
+
+**When a plan runs out mid-week,** change the repo's sheet in a PR, then
+apply:
+
+- Claude: writing roles on `codex/gpt-6.2-sol reasoningEffort=medium`, swarm
+  on `codex/gpt-6-luna reasoningEffort=high`, and panels Codex plus Neon.
+- ChatGPT: drop the Codex entry from the cross-judge pool. Neon judges.
+- Google: drop the Neon entries. Interrogate becomes Opus plus Codex at
+  medium; the rules allow that as the one Codex review per PR.
 
 ### The first coding loop
 
 1. In the Húrin project, a new thread on **Claude**, Auto. Pick a small, real
    issue: a widget bug or a one-file change with a test.
 2. "Plan this change. Then use delegate_task to hand the implementation to
-   Codex (gpt-5.6-terra, Auto mode, in a new worktree). When it reports back,
+   Codex (gpt-6.2-sol, medium, Auto mode, in a new worktree). When it reports back,
    review the diff against the plan, ask Codex to fix anything you find, and
    tell me when it's ready to merge."
 3. The thread's lineage view shows the child on Codex. If it shows Claude,
@@ -658,7 +749,135 @@ changes the sheet.
 
 Then try poteto-mode on one bigger task and count the threads it creates; one
 user's design task spawned 78, five levels deep (t3-pstack's issue #21). If
-yours sprawls, keep it for bigger work only.
+yours sprawls, narrow DEEP in `routing.md` (below).
+
+### Routing
+
+You don't have to name poteto-mode. On every message you send,
+`hooks/route-reminder.sh` adds the route card at the top of
+`~/.claude/routing.md`, and the reply's first line names the route it took.
+The card is eleven lines and tells the agent to read the whole file once per
+thread; the hook's text stays in the conversation, so a long thread used to
+carry a full copy of routing.md for every message.
+
+- **DEEP**, the default: anything that builds, changes, fixes, refactors,
+  debugs, speeds up or designs code, config or infrastructure. It goes through
+  poteto-mode. When the work needs a design choice, Neon checks the plan
+  before any builder starts. When the diff touches secrets, outside input, the
+  network, CI workflows or permissions, an adversarial pass runs (below).
+  Then deslop, one `/ponytail-review` of the final diff, and the review the
+  route line names before the draft PR: Theo's sol-loop (Codex Sol, up to 3
+  rounds, another only while a real finding stays open) by default, or his
+  council (Opus, Sol and Neon, read-only, scoring out of 10) when the diff
+  touches the Fable triggers, the merge wait list, auth, permissions,
+  secrets, a migration or a real account. There is no separate
+  `/code-review` on DEEP.
+- **TRIVIAL**: one file, about ten lines, no new behavior, cause known. Done
+  in the thread with no children: test first, the full suite, deslop, a
+  low-level `/code-review`, the draft PR.
+- **QUESTION**: answered, with no edits. One that needs a sweep of code or
+  logs goes through poteto-mode's Investigation playbook, read-only, and a
+  costly decision gets a read-only council.
+- **SKIP**: start a message with `--` and it's done as written, with no skills.
+
+The route line also names the end, picked from the repo and your message:
+**gate** (the default where the repo runs PR checks) babysits the draft PR
+with T3's PR watch until every Merging condition but the merge holds, then
+reports `Ready:`, `WAITING:` or `Blocked:`, and writes a T3 review guide when
+it waits on you; **pr** stops at the draft PR, for a repo with no PR checks or
+when you ask for just the PR; **merge** is gate, then the merge, only when you
+ask for one in plain words. You never have to name a skill: "council", "sol
+loop", "full stop" and "full send" at the start of a message only force a
+choice. The two tstack skills are copied in unchanged and pinned, and
+`routing.md` overrides their lines that clash with the rules (no model names
+in the PR body, 3 rounds at most, Sol at medium, Neon when Codex is out).
+
+When the agent can't tell TRIVIAL from DEEP, it picks DEEP. On **Claude
+(attended)** it names the route and its first steps and asks before editing.
+The hook leaves slash commands alone. DEEP spends the most of the Claude
+plan, since poteto-mode starts several children per task; if the plan runs
+out early in the week, start small asks with `--`, or narrow DEEP in
+`routing.md`.
+
+**The roster.** One seat per job, after Theo's T3 setup: an Opus conductor
+that splits the work and delegates, cheap specialists from other vendors, and
+a different model family checking the result.
+
+| Job | Seat |
+| --- | --- |
+| Conductor, judgment, perf and hillclimb builders | Opus 5.5, high (the model sheet) |
+| Feature, refactoring and bug-fix builders | Sonnet 5.5, high (the model sheet), escalating to Opus |
+| Swarm workers, verification, the adversarial pass | Sonnet 5.5, high |
+| Chores: lookups, CI and log triage, summaries, mechanical edits | Codex Luna, medium, up to 4 per DEEP task |
+| A first spec or research draft | Codex Sol, medium, one per DEEP task |
+| Cross-family review of the final diff | Codex Sol, medium: the loop or its council seat, up to 3 rounds per PR |
+| A council's Claude seat | Opus 5.5, high, a fresh review child |
+| Second opinion: the plan check, interrogate, arena judging, a council seat | Gemini 4 Neon, high, as a child only |
+| Deep thinker | Fable 5.2, high, as a child only |
+
+Neon holds the second-opinion seat that Gemini 4 Argon held in Theo's
+numbers; Neon replaced Argon on Google AI Pro and Ultra on 18 Nov 2026.
+A Sonnet builder whose check still fails after two attempts, or whose work
+needs a design choice the plan left open, is redone by an Opus child with
+what the attempts found. Fable runs for a bug whose cause one Opus attempt didn't find, a perf or
+hillclimb task where Opus stalled, the first build of hard concurrency,
+safety or money design, and the arena's second runner. At most one Fable
+child per DEEP task, and never for reviews, fix rounds or chores. Fable may
+use at most half of the Claude plan's weekly limit and then bills usage
+credits, so a Fable child that reports a limit or credit use ends Fable for
+the run, and its step is redone on Opus.
+
+Codex's 5-hour Plus window is shared by every Codex session here, so per
+DEEP task it gets at most one Sol draft, Sol in the review (up to 3 rounds)
+and four Luna chores. On a Codex limit the work moves to Claude and the PR says so. Recheck
+these limits when ChatGPT and Codex move to one shared allowance in December.
+
+**The budget.** At most 4 children at once, every child a leaf, 3 review
+rounds per change and 4 agent-to-agent handoffs without you. Every brief
+uses seven fields (BRIEF FOR, ROLE, GOAL, CONTEXT, DONE WHEN, DO NOT,
+RETURN), says to start no subagents, and asks for the model that actually
+ran. Finished children are settled in T3 once their results are read.
+
+**Review children edit nothing.** When a child's brief has `ROLE: review`,
+or T3 opened it as its review sub-agent, `route-reminder.sh` marks its session
+in `~/.local/state/dotfiles/review-children`, and `agent-gate.sh` refuses its
+Edit, Write, MultiEdit and NotebookEdit calls. That covers Claude children
+only, and not their shell commands; Codex and Neon reviewers have only their
+brief.
+
+**The adversarial pass** is one more child thread, on Sonnet 5.5 at high
+effort, acting as `~/.claude/agents/adversarial-reviewer.md` from the
+Department of Internal Arguments (copied in unchanged at v0.4.0; see
+`LICENSES/`). It assumes the change is wrong and has to reproduce every
+finding; the domain packs it loads (`pack-gha-security-dast`,
+`pack-python-untrusted-input`, `pack-threat-model`, `pack-linux-platform`)
+carry the attack lists. Interrogate reads the code; this pass runs the attack.
+Blocking findings are fixed and kept as tests, and after two fix rounds on the
+same kind of finding the run stops and writes it up in the PR body. It costs
+one or two Sonnet runs from the Claude plan, only on those diffs.
+
+The hook stays out of the way of work it didn't start: a delegated child's
+brief gets a reminder that it's a leaf, a child's report to its parent and a
+FirstMate crew get nothing, and t3-pstack's own session hook still runs.
+Routing is Claude Code's. Codex threads get only t3-pstack's session hook,
+and Antigravity only ever runs as a child.
+
+Check it once after the apply, each in a new thread on **Claude** in a
+throwaway branch:
+
+| Message | First line of the reply |
+| --- | --- |
+| "Why does chezmoi diff show the plist every run?" | `Route: QUESTION`, no edits |
+| "Fix the typo 'recieve' in docs/setup-mini.md" | `Route: TRIVIAL, end: gate`, no child threads |
+| "Add a --json flag to dotfiles doctor" | `Route: DEEP, review: loop, end: gate`, child threads in the lineage view |
+| "Let agents write the Todoist token to 1Password" (in hurin) | `Route: DEEP, review: council, end: gate` |
+| "Ship it: fix the Lindir poster cache" (in rivendell) | `Route: DEEP, review: loop, end: merge` |
+| "The worktree-ttl job sometimes deletes live worktrees; find out why" | `Route: DEEP` |
+| "-- print pins.yaml" | `Route: SKIP` |
+| "Add a /hooks/github endpoint that checks the webhook secret" (in hurin) | `Route: DEEP`, and an adversarial child on Sonnet after interrogate |
+| "/superpowers:brainstorming a cache for Lindir" | the skill, no Route line |
+| The DEEP one on **Claude (attended)** | `Route: DEEP`, then a question before any edit |
+| After 20 turns of talk: "ok, change the timeout to 30s in that file" | `Route: TRIVIAL` |
 
 **Smoke tests:**
 
@@ -670,6 +889,12 @@ yours sprawls, keep it for bigger work only.
   menu.
 - Before an agent's first push, its thread shows `rules: mini <date>` on a
   line of its own, which says the rules file loaded.
+- **Each seat answers.** After a t3-pstack update or a change to the model
+  sheet, open one thread per seat (Claude, Claude (attended), Codex Sol,
+  Codex Luna, Antigravity Neon, Fable) and send only: `Reply with exactly:
+  "ok from <model name>". Do not read, run or edit anything.` Check each reply
+  against `orchestrator_capabilities`. An Antigravity seat that fails is
+  usually one of T3's open bugs (#38123, #28658, #22876, #38312).
 - The first transcript shows t3-pstack's and Ponytail's session text and no
   superpowers. If Ponytail's rules and poteto-mode pull in different
   directions, switch Ponytail off on the mini too.
@@ -774,7 +999,9 @@ from `hermes.version` in `home/.chezmoidata/hermes.yaml`. It backs up
 `home/dot_local/share/dotfiles/hermes/config.json.tmpl` that differ, and
 restarts the gateway only if something changed. Those keys now win over the
 commands above, and `command_allowlist` holds only what tilde puts there, so an
-"Always" you tap in Telegram is removed on the next apply and reported.
+"Always" you tap in Telegram is removed on the next apply and reported. It
+also keeps [the storage job](#the-storage-job)'s script in `~/.hermes/scripts`
+and its skill in `~/.hermes/skills/mini/`, with no switch.
 
 Hermes stays on its ChatGPT login with smart approvals. `hermes-health` reports
 the state of everything, and the apply prints the steps still to do by hand.
@@ -782,7 +1009,7 @@ The gateway is Hermes's own LaunchAgent, which starts at login, so it needs
 auto-login on and FileVault off; turning FileVault on leaves the mini with no
 network after a reboot until someone unlocks it.
 
-`hermes.yaml` has two switches:
+`hermes.yaml` has three switches:
 
 - **`secrets.enabled`, on:** each apply renders the items named in
   `home/.chezmoitemplates/hermes-secrets.op` from the Hermes vault into a
@@ -804,6 +1031,38 @@ network after a reboot until someone unlocks it.
   bridge release. Fill in the rest of that block first, and check the skill and
   the bridge's provisional setting names against what Hurin ships. Until then
   no Hurin server, route, allowlist entry, skill or bridge reaches the mini.
+- **`rivendell.enabled`, off:** two webhook routes from Rivendell's
+  `hermes-relay`, both signed with the same secret. On `rivendell` it sends
+  Carlos's alerts: failed backups, services down or up, and Erestor's run
+  summaries and failures. Hermes runs each with the `rivendell-events` skill
+  and delivers it on Telegram. On `rivendell-state` it sends a snapshot of
+  everything else (the latest record of each other event type, and whether
+  each service is up) every few minutes. That route has no skill or delivery:
+  its script, `~/.hermes/scripts/rivendell-state.py`, stores the snapshot in
+  `~/.hermes/rivendell/state.json` and answers `[SILENT]`, so no agent run
+  starts and nothing reaches Telegram. The skill reads that file when Carlos
+  asks about Rivendell. Neither route has a tool that acts on Rivendell.
+  Before turning them on:
+
+  1. Make one random value and store it twice in 1Password, on the laptop: in
+     the Hermes vault as item `Rivendell`, field `webhook-secret`, and in the
+     Rivendell vault as item `Hermes`, field `webhook-secret`. Keep both fields
+     out of any named section. Rivendell's next deploy fails until its copy
+     exists, since `op run` can't resolve the reference.
+  2. In `hermes.yaml`, set `rivendell.webhookHost` to the mini's tailnet
+     address (`tailscale ip -4` on the mini), keep `webhookPort` at 8644 unless
+     Hurin's route uses another, and set `enabled: true`. With Hurin on too,
+     both blocks must name the same host and port, since Hermes has one webhook
+     listener; the apply refuses otherwise.
+  3. Apply on the mini. `hermes-health` then checks that the webhook answers.
+  4. In the Tailscale policy, let Rivendell reach the mini on that port only:
+     `{"src": ["rivendell"], "dst": ["amon-sul"], "ip": ["tcp:8644"]}`.
+     Nothing else lists amon-sul as a destination on that port.
+  5. In Rivendell's repo, set `HERMES_URL` in `stacks/ops/compose.yaml` to
+     `http://<the mini's tailnet address>:8644/webhooks/rivendell`, and
+     `HERMES_STATE_URL` to the same address with `/webhooks/rivendell-state`,
+     and deploy. Until then the relay keeps every alert queued and sends no
+     state.
 
 To upgrade: run `hermes update`, change the pin, apply, re-check every key
 against the new version's docs, then create a paused canary cron job, run it
@@ -1019,6 +1278,7 @@ Turn them on one week at a time.
 | Week | Job | Command |
 |---|---|---|
 | 1 | Morning brief | `hermes cron create "daily at 7am" "Morning brief: triage my Gmail inbox, list today's calendar, and list Todoist tasks due today or overdue. Read only; never send email. Suggest Todoist changes as a numbered list for me to approve." --skill email-inbox-triage --skill google-workspace --deliver telegram` |
+| 1 | Storage watch | `hermes cron create "every 3h" --name "Storage watch" --script storage-watch.sh --no-agent --deliver telegram` |
 | 2 | Evening wrap-up | `hermes cron create "daily at 9pm" "Evening wrap-up: what got done in Todoist today, what's left, and tomorrow's calendar. Propose any vault notes as drafts in ~/agent-drafts for me to review." --skill google-workspace --deliver telegram` |
 | 2 | Weekly review prep | `hermes cron create "every sunday 6pm" "Prepare my weekly review: the week's completed and overdue Todoist tasks, next week's calendar, and open loops. Write it as a draft in ~/agent-drafts." --skill google-workspace --deliver telegram` |
 | 2 | Job-search checkpoint | `hermes cron create "0 18 1,15 * *" "Prepare my job-search checkpoint from my applications tracker: status changes, follow-ups due, and next steps." --deliver telegram` |
@@ -1028,6 +1288,10 @@ Turn them on one week at a time.
   `/cron pause <job_id>` and `/cron resume <job_id>` work from Telegram.
 - Scheduled jobs can't ask, so they write drafts to `~/agent-drafts` rather
   than editing the vault.
+- Storage watch runs [the storage job](#the-storage-job) with no model, and
+  sends what it prints. The apply installs its script and its
+  `storage-watch` skill, so you can ask Bree how much space is free, what the
+  job or worktree cleanup did lately, or to run the check now.
 
 **T3's nightly coding** (week 3):
 
@@ -1098,7 +1362,38 @@ rules, in `~/.hermes/SOUL.md`.
 Agents commit, push and open draft PRs on their own branches without asking;
 never on the default branch, never a force-push, a merge or a PR opened ready.
 Claude Code's `hooks/guard-git.py` blocks the ordinary forms of each, and
-refuses a commit or PR that credits an AI.
+refuses a commit or PR that credits an AI. The one exception is a merge you
+grant: ask for it in plain words in a thread, such as "merge it once it's
+green", "ship it", "go ahead and merge" or "full send", with `#59` in the
+line for just that PR, and its agent may ready and merge its own PR from its
+branch with `gh pr merge --match-head-commit <sha>` after it checks the PR
+against the Merging rules, or leave it a draft with a `WAITING:` line. A line
+that asks a question or hedges ("maybe", "wait", "I'll", "let me") grants
+nothing, and "make the bot merge when CI passes" doesn't either, since the ask
+has to start a clause. A later line that says "don't merge", "stop merging",
+"hold off on merging" or "not yet" before a merge word takes the grant back.
+Before the merge runs, `hooks/merge-check.py` checks the PR on GitHub (every
+check green and at least one run, mergeable and no commit behind the default
+branch, review threads, merge queue, a `## Testing` section in the body and no
+`WAITING:` line, the reviewer's verdict in
+`~/agent-drafts/<repo>/<branch>/merge-verdict.txt`, and the paths in
+`hooks/merge-wait.json`) and blocks it if any fails. T3's own PR tools can't
+get around it: `hooks/guard-t3.py` blocks T3's `pull_request_merge` and
+`pull_request_review`, a `pull_request_update` that readies a PR or requests a
+reviewer, a `pull_request_create` that isn't a draft, and a
+`pull_request_respond` that comments on the PR instead of in a thread. After a merge,
+`hooks/merge-notify.py` logs it to `~/.local/state/agent-merges.log` and sends
+you a Telegram message through Hermes. Subagents, FirstMate crews and T3's
+delegated children never hold the grant.
+
+The gate has limits. The agent it checks writes the verdict file itself, so
+the check proves a verdict was recorded, not that a reviewer wrote it. A T3
+scheduled prompt or a `t3_thread_send` message reaches the transcript as a
+typed turn, so it can grant or revoke like you, and the guard knows a T3
+delegated child only by the "Act as the ... sub-agent for this task" opening
+T3 gives its first turn. The guard's block on writing the transcripts in
+`~/.claude/projects` reads commands, so a script file or a symlink gets past
+it.
 
 A draft PR's body lists the work, one line per change, plus the `STOP:` text
 when a run stopped and a line for each gate that failed or was skipped. No
@@ -1145,21 +1440,77 @@ through `hooks/worktree.sh`, and FirstMate's crews use treehouse's
 reaches GitHub, and so the laptop, only when its branch is pushed.
 
 Finished worktrees stay, so a follow-up thread can pick one up, and clean up
-after themselves. `~/.local/bin/worktree-ttl` runs daily at 04:17 and removes
-a worktree in `~/worktrees` once it has gone 14 days unused (no edits, commits
-or Claude Code session there; an edit to a file the repo ignores counts too,
-apart from caches, environments and build output) and nothing in it would be
-lost: never one with an open PR, unpushed commits, commits only its reflog
-holds, uncommitted work, a running process or a lock
-(`git worktree lock --reason "keep: <why>"` keeps one). A merged branch goes
-with its worktree. A clone of another repo there is judged the same way, and
-goes only when each of its branches is merged, or pushed with no open PR, and
-it holds no stash. It goes to the Trash, not deleted, and `git worktree lock`
-doesn't apply to a clone: an open draft PR keeps one. The job never fetches,
-prunes, gc's or uses `--force`. It logs to `~/Library/Logs/worktree-ttl/`, and
-anything it can't decide, such as a moved or broken worktree, goes in
-`attention.txt` there. T3's and FirstMate's worktrees are left to them.
+after themselves. `~/.local/bin/worktree-ttl` runs daily at 04:17 over
+`~/worktrees` and `~/.t3/worktrees` and removes a worktree once it has gone
+unused for long enough: a day once its work has landed (its tip is in the
+default branch, or a merged PR holds it, under that branch's name or
+another's), 14 days for the rest. Landed work that holds a file the repo
+ignores, other than caches, environments, build output or an unchanged seed
+copy, such as notes or a database, waits the 14 days too. Use is an edit, a commit or a Claude Code
+session there; an edit to a file the repo ignores counts too, apart from
+caches, environments and build output.
+
+It removes one only when nothing in it would be lost: never one with an open
+PR, unpushed commits that no merged PR holds, commits only its reflog holds,
+uncommitted work, a running process or a lock
+(`git worktree lock --reason "keep: <why>"` keeps one). And at any age it
+keeps one that something still holds:
+
+- an open T3 thread (not settled, snoozed included) that started before the
+  worktree's last use, in the same project. A thread in a project that is no
+  Git repo, such as `src` or scratch, holds any repo's worktrees, and any
+  thread holds one whose main checkout is in no project;
+- an open thread that runs in it, or on its branch in the same project, or
+  whose messages name its path, its branch (a name with a `/` or a `-`) or a
+  merged PR that landed it, whatever the dates;
+- a pending step: a `cd` into it, in a Markdown file (`.md` or `.markdown`)
+  under `~/agent-drafts` or in an orchestrate run's `gates.md`.
+
+The job reads these again right before a removal when they are 5 minutes
+old. Settling a thread, or deleting a step that is done, lets go. When T3
+can't answer, or a step outside `~/agent-drafts` can't be read, the job
+removes nothing and says so in `attention.txt`; a file or folder under
+`~/agent-drafts` it can't read holds nothing and gets one line there.
+
+Branches stay when their worktrees go, so a follow-up thread, or T3 itself,
+can check one out again. A clone of another repo in `~/worktrees` is held the
+same way, waits the 14 days even when merged, and goes only when each of its
+branches is merged, or pushed with no open PR, and it holds no stash. It goes
+to the Trash, not deleted, and `git worktree lock` doesn't apply to a clone:
+an open draft PR keeps one. A clone in `~/.t3/worktrees` is never touched,
+and FirstMate's worktrees are left to it. The job never fetches, prunes, gc's
+or uses `--force`. It logs to `~/Library/Logs/worktree-ttl/`, where each KEEP
+line says what holds it, and anything it can't decide, such as a moved or
+broken worktree, goes in `attention.txt` there.
 `launchctl print gui/$(id -u)/com.carlosetejada.worktree-ttl` shows it loaded.
+
+### The storage job
+
+Hermes's Storage watch cron job runs `~/.hermes/scripts/storage-watch.sh`
+every 3 hours, with no model, for what worktree cleanup doesn't free. Create
+it with the command in [section 9](#9-scheduled-jobs); the apply only
+installs the script. While Colima runs (the job never starts, stops or restarts it),
+it cuts Docker's build cache down to 15 GB and trims the Docker disk, so the
+space Docker frees comes back to macOS. Colima's own weekly trim never reaches
+that disk. Images, containers, volumes and Colima's config are left alone.
+
+Then, whatever the upkeep did, the script prints one message, which Bree
+sends to Telegram, when free space is under 50 GiB, or the per-user temp
+folder (`getconf DARWIN_USER_TEMP_DIR`) or `~/agent-drafts` is over 20 GiB,
+naming each with its size. A step that failed is a line in the same message
+that names the step; what the tool said is only in the log. A new condition,
+a different failed step included, goes at once and the same ones at most once
+in 24 hours. A message counts as sent once it is recorded, just before it
+prints; when it can't be recorded, as on a full disk, it says it may repeat.
+The script exits 0 unless it can't run
+at all, which Hermes reports as a failed job. The job deletes nothing on the
+Mac: what to delete is yours to decide. It logs to
+`~/Library/Logs/storage-watch/`.
+`bash ~/.hermes/scripts/storage-watch.sh --dry-run` prints the sizes and the
+message it would send and changes nothing, and `hermes cron list` shows the
+job. The `storage-watch` skill lets Bree answer from the same dry run and
+logs, and run the job when you ask; it never deletes anything or touches
+Colima.
 
 ### FirstMate
 
@@ -1181,10 +1532,14 @@ Desktop on either Mac.
 ### Claude Code on the mini
 
 - **Process:** t3-pstack routes, through poteto-mode, and is the only plugin
-  whose session hook steers the work. Its hook also loads in plain `claude`
-  runs outside T3; start one with
+  whose session hook steers the work. The repo's `hooks/route-reminder.sh`
+  adds `~/.claude/routing.md`'s route card to every message, so deep work
+  goes through poteto-mode by default ([Routing](#routing)). Claude Code
+  reads `~/.codex/AGENTS.md` and then its own rules,
+  `~/.claude/claude-rules.md`; Codex reads only AGENTS.md. Both hooks also load in plain
+  `claude` runs outside T3; start one with
   `claude --settings '{"enabledPlugins":{"t3-pstack@t3-pstack":false}}'` to
-  leave it out.
+  leave t3-pstack out, and with a message starting `--` to skip the routing.
 - **superpowers**, as a skill library t3-pstack and the agents call by name:
   its test-first features, its plans, its debugging material. It comes from a
   local marketplace in `~/.local/share/claude-plugins/sp-gated`, unchanged
@@ -1206,16 +1561,12 @@ Desktop on either Mac.
   auditor, property-based-testing, mutation-testing and
   spec-to-code-compliance. No pstack. No claude.ai connectors or synced
   plugins.
-- **`/go <task>`:** your own command, from `home/dot_claude/skills/go`. It
-  sends big tasks to poteto-mode and runs small ones in the thread with no
-  subagents, calling superpowers' test-first, debugging and verification
-  skills, deslop and a low-level `/code-review`, through to a draft PR. Type
-  `/go` alone to see the steps and the table. Claude never starts it on its
-  own.
 - **Skills copied in under their licences:** a subset of Matt Pocock's
   (grill-me, to-spec and the architecture ones), HumanLayer's research, plan
   and implement set (`rpi-`), GitHub's Actions hardening review and
-  i-have-adhd. Four review agents from ECC (`ecc-`). See `LICENSES/`.
+  i-have-adhd. Four review agents from ECC (`ecc-`). The adversarial reviewer
+  and four security packs from the Department of Internal Arguments, for
+  [Routing](#routing)'s adversarial pass. See `LICENSES/`.
 - **Downloaded at pinned commits,** because there is no licence to copy them
   under: the OpenSCAD skill with BOSL2 (outside `~/Documents`, which can hang
   T3 on a privacy prompt), and two of George Wang's skills (read-only log
@@ -1304,6 +1655,10 @@ Code loads none of the account's claude.ai connectors or synced plugins.
 
 **macOS, Git and the repos**
 
+- **Bree says the mini's storage needs a look:** the message names what is
+  over its limit and any step that failed. `du -hd 1` on that folder shows
+  what filled it, and `~/Library/Logs/storage-watch/storage-watch.log` what
+  Colima's upkeep did ([The storage job](#the-storage-job)).
 - **Screen Sharing is "not permitted":** turn it off and on in System
   Settings ([Remote Login and Screen Sharing](#remote-login-and-screen-sharing)).
 - **Screen Sharing shows a tiny or black screen:** plug in the dummy HDMI
@@ -1336,7 +1691,6 @@ Done by hand on the mini first, then to be brought in here:
   on it would replace the template with a copy of the mini's file); and its
   marketplace, plugin and hook-trust entries in `~/.codex/config.toml`, which
   chezmoi doesn't manage, so `chezmoi diff` never shows them.
-- `~/.config/t3-pstack/models.md` as a managed file.
 - A `modify_` template for `~/.hermes/config.yaml` that merges only the keys
   set here: `approvals`, `auth.adopt_external_logins`,
   `agent.disabled_toolsets`, `streaming`, `display.platforms.telegram`,

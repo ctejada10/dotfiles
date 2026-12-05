@@ -1,0 +1,60 @@
+{{- if eq .role "laptop" -}}
+#!/bin/bash
+# The laptop's ~/Downloads shows what the mini's Hazel sorted, with one link
+# per folder it keeps files in on Dropbox (the mini's settings.toml names
+# them). Media bound for the server waits in the mini's upload queue, off
+# Dropbox, so it gets no link. The first run moves whatever ~/Downloads held
+# to the Trash; after that a run only puts back a missing link.
+
+set -uo pipefail
+SCRIPT="downloads-links"
+{{ template "script-lib.sh" . }}
+
+downloads="$HOME/Downloads"
+dropbox="$HOME/Library/CloudStorage/Dropbox"
+marker="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/downloads-cleared"
+links=(
+  "Images=$dropbox/media/images"
+  "Videos=$dropbox/media/video"
+  "Documents=$dropbox/documents"
+  "Work Orders=$dropbox/documents/karejucar/work-orders"
+)
+
+if [ ! -d "$dropbox" ]; then
+  say "Dropbox isn't set up yet; ~/Downloads waits for the next apply"
+  exit 0
+fi
+mkdir -p "$downloads"
+
+if [ ! -e "$marker" ]; then
+  # Without access to ~/Downloads (macOS privacy, or over SSH) the folder
+  # would look empty, and the marker would skip the clearing for good.
+  if ! timeout_run 10 ls -A "$downloads" >/dev/null 2>&1; then
+    warn "can't read ~/Downloads; it's cleared on the next apply that can"
+    exit 0
+  fi
+  shopt -s nullglob dotglob
+  items=("$downloads"/*)
+  shopt -u nullglob dotglob
+  if [ ${#items[@]} -gt 0 ]; then
+    if ! trash "${items[@]}"; then
+      warn "couldn't move everything in ~/Downloads to the Trash; trying again on the next apply"
+      exit 0
+    fi
+    say "moved ${#items[@]} item(s) from ~/Downloads to the Trash"
+  fi
+  mkdir -p "$(dirname "$marker")" && touch "$marker"
+fi
+
+for pair in "${links[@]}"; do
+  name=${pair%%=*} target=${pair#*=} link="$downloads/$name"
+  [ "$(readlink "$link" 2>/dev/null)" = "$target" ] && continue
+  if [ -e "$link" ] && [ ! -L "$link" ]; then
+    warn "$link is not a link; left alone"
+    continue
+  fi
+  rm -f "$link"
+  ln -s "$target" "$link" && say "linked ~/Downloads/$name to $target"
+done
+exit 0
+{{ end -}}

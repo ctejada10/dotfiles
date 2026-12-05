@@ -25,9 +25,11 @@ shared:
 per_host:
   dor-lomin: []
   # Rivendell's deploy runs rivendell.py with the system Python, which needs
-  # click.
+  # click. unzip unpacks 1Password's CLI. restic runs its backup.
   rivendell:
     - python3-click
+    - restic
+    - unzip
   esgaroth: []
 
 # Installed only where the release packages them: Ubuntu 24.04 and later,

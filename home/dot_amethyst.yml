@@ -1,0 +1,236 @@
+# Amethyst, the laptop's tiling window manager: Carlos's fork,
+# ctejada10/Amethyst, which run_after_25-amethyst.sh installs. Amethyst reads
+# ~/.amethyst.yml before ~/.config/amethyst/amethyst.yml, and either overrides
+# its settings window. After an edit, restart Amethyst with ⌥⌃/.
+#
+# Window keys live in the ⌥⌃ layer (mod1); ⇧ adds the second action in the
+# same family (mod2). ⌘ stays macOS's, ⌥ Raycast's and Hyper the app
+# launcher's. A command left out of this file isn't unbound: Amethyst falls
+# back to its built-in key with these modifiers, so every command that has
+# one and isn't used here is set to false.
+#
+# Center, Grid, BSP and Tall are custom layouts, in ~/Library/Application
+# Support/Amethyst/Layouts/; Floating is Amethyst's own. The fork gives each
+# Space its layout by the Space's number and the kind of display it's on
+# (space-layouts), and keeps a layout picked by hand for that pair from then
+# on, across restarts. ⌥⌃I shows the layout HUD.
+
+mod1:
+  - option
+  - control
+
+mod2:
+  - option
+  - control
+  - shift
+
+# The layouts the keys and cycle-layout pick from, in cycle order.
+layouts:
+  - center
+  - grid
+  - bsp-left
+  - tall-left
+  - floating
+
+# Each Space's layout until one is picked by hand, by Space number from 1, on
+# the laptop's own display (built-in) and on any other (external). A Space
+# past the end of its list floats.
+space-layouts:
+  built-in: [center, grid, tall-left, tall-left, floating]
+  external: [center, bsp-left, tall-left, tall-left, floating]
+
+# The app whose window takes the main pane on each Space, by number from 1, on
+# any display. Swapping another app into the main pane by hand (⌥⌃↩) hands that
+# Space its own order until Amethyst restarts.
+space-main-windows:
+  - app.zen-browser.zen
+  - com.apple.MobileSMS
+  - com.t3tools.t3code
+  - md.obsidian
+
+# Layouts ######################################################################
+
+select-center-layout:
+  mod: mod1
+  key: d
+
+select-grid-layout:
+  mod: mod1
+  key: v
+
+select-bsp-left-layout:
+  mod: mod1
+  key: b
+
+select-tall-left-layout:
+  mod: mod1
+  key: t
+
+select-floating-layout:
+  mod: mod1
+  key: f
+
+cycle-layout:
+  mod: mod1
+  key: space
+
+cycle-layout-backward:
+  mod: mod2
+  key: space
+
+expand-main:
+  mod: mod1
+  key: '='
+
+shrink-main:
+  mod: mod1
+  key: '-'
+
+# Focus and order ##############################################################
+
+focus-ccw:
+  mod: mod1
+  key: j
+
+focus-cw:
+  mod: mod1
+  key: k
+
+focus-main:
+  mod: mod1
+  key: m
+
+swap-main:
+  mod: mod1
+  key: enter
+
+swap-ccw:
+  mod: mod2
+  key: j
+
+swap-cw:
+  mod: mod2
+  key: k
+
+# Spaces #######################################################################
+# Amethyst moves a window by pressing macOS's own Switch to Desktop shortcut,
+# so these need it on for that Space. The settings script turns on ⌃1–⌃4 for
+# Desktops 1–4 and ⌃9 for Desktop 5.
+
+throw-space-left:
+  mod: mod2
+  key: h
+
+throw-space-right:
+  mod: mod2
+  key: l
+
+throw-space-1:
+  mod: mod2
+  key: '1'
+
+throw-space-2:
+  mod: mod2
+  key: '2'
+
+throw-space-3:
+  mod: mod2
+  key: '3'
+
+throw-space-4:
+  mod: mod2
+  key: '4'
+
+throw-space-5:
+  mod: mod2
+  key: '9'
+
+follow-space-thrown-windows: true
+
+# Tiling #######################################################################
+
+toggle-float:
+  mod: mod1
+  key: q
+
+toggle-tiling:
+  mod: mod1
+  key: '.'
+
+reevaluate-windows:
+  mod: mod1
+  key: ','
+
+# Amethyst #####################################################################
+
+display-current-layout:
+  mod: mod1
+  key: i
+
+relaunch-amethyst:
+  mod: mod1
+  key: '/'
+
+# Off: built-in keys that would otherwise come back ############################
+
+select-tall-layout: false
+select-wide-layout: false
+select-fullscreen-layout: false
+select-column-layout: false
+increase-main: false
+decrease-main: false
+focus-screen-ccw: false
+focus-screen-cw: false
+focus-screen-1: false
+focus-screen-2: false
+focus-screen-3: false
+focus-screen-4: false
+focus-screen-5: false
+throw-screen-1: false
+throw-screen-2: false
+throw-screen-3: false
+throw-screen-4: false
+throw-screen-5: false
+swap-screen-ccw: false
+swap-screen-cw: false
+throw-space-6: false
+throw-space-7: false
+throw-space-8: false
+throw-space-9: false
+throw-space-10: false
+toggle-focus-follows-mouse: false
+
+# Behaviour ####################################################################
+
+# Off: the fork shows its layout HUD only on ⌥⌃I, whatever these say, and
+# never on a layout or Space change.
+enables-layout-hud: false
+enables-layout-hud-on-space-change: false
+
+floating:
+  - com.apple.finder
+  - com.apple.systempreferences
+  - com.apple.FaceTime
+  - com.apple.mobilephone
+floating-is-blacklist: true
+# App windows tile whatever their size, so a 594 x 627 Mimestream message
+# tiles. Pop-ups float instead: a window with no close, minimize, zoom or
+# full-screen button, such as Beeper's media preview, is one (the fork's
+# float-buttonless-windows).
+float-small-windows: false
+float-buttonless-windows: true
+
+window-margins: true
+window-margin-size: 8
+smart-window-margins: false
+window-resize-step: 5
+
+mouse-follows-focus: false
+focus-follows-mouse: false
+mouse-swaps-windows: true
+mouse-resizes-windows: true
+
+# Off: the fork keeps which layout each Space is on by itself, saved on every
+# change. This would only bring back the layouts' own state, such as the main
+# window's width, as Amethyst last saved it on a clean quit.
+restore-layouts-on-launch: false

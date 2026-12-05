@@ -1,0 +1,15 @@
+# Written by the dotfiles playbook. The code is that of the commit the
+# containers run, through rivendell-warden, so it changes with each apply.
+# Skipped until a deploy brings warden/warden.py in.
+[Unit]
+Description=rivendell-warden, Rivendell's update window
+ConditionPathExists={{ deploy_repo }}/warden/warden.py
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/usr/local/bin/rivendell-warden tick
+# Two reads of Plex 90 seconds apart, then an apply through deploy-gate,
+# which waits 10 seconds for its lock, pulls images and waits up to 10 minutes
+# for the containers.
+TimeoutStartSec=1h
