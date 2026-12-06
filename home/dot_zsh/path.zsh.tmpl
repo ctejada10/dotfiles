@@ -1,11 +1,12 @@
 # Sourced by ~/.zshenv for every shell, and again by ~/.zprofile, because on
 # macOS /etc/zprofile runs path_helper in between and moves the system paths
 # back in front. ~/.local/bin goes first: Claude Code, T3 and Hermes install
-# there.
+# there. ~/.cargo/bin holds what `cargo install` builds.
 
 typeset -gU path PATH
 path=(
   $HOME/.local/bin
+  $HOME/.cargo/bin
 {{- if .isMac }}
   /opt/homebrew/bin
   /opt/homebrew/sbin
