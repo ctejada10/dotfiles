@@ -59,3 +59,15 @@ pins:
     files:
       home/dot_claude/skills/council/SKILL.md: 91cab56e85ca2ce2920961b50931573890e0513adbc5a60b33969b1e2501251c
       home/dot_claude/skills/sol-loop/SKILL.md: 1db1eb4c4a156ee666070e9a12623d520cd1bd9b19c3fc21003fe5a440ba0b10
+  # Amethyst on the laptop: Carlos's fork, from its GitHub release, which
+  # run_after_25-amethyst.sh installs into /Applications. The tag is the
+  # release's, v<upstream version>-ct.<N> such as v0.25.0-ct.1, and the app
+  # carries it in its Info.plist as AmethystForkTag. PLACEHOLDER until the
+  # fork's first release: the installer then says so and installs nothing.
+  # To update, take the tag, and the sha256 from the log of the fork's
+  # release job; check that it matches the release's Amethyst.zip.sha256,
+  # then change both lines here.
+  amethyst:
+    repo: ctejada10/Amethyst
+    tag: v0.25.0-ct.10
+    sha256: 15ae298155fd55622fb7589e1b9294b7c8d8093d967a0fc23d91537932dc8592

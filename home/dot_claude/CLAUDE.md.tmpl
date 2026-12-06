@@ -51,6 +51,14 @@
   command or output that proves it's done. A live check that sends, posts or writes is still
   proposed as one item first.
 
+## Models
+- Sessions run `opusplan`: Opus while in plan mode, Sonnet for the work. Plan first for
+  anything that spans several files or needs a design choice.
+- On Sonnet, hand the problem to the opus-escalation agent when the same failure survives
+  two fix attempts, or before an architecture, concurrency, auth or security decision. Give
+  it what you tried and what you saw, then follow its plan.
+- Use repo-scout only for narrow lookups. Never for "find every caller", audits or debugging.
+
 ## Local tools
 - Nothing is on PATH in the Python repos. Everything runs through `uv run`.
 - Financial queries go through `monarch --read-only --json` (`--from`/`--to` for a range).

@@ -3,8 +3,8 @@
 # Kept in the dotfiles repo (home/dot_local/share/dotfiles/t3-pstack/models.md) and linked from ~/.config/t3-pstack/models.md. Change it there, never with /t3-pstack:setup-pstack. tests/check-model-sheet.sh checks it.
 # defaults: 3
 # budget: medium (high)
-feature, refactoring: claudeAgent/claude-opus-5-5 effort=high
-bug-fix: claudeAgent/claude-opus-5-5 effort=high
+feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high
+bug-fix: claudeAgent/claude-sonnet-5-5 effort=high
 perf-issue: claudeAgent/claude-opus-5-5 effort=high
 hillclimb: claudeAgent/claude-opus-5-5 effort=high
 judgment and prose: claudeAgent/claude-opus-5-5 effort=high

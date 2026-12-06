@@ -67,7 +67,7 @@ out="$(run rivendell-backup recover)"
 
 section "the units run them"
 for unit in rivendell-warden.service rivendell-backup.service rivendell-backup-check.service \
-  rivendell-backup-recover.service; do
+  rivendell-backup-freshness.service rivendell-backup-recover.service; do
   exec_lines=$(grep -E '^Exec' "$templates/$unit.j2")
   direct=$(grep -F '{{ deploy_repo }}' <<< "$exec_lines")
   [ -n "$exec_lines" ] && [ -z "$direct" ] && pass "$unit runs no script from the checkout directly" \
@@ -76,9 +76,16 @@ done
 grep -q '^ExecStart=/usr/local/bin/rivendell-warden tick$' "$templates/rivendell-warden.service.j2" \
   && pass "the warden's unit ticks through rivendell-warden" \
   || fail "the warden's unit ticks through rivendell-warden" "$(grep '^Exec' "$templates/rivendell-warden.service.j2")"
-for unit in rivendell-backup.service rivendell-backup-check.service rivendell-backup-recover.service; do
+for unit in rivendell-backup.service rivendell-backup-check.service rivendell-backup-freshness.service \
+  rivendell-backup-recover.service; do
   bad=$(grep -E '^Exec' "$templates/$unit.j2" | grep -v '=/usr/local/bin/rivendell-backup ')
   [ -z "$bad" ] && pass "$unit goes through rivendell-backup" || fail "$unit goes through rivendell-backup" "$bad"
 done
+grep -qx 'ExecStart=/usr/local/bin/rivendell-backup freshness' "$templates/rivendell-backup-freshness.service.j2" \
+  && pass "the freshness unit runs rivendell-backup freshness" \
+  || fail "the freshness unit runs rivendell-backup freshness" "$(grep '^Exec' "$templates/rivendell-backup-freshness.service.j2")"
+grep -q '^Persistent=true$' "$templates/rivendell-backup-freshness.timer.j2" \
+  && pass "a freshness check missed while the server was down runs at boot" \
+  || fail "a freshness check missed while the server was down runs at boot" "$(cat "$templates/rivendell-backup-freshness.timer.j2")"
 
 summary

@@ -2,12 +2,18 @@
 # personal-backup's settings, written by chezmoi from home/.chezmoidata
 # (personal.yaml for what it keeps, keys.yaml for the key). RECIPIENT is the
 # personal age key's public half; the private half stays in 1Password, where
-# a restore reads it.
+# a restore reads it. Until the post-quantum key's public half is in
+# keys.yaml, the previous key's.
+{{- $key := .age }}
+{{- if not .age.public }}{{ $key = .age.previous }}{{ end }}
 REPOS={{ .personal.repos | join " " }}
 DATA={{ .personal.data | join " " }}
-RECIPIENT={{ .age.public }}
-KEY_ITEM={{ .age.item }}
+RECIPIENT={{ $key.public }}
+KEY_ITEM={{ $key.item }}
 KEY_VAULT={{ .age.vault }}
 KEY_FIELD={{ .age.field }}
+{{- if .age.public }}
+PREVIOUS_KEY_ITEM={{ .age.previous.item }}
+{{- end }}
 KEEP=8
 {{ end -}}

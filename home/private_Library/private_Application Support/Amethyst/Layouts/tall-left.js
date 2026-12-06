@@ -1,7 +1,6 @@
 // Tall layout for Amethyst, layout key "tall-left": the main window on the
-// left at full height, the rest stacked in equal rows on the right. It does
-// what Amethyst's own tall does, as a custom layout so it can report itself
-// in the log like the others. Amethyst finds it by its file name in
+// left at full height, the rest stacked in equal rows on the right, as
+// Amethyst's own tall does. Amethyst finds it by its file name in
 // ~/Library/Application Support/Amethyst/Layouts/ when it starts.
 // ⌥⌃= and ⌥⌃- widen and narrow the main window, and dragging its edge does too.
 const STEP = 0.05;
@@ -9,12 +8,6 @@ const MIN_RATIO = 0.2;
 const MAX_RATIO = 0.8;
 
 const clamp = (ratio) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio));
-
-// Each arrangement is written to Amethyst's log, which Hammerspoon reads to
-// know the layout of every Space: ~/.hammerspoon/amethyst-hud.lua.
-const report = (layout, screenFrame) => console.log("amethyst-hud " + JSON.stringify({
-    layout, x: screenFrame.x, y: screenFrame.y, w: screenFrame.width, h: screenFrame.height
-}));
 
 function layout() {
     return {
@@ -32,7 +25,6 @@ function layout() {
         },
         recommendMainPaneRatio: (ratio, state) => ({ ...state, mainPaneRatio: clamp(ratio) }),
         getFrameAssignments: (windows, screenFrame, state) => {
-            report("tall-left", screenFrame);
             const frames = {};
             if (windows.length === 0) return frames;
             if (windows.length === 1) {

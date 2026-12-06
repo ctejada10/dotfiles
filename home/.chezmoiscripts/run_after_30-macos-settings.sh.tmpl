@@ -280,6 +280,40 @@ else
   warn "couldn't turn on restart after freeze; the next attended apply tries again"
   SKIPPED=$((SKIPPED + 1))
 fi
+
+###############################################################################
+# SSH key exchange                                                            #
+###############################################################################
+
+# kex.yaml's order, post-quantum first, less what this Mac's OpenSSH doesn't
+# know: ssh and sshd refuse a name they don't know. ~/.ssh/config includes the
+# file from its Host * block, and the mini's sshd drop-in below uses the same
+# list. Written here, not by the config's template, because templates may run
+# nothing but scutil. The Brewfile adds no ssh, so /usr/bin/ssh is the one used.
+kex_known=$(/usr/bin/ssh -Q kex 2>/dev/null)
+kex=""
+for k in {{ .kex | join " " }}; do
+  grep -qxF -- "$k" <<< "$kex_known" && kex="${kex:+$kex,}$k"
+done
+kexconf="$HOME/.ssh/kex.conf"
+kexconf_want="# Written by the dotfiles' macos-settings script from kex.yaml.
+KexAlgorithms $kex"
+if [ -z "$kex" ]; then
+  warn "ssh -Q kex lists none of kex.yaml's key exchanges, so $kexconf stays as it is"
+  SKIPPED=$((SKIPPED + 1))
+elif [ "$(cat "$kexconf" 2>/dev/null)" = "$kexconf_want" ] && [ "$(stat -f %Lp "$kexconf")" = 644 ]; then
+  UNCHANGED=$((UNCHANGED + 1))
+elif [ "$CHECK" = 1 ]; then
+  say "would set SSH key exchange to $kex"; CHANGED=$((CHANGED + 1))
+# Whole or not at all, and never group-writable, which ssh refuses: either
+# would stop ssh reaching any host.
+elif kextmp=$(mktemp "$HOME/.ssh/.kex.conf.XXXXXX") && printf '%s\n' "$kexconf_want" > "$kextmp" \
+     && chmod 644 "$kextmp" && mv -f "$kextmp" "$kexconf"; then
+  say "set SSH key exchange to $kex"; CHANGED=$((CHANGED + 1))
+else
+  [ -z "${kextmp:-}" ] || rm -f "$kextmp"
+  warn "FAILED to write $kexconf"; FAILED=$((FAILED + 1))
+fi
 {{- if .isAgent }}
 
 ###############################################################################
@@ -430,6 +464,10 @@ only_me screensharing "Screen Sharing"
 # the client's keys. TCP forwarding stays on for local forwards only, so
 # ssh -L can still reach Screen Sharing on localhost:5900. No Port or
 # ListenAddress: launchd owns the socket and sshd ignores both.
+#
+# Key exchange is $kex, from the SSH section above. Apple ships ssh and sshd
+# from the same OpenSSH, so what ssh -Q lists is what sshd knows. With none,
+# the line is left out and sshd keeps Apple's default.
 keyonly=/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf
 keyonly_want="# Written by the dotfiles' macos-settings script: keys only, $me only.
 PasswordAuthentication no
@@ -443,9 +481,15 @@ ClientAliveCountMax 2
 AllowTcpForwarding local
 AllowAgentForwarding no
 AllowUsers $me"
+[ -z "$kex" ] || keyonly_want="$keyonly_want
+KexAlgorithms $kex"
 keyonly_now=$(cat "$keyonly" 2>/dev/null)
 keyonly_mode=$(stat -f '%Su:%Sg %Lp' "$keyonly" 2>/dev/null)
 keyonly_in=0
+# A file that differs only in its KexAlgorithms line, or in having one, is
+# key-only already: only its key exchange is out of date, so the checks below
+# still run on it.
+[ "$(grep -v '^KexAlgorithms ' <<< "$keyonly_now")" = "$(grep -v '^KexAlgorithms ' <<< "$keyonly_want")" ] && keyonly_in=1
 if [ "$keyonly_now" = "$keyonly_want" ]; then
   # The right lines, so sshd is key-only. Owner and mode count too: sshd
   # doesn't check them, and whoever can write the file can change its settings.
@@ -472,7 +516,11 @@ elif ! listening 22 || ! ls /etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1; then
 elif [ "$CHECK" = 1 ]; then
   say "would make SSH key-only"; CHANGED=$((CHANGED + 1))
 elif ! can_root; then
-  warn "SSH still takes passwords: making it key-only needs sudo. The next attended apply does it."
+  if [ "$keyonly_in" = 1 ]; then
+    warn "SSH is key-only, but setting its key exchange to $kex needs sudo. The next attended apply does it."
+  else
+    warn "SSH still takes passwords: making it key-only needs sudo. The next attended apply does it."
+  fi
   SKIPPED=$((SKIPPED + 1))
 else
   staged=$(mktemp)
@@ -633,19 +681,32 @@ else
   warn "FAILED to set the keyboard shortcuts"; FAILED=$((FAILED + 1))
 fi
 
+# "Displays have separate Spaces" off. The laptop runs in clamshell, one screen
+# at a time, and with separate Spaces an undock hands the desktops from one
+# screen to the other: macOS then drops some windows on Desktop 1, such as
+# Beeper, Messages and Mimestream from Desktop 2. Shared Spaces have nothing to
+# hand over. macOS reads the setting only at login.
+spans_before=$(defaults read com.apple.spaces spans-displays 2>/dev/null || true)
+defaults_set com.apple.spaces spans-displays bool true
+if [ "$CHECK" != 1 ] && [ "$spans_before" != 1 ] \
+   && [ "$(defaults read com.apple.spaces spans-displays 2>/dev/null)" = 1 ]; then
+  say "log out and back in for shared Spaces to take effect"
+fi
+
 # Five Spaces on the main display, the ones those keys reach. macOS lists them
 # in com.apple.spaces but makes them only through Mission Control, so missing
 # ones are added with its add button. That needs this terminal allowed under
 # System Settings > Privacy & Security > Accessibility; without it, the apply
 # says so and the next one tries again. Extra Spaces are left alone.
+# space-pins.py, which also pins apps to them, counts the desktops, so both
+# read the same display.
+pins_py=$(cat <<'PY'
+{{ template "space-pins.py" . }}
+PY
+)
 spaces_wanted=5
 spaces_count() {
-  defaults export com.apple.spaces - 2>/dev/null | /usr/bin/python3 -I -c 'import plistlib, sys
-try: d = plistlib.loads(sys.stdin.buffer.read())
-except Exception: print(1); sys.exit()
-mons = d.get("SpacesDisplayConfiguration", {}).get("Management Data", {}).get("Monitors", [])
-spaces = next((m["Spaces"] for m in mons if m.get("Spaces")), [])
-print(max(1, sum(1 for s in spaces if s.get("type", 0) == 0)))'
+  defaults export com.apple.spaces - 2>/dev/null | /usr/bin/python3 -I -c "$pins_py" count 2>/dev/null || echo 1
 }
 spaces=$(spaces_count)
 if [ "$spaces" -ge "$spaces_wanted" ]; then
@@ -678,6 +739,34 @@ APPLESCRIPT
     SKIPPED=$((SKIPPED + 1))
   fi
 fi
+
+# Apps pinned to Spaces by number, in space-pins.py. macOS keeps each pin as
+# its desktop's UUID, and a desktop removed and added again gets a new one, so
+# a pin can point at a desktop that's gone; on a display change macOS then
+# puts the app on Desktop 1. The pins are worked out again on every apply
+# from the desktops as they are, and the Dock restarts only when one changed.
+spaces_plist=$(defaults export com.apple.spaces - 2>/dev/null) \
+  || spaces_plist='<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>'
+if ! pins_new=$(printf '%s' "$spaces_plist" | /usr/bin/python3 -I -c "$pins_py" 2>&1); then
+  warn "skipped pinning apps to Spaces: $pins_new. The next apply pins them."
+  SKIPPED=$((SKIPPED + 1))
+elif [ -z "$pins_new" ]; then
+  UNCHANGED=$((UNCHANGED + 1))
+elif [ "$CHECK" = 1 ]; then
+  say "would pin apps to Spaces 1-4"; CHANGED=$((CHANGED + 1))
+else
+  pins_args=()
+  while IFS='=' read -r app desktop; do pins_args+=("$app" "$desktop"); done <<< "$pins_new"
+  left=""
+  if defaults write com.apple.spaces app-bindings -dict "${pins_args[@]}" \
+     && left=$(defaults export com.apple.spaces - | /usr/bin/python3 -I -c "$pins_py" 2>&1) && [ -z "$left" ]; then
+    say "pinned apps to Spaces 1-4"; CHANGED=$((CHANGED + 1))
+    TOUCHED_DOMAINS="${TOUCHED_DOMAINS}com.apple.spaces "
+  else
+    warn "FAILED to pin apps to Spaces${left:+, still to change: $left}"; FAILED=$((FAILED + 1))
+  fi
+fi
+
 {{- end }}
 
 restart_touched

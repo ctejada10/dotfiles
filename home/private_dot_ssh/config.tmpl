@@ -61,6 +61,10 @@ Host *
   ForwardAgent no
   ServerAliveInterval 60
   UpdateHostKeys no
+
+  # Key exchange, post-quantum first: the macOS settings script writes this
+  # from kex.yaml and what this ssh knows. ssh skips an Include that isn't there.
+  Include ~/.ssh/kex.conf
 {{- if eq .role "laptop" }}
 
 # 1Password's agent holds the keys. Its approval prompt appears on this Mac's

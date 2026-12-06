@@ -44,7 +44,7 @@ catches() {
   sed "s|$from|$to|" "$sheet" > "$tmp/sheet"
   if [ -n "$(problems "$tmp/sheet")" ]; then pass "$label"; else fail "$label"; fi
 }
-catches "an xhigh effort" 'bug-fix: claudeAgent/claude-opus-5-5 effort=high' 'bug-fix: claudeAgent/claude-opus-5-5 effort=xhigh'
+catches "an xhigh effort" 'bug-fix: claudeAgent/claude-sonnet-5-5 effort=high' 'bug-fix: claudeAgent/claude-sonnet-5-5 effort=xhigh'
 catches "a max effort" 'hillclimb: claudeAgent/claude-opus-5-5 effort=high' 'hillclimb: claudeAgent/claude-opus-5-5 effort=max'
 catches "Codex above medium" 'codex/gpt-6.2-sol reasoningEffort=medium' 'codex/gpt-6.2-sol reasoningEffort=high'
 catches "fastMode" 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high' 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high fastMode=true'

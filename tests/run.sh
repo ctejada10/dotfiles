@@ -40,6 +40,7 @@ run tests/hermes.sh
 run tests/personal-backup.sh
 run tests/amonsul-ssh.sh
 run tests/deploy-gate.sh
+run tests/deploy-age-key.sh
 run tests/rivendell-units.sh
 run tests/reboot-check.sh
 run tests/ansible.sh
@@ -47,6 +48,7 @@ run tests/apply-twice.sh
 run tests/zsh-baseline.sh
 run tests/ssh-completion.sh
 run tests/finder-view.sh
+run tests/downloads-links.sh
 
 if [ "$status" -eq 0 ]; then printf '\nall passed\n'; else printf '\nSOME FAILED\n'; fi
 exit "$status"

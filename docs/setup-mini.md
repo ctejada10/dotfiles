@@ -173,7 +173,10 @@ Remote Login is on, and only in an apply that can ask for sudo. It writes
 `/etc/ssh/sshd_config.d/010-dotfiles-keyonly.conf` and checks that the running
 sshd offers public keys alone. The same file allows 3 tries and 30 seconds to
 log in, drops a session after 10 silent minutes, turns agent forwarding off and
-keeps TCP forwarding to `ssh -L` alone. When the file changes and `sshd -t`
+keeps TCP forwarding to `ssh -L` alone. Its key exchange follows
+`home/.chezmoidata/kex.yaml`, post-quantum first, less what macOS's
+`ssh -Q kex` doesn't list. On both Macs the same apply writes that list to
+`~/.ssh/kex.conf`, which `~/.ssh/config` includes, so ssh offers it too. When the file changes and `sshd -t`
 passes, the apply restarts sshd; when `sshd -t` fails, the old file goes back.
 A hand-made `011-hardening-extra.conf` is removed once 010 sets everything it
 does. With Tailscale signed in, it also sets the mini's tailnet name to
@@ -674,11 +677,11 @@ medium, and on a missing role, which would run on t3-pstack's own defaults
    link into the repo's copy, and the next apply puts the repo's sheet back.
    Change the sheet in a PR to this repo instead.
 
-The sheet, as of 25 Nov 2026, under its comment lines:
+The sheet, as of 2 Dec 2026, under its comment lines:
 
 ```
-feature, refactoring: claudeAgent/claude-opus-5-5 effort=high
-bug-fix: claudeAgent/claude-opus-5-5 effort=high
+feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high
+bug-fix: claudeAgent/claude-sonnet-5-5 effort=high
 perf-issue: claudeAgent/claude-opus-5-5 effort=high
 hillclimb: claudeAgent/claude-opus-5-5 effort=high
 judgment and prose: claudeAgent/claude-opus-5-5 effort=high
@@ -691,8 +694,13 @@ session hook: on
 
 Why each line:
 
-- **Opus writes everything.** Anthropic recommends Opus 5.5 as the daily
-  driver and Fable 5.2 only where Opus at higher effort still falls short.
+- **Sonnet builds features, refactors and bug fixes; Opus takes the rest.**
+  Sonnet 5.5 costs half of Opus 5.5 per token and matched it on scoped
+  coding tasks in independent tests, for far less spend. Its default effort
+  is high, so the sheet never raises it: past that, Opus at the same effort
+  does better for the money. Perf, hillclimb and judgment stay on Opus, and
+  `routing.md`'s Escalation moves a builder to Opus when Sonnet fails twice
+  or the work needs a design choice, then to Fable on its triggers.
   Fable may use at most half of the Claude plan's weekly limit and spends it
   fastest, so no single-model role names it. The rules allow it by name.
 - **Swarm workers on Sonnet**, as the rules say: bounded work at half
@@ -797,7 +805,8 @@ a different model family checking the result.
 
 | Job | Seat |
 | --- | --- |
-| Conductor, builders, judgment | Opus 5.5, high (the model sheet) |
+| Conductor, judgment, perf and hillclimb builders | Opus 5.5, high (the model sheet) |
+| Feature, refactoring and bug-fix builders | Sonnet 5.5, high (the model sheet), escalating to Opus |
 | Swarm workers, verification, the adversarial pass | Sonnet 5.5, high |
 | Chores: lookups, CI and log triage, summaries, mechanical edits | Codex Luna, medium, up to 4 per DEEP task |
 | A first spec or research draft | Codex Sol, medium, one per DEEP task |
@@ -808,7 +817,9 @@ a different model family checking the result.
 
 Neon holds the second-opinion seat that Gemini 4 Argon held in Theo's
 numbers; Neon replaced Argon on Google AI Pro and Ultra on 18 Nov 2026.
-Fable runs for a bug whose cause one Opus attempt didn't find, a perf or
+A Sonnet builder whose check still fails after two attempts, or whose work
+needs a design choice the plan left open, is redone by an Opus child with
+what the attempts found. Fable runs for a bug whose cause one Opus attempt didn't find, a perf or
 hillclimb task where Opus stalled, the first build of hard concurrency,
 safety or money design, and the arena's second runner. At most one Fable
 child per DEEP task, and never for reviews, fix rounds or chores. Fable may

@@ -3,7 +3,8 @@
 My Macs and servers, set up and kept in shape by [chezmoi](https://www.chezmoi.io).
 
 **Status:** the mini, amon-sul, runs from this repo. The laptop still runs the
-old tilde until its cutover, and no server has had the playbook yet.
+old tilde until its cutover. Rivendell runs the server playbook's deploy role,
+with its backup units.
 
 ## Machines
 
@@ -63,9 +64,9 @@ chezmoi init --apply --promptChoice role=server \
   cask whose download failed. `brew bundle --file=~/.local/share/chezmoi/Brewfile`
   does it by hand, App Store apps included. The shell sets
   `HOMEBREW_TILDE_ROLE`, which picks this Mac's part of the shared Brewfile.
-- `DOTFILES_CHECK=1 chezmoi apply` dry-runs the macOS settings and applies
-  everything else. To change nothing at all, run the rendered script on its
-  own, as the cutover's step 6 does.
+- `DOTFILES_CHECK=1 chezmoi apply` dry-runs the macOS settings and the
+  laptop's Amethyst install, and applies everything else. To change nothing
+  at all, run the rendered script on its own, as the cutover's step 6 does.
 
 ### When an installer changes the shell
 
@@ -97,6 +98,8 @@ a line that only adds it can go.
   in to), `keys.yaml` (public keys only), `repos.yaml`, `pins.yaml` and
   `fonts.toml`. The setup scripts are in `home/.chezmoiscripts/`.
 - `ansible/`: the server playbook.
+- `gmail/`: both Gmail accounts' filters and labels, as Apps Script, with
+  1Password references for anything personal. Not deployed by chezmoi.
 - `Brewfile`: both Macs' packages, one block per role.
 - `tests/`: the suite. `.githooks/`: the pre-commit hook.
 - `LICENSES/`: the licences of the skills copied in.

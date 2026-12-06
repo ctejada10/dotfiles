@@ -88,6 +88,7 @@ if [ -e "$T/op-fail" ]; then
   exit 1
 fi
 [ "\$1 \$2" = "item get" ] || exit 1
+if [ "\$3" = "test age key (classical)" ]; then grep '^$AGEKEY' "$T/oldkey.txt"; exit; fi
 grep '^$AGEKEY' "$T/key.txt"
 EOF
 # ls: with deny-ls there, listing the folder it names fails as macOS fails
@@ -119,12 +120,13 @@ PERSONAL_BACKUP_AGE="$T/bin/age"
 PERSONAL_BACKUP_OP="$T/bin/op"
 export PERSONAL_BACKUP_PATH PERSONAL_BACKUP_GIT PERSONAL_BACKUP_AGE PERSONAL_BACKUP_OP
 
-# The throwaway key. Its private half is in $T/key.txt, outside HOME.
-age-keygen -o "$T/key.txt" 2>/dev/null
+# The throwaway key, post-quantum as the real one is. Its private half is in
+# $T/key.txt, outside HOME.
+age-keygen -pq -o "$T/key.txt" 2>/dev/null
 PUB=$(age-keygen -y "$T/key.txt")
 SECRET=$(grep "^$AGEKEY" "$T/key.txt")
 # Where the stand-in op is asked for it.
-ITEM="test age key"
+ITEM="test age key (post-quantum)"
 VAULT=Test
 FIELD=password
 KEYNAME="1Password item \"$ITEM\" in $VAULT"
@@ -408,6 +410,29 @@ run 2026-01-26 restore cv --root "$G/src" --data-root "$G/share"
 grep -Eq -- '^-d -i /dev/fd/[0-9]+ -o ' "$T/age-calls.log" && pass "age read the key through a pipe" || fail "age read the key through a pipe" "$(cat "$T/age-calls.log")"
 ! grep -rqF -- "$SECRET" "$HOME" "$T/tmp" "$G" "$T"/run*.out && pass "the key is in no file under HOME, TMPDIR or the clone" || fail "the key is in no file under HOME, TMPDIR or the clone"
 [ ! -e "$G/share/career-ops" ] && pass "a name given limits the restore to it" || fail "a name given limits the restore to it"
+
+section "an archive made with the key before opens through PREVIOUS_KEY_ITEM"
+# The newest archive, sealed again to a classical key, as one made before the
+# key changed is, in a Dropbox of its own.
+age-keygen -o "$T/oldkey.txt" 2>/dev/null
+OB="$T/oldbox/backups/personal"
+mkdir -p "$OB"
+age -d -i "$T/key.txt" "$DEST/$(archives | awk '{print $NF}')" | age -r "$(age-keygen -y "$T/oldkey.txt")" -o "$OB/2026-01-25.tar.age"
+sed "s/^KEY_FIELD=.*/&\nPREVIOUS_KEY_ITEM=test age key (classical)/" "$SHARE/dotfiles/personal-backup.conf" >"$T/prev.conf"
+G="$T/fresh-prev"
+mkdir -p "$G/src"
+fresh_clone cv "$G/src/cv"
+run 2026-01-26 restore cv --config "$T/prev.conf" --root "$G/src" --dest "$OB"
+[ "$RC" = 0 ] && [ "$(manifest "$G/src/cv")" = "$(manifest "$C")" ] \
+  && pass "it restores, with both keys from op" || fail "it restores, with both keys from op" "$(cat "$OUT")"
+rm -rf "$G/src/cv" && fresh_clone cv "$G/src/cv"
+run 2026-01-26 restore cv --root "$G/src" --dest "$OB"
+[ "$RC" = 1 ] && pass "without PREVIOUS_KEY_ITEM it doesn't" || fail "without PREVIOUS_KEY_ITEM it doesn't" "$(cat "$OUT")"
+run 2026-01-26 restore cv --config "$T/prev.conf" --root "$G/src" --dest "$OB" --key-item "test age key (classical)"
+[ "$RC" = 0 ] && pass "--key-item naming the old key opens it alone" || fail "--key-item naming the old key opens it alone" "$(cat "$OUT")"
+! grep -rqF -- "$(grep "^$AGEKEY" "$T/oldkey.txt")" "$HOME" "$T/tmp" "$G" "$T"/run*.out \
+  && pass "and the old key is in no file either" || fail "and the old key is in no file either"
+rm -f "$T/oldkey.txt"
 
 section "a restore refuses a clone with local state and a data folder that isn't empty"
 R="$T/refuse"
@@ -993,6 +1018,23 @@ run 2026-03-21 restore cv --root "$FC/src" --dest "$FB" --identity-file "$T/key.
   grep -Fxq "$FB | holds only archives named for a day after tomorrow (2026-03-22), which no backup made by now can be, so nothing was restored; check where they came from, and restore with --from an archive you trust" "$ATT" \
   && pass "with only such archives there, nothing is restored, and attention says why" || fail "with only such archives there, nothing is restored, and attention says why" "$(cat "$OUT")"
 [ -z "$(stage_left)" ] && pass "and no plaintext is left" || fail "and no plaintext is left" "$(stage_left)"
+
+section "a new RECIPIENT makes a new archive, though no file changed"
+# Another post-quantum key, as when the personal key is replaced.
+age-keygen -pq -o "$T/key2.txt" 2>/dev/null
+PUB2=$(age-keygen -y "$T/key2.txt")
+run 2026-03-28
+run 2026-03-29
+grep -Fq "SAME    unchanged since" "$OUT" && pass "with the same key, nothing new" || fail "with the same key, nothing new" "$(cat "$OUT")"
+run 2026-03-30 --recipient "$PUB2"
+[ "$RC" = 0 ] && grep -Fq "WROTE   $DEST/2026-03-30.tar.age" "$OUT" \
+  && pass "with a new key, a new archive" || fail "with a new key, a new archive" "$(cat "$OUT")"
+age -d -i "$T/key2.txt" -o /dev/null "$DEST/2026-03-30.tar.age" 2>/dev/null \
+  && ! age -d -i "$T/key.txt" -o /dev/null "$DEST/2026-03-30.tar.age" 2>/dev/null \
+  && pass "which only the new key opens" || fail "which only the new key opens"
+run 2026-03-31 --recipient "$PUB2"
+grep -Fq "SAME    unchanged since 2026-03-30.tar.age" "$OUT" && pass "and the run after writes nothing" || fail "and the run after writes nothing" "$(cat "$OUT")"
+rm -f "$T/key2.txt"
 
 section "the git commands it ran"
 # Every one with the guards and GIT_OPTIONAL_LOCKS=0. The backup only reads
