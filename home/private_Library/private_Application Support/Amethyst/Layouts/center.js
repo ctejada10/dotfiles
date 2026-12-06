@@ -6,11 +6,13 @@
 // of the screen but no wider than MAX_WIDTH points, stacked like fullscreen; the
 // focused window sits on top. 1.0 on both scales, with no cap, = fullscreen.
 //
-// MAX_WIDTH keeps web pages from stretching on a wide display: most sites stop
-// their content at 1200 to 1320 points (Bootstrap's widest container is 1320, from
-// a 1400-point viewport), so 1440 fits that with a margin and leaves no wide gutters.
+// MAX_WIDTH sizes the browser for a page 1440 points wide, the desktop width
+// most sites are designed at: past Bootstrap's 1400 breakpoint, where its widest
+// container starts, and short of Tailwind's 2xl at 1536. Zen keeps its tabs in a
+// 230-point sidebar on the left and an 8-point margin on the page's right, and
+// Amethyst's window margin takes 4 points off each side: 1440 + 230 + 8 + 8.
 const WIDTH_SCALE = 0.9;
-const MAX_WIDTH = 1440;
+const MAX_WIDTH = 1686;
 const HEIGHT_SCALE = 1.0;
 
 function layout() {
