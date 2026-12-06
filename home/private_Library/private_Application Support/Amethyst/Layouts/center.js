@@ -6,13 +6,14 @@
 // of the screen but no wider than MAX_WIDTH points, stacked like fullscreen; the
 // focused window sits on top. 1.0 on both scales, with no cap, = fullscreen.
 //
-// MAX_WIDTH sizes the browser for a page 1440 points wide, the desktop width
-// most sites are designed at: past Bootstrap's 1400 breakpoint, where its widest
-// container starts, and short of Tailwind's 2xl at 1536. Zen keeps its tabs in a
-// 230-point sidebar on the left and an 8-point margin on the page's right, and
-// Amethyst's window margin takes 4 points off each side: 1440 + 230 + 8 + 8.
+// MAX_WIDTH sizes the browser for a page 1536 points wide: 1920x1080 at 125%
+// scaling, the second most common desktop screen, and Tailwind's 2xl breakpoint,
+// so most sites show their widest layout without stretching to the edges. Zen
+// keeps its tabs in a 230-point sidebar on the left and an 8-point margin on the
+// page's right, and Amethyst's window margin takes 4 points off each side:
+// 1536 + 230 + 8 + 8.
 const WIDTH_SCALE = 0.9;
-const MAX_WIDTH = 1686;
+const MAX_WIDTH = 1782;
 const HEIGHT_SCALE = 1.0;
 
 function layout() {
