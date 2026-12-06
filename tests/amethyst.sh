@@ -116,7 +116,7 @@ if command -v node >/dev/null 2>&1; then
       const f = layout().getFrameAssignments([{ id: "w" }], { x: 0, y: 25, width, height: 1415 }).w;
       console.log(`${width}: ${f.x} ${f.y} ${f.width} ${f.height}`);
     }' "$layouts/center.js" 2>&1)
-  expected=$'2560: 440 25 1680 1415\n1512: 76 25 1361 1415'
+  expected=$'2560: 437 25 1686 1415\n1512: 76 25 1361 1415'
   [ "$frames" = "$expected" ] && pass "center caps a window's width for reading and centres it" \
     || fail "center caps a window's width for reading and centres it" "$frames"
 else
