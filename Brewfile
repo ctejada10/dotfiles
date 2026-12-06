@@ -23,6 +23,9 @@ brew "git-lfs"
 brew "jq"
 brew "mas"
 brew "node"
+# rustc and cargo; `cargo install` puts its tools in ~/.cargo/bin, which
+# path.zsh adds.
+brew "rust"
 brew "sops"
 brew "tmux"
 brew "uv"
@@ -192,9 +195,6 @@ if role == "agent-mini"
   brew "gitleaks"
   brew "go"
   brew "herdr"
-  # rustc and cargo; `cargo install` puts its tools in ~/.cargo/bin, which
-  # path.zsh adds.
-  brew "rust"
   brew "shellcheck"
   # Húrin's SSH helpers call it.
   brew "hudochenkov/sshpass/sshpass", trusted: true

@@ -579,10 +579,10 @@ if [ "$(uname)" = Darwin ]; then
     && pass "missing App Store apps alone don't reinstall the rest" || fail "missing App Store apps alone don't reinstall the rest" "$calls"
 fi
 
-section "Rust on the mini"
+section "Rust on both Macs"
 if [ "$(uname)" = Darwin ]; then
-  awk '/^if role == "agent-mini"/,/^end/' "$REPO/Brewfile" | grep -qx '  brew "rust"' \
-    && pass "the mini's Brewfile installs rust" || fail "the mini's Brewfile installs rust"
+  awk '/^if role ==/ {exit} 1' "$REPO/Brewfile" | grep -qx 'brew "rust"' \
+    && pass "the Brewfile installs rust on both Macs" || fail "the Brewfile installs rust on both Macs"
   sandbox agent-mini >/dev/null 2>&1
   cz apply --exclude=scripts,externals >/dev/null 2>&1
   home="$SANDBOX/home"
