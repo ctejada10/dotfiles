@@ -23,6 +23,9 @@ brew "git-lfs"
 brew "jq"
 brew "mas"
 brew "node"
+# rustc and cargo; `cargo install` puts its tools in ~/.cargo/bin, which
+# path.zsh adds.
+brew "rust"
 brew "sops"
 brew "tmux"
 brew "uv"
