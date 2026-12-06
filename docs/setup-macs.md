@@ -355,9 +355,10 @@ release is the one that job built and signed.
 
 Its config is `~/.amethyst.yml`, from `home/dot_amethyst.yml`. Four layouts
 are custom ones, in `~/Library/Application Support/Amethyst/Layouts`: Center
-(`center`, the window centred at 90% of the width but no wider than 1440
-points, so web pages don't stretch on the Sony), Grid (`grid`), BSP
-(`bsp-left`, the main window always on the left) and Tall (`tall-left`).
+(`center`, the window centred at 90% of the width but no wider than 1680
+points, so the page beside Zen's tab sidebar is about 1440 wide on the Sony),
+Grid (`grid`), BSP (`bsp-left`, the main window always on the left) and Tall
+(`tall-left`).
 Floating (`floating`) is Amethyst's own. The window keys are the ⌥⌃ layer,
 with ⇧ for the second action in a family; the config lists them, and switches
 off every key Amethyst would otherwise bring back on its own.
