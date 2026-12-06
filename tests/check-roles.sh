@@ -585,9 +585,10 @@ if [ "$(uname)" = Darwin ]; then
     && pass "the mini's Brewfile installs rust" || fail "the mini's Brewfile installs rust"
   sandbox agent-mini >/dev/null 2>&1
   cz apply --exclude=scripts,externals >/dev/null 2>&1
-  p=$(HOME="$SANDBOX/home" PATH=/usr/bin:/bin zsh -fc 'source $HOME/.zsh/path.zsh; print -r -- $PATH' 2>&1)
+  home="$SANDBOX/home"
+  p=$(HOME="$home" PATH=/usr/bin:/bin zsh -fc 'source $HOME/.zsh/path.zsh; print -r -- $PATH' 2>&1)
   cleanup_sandbox
-  [[ ":$p:" == *":$SANDBOX/home/.cargo/bin:"* ]] && [[ ":$p:" == *":/opt/homebrew/bin:"* ]] \
+  [[ ":$p:" == *":$home/.cargo/bin:"* ]] && [[ ":$p:" == *":/opt/homebrew/bin:"* ]] \
     && pass "puts cargo's bin folder and Homebrew's on PATH" || fail "puts cargo's bin folder and Homebrew's on PATH" "$p"
 fi
 
