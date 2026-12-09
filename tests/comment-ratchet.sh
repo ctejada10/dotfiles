@@ -66,6 +66,32 @@ grep -q 'vendor/' <<< "$out" && fail "skips vendored code" "$out" || pass "skips
 grep -q 'README' <<< "$out" && fail "skips Markdown" || pass "skips Markdown"
 grep -qx $'8\ttotal' <<< "$out" && pass "totals them" || fail "totals them" "$out"
 
+section "a Raycast script command's header"
+cat > "$repo/src/today.sh" <<'EOF2'
+#!/bin/bash
+
+# Required parameters:
+# @raycast.schemaVersion 1
+# @raycast.title Today
+# @raycast.mode silent
+
+# Optional parameters:
+# @raycast.icon 📓
+
+# Documentation:
+# @raycast.description Opens today's note.
+# @raycast.author Carlos E. Tejada
+
+# Open the note.
+exec scripts today
+EOF2
+git -C "$repo" add src/today.sh
+out=$(cr count)
+grep -qx $'1\tsrc/today.sh' <<< "$out" && pass "counts only the comment under a Raycast header" || fail "counts only the comment under a Raycast header" "$out"
+printf '# Required parameters: the base URL and the key\n' > "$repo/src/other.sh"; git -C "$repo" add src/other.sh
+cr count | grep -qx $'1\tsrc/other.sh' && pass "a label with more text after it still counts" || fail "a label with more text after it still counts" "$(cr count)"
+git -C "$repo" rm -q -f src/today.sh src/other.sh
+
 section "the ratchet"
 expect 1 "check needs a baseline" cr check
 expect 0 "baseline --init writes one" cr baseline --init

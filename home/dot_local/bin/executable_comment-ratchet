@@ -24,7 +24,10 @@ audit keeps them:
 
     a shebang on line 1; tool directives (noqa, type: ignore, pragma, ruff:,
     pylint:, fmt:, isort:, shellcheck, eslint-, @ts-, prettier-ignore, nosec,
-    coding cookies, vim and yamllint lines); license and copyright lines;
+    coding cookies, vim and yamllint lines, and a Raycast script command's
+    header: its @raycast. lines and the template's "Required parameters:",
+    "Optional parameters:" and "Documentation:" labels); license and
+    copyright lines;
     a pointer to a decision record (ADR-0003, docs/adr/...); a line with a
     link (an upstream issue, an RFC, a vendor's docs).
 
@@ -52,6 +55,7 @@ SKIP_DIRS = ("vendor/", "third_party/", "node_modules/", ".venv/", "venv/", "dis
 KEEP = re.compile(
     r"noqa|type:\s*ignore|pragma|ruff:|pylint:|fmt:\s*(on|off|skip)|isort:|shellcheck|eslint-|@ts-|"
     r"prettier-ignore|nosec|istanbul|c8 ignore|-\*-.*coding|vim:|yamllint|hadolint|codespell|"
+    r"@raycast\.|^#\s*(required|optional) parameters:\s*$|^#\s*documentation:\s*$|"
     r"spdx-license|license|copyright|\(c\)\s*\d{4}|"
     r"\badr[-_ ]?\d+|docs/adr/|decisions?/\d+|https?://",
     re.IGNORECASE,
