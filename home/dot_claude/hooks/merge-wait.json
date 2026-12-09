@@ -14,5 +14,11 @@
   "ctejada10/rivendell": [
     "docker-compose.tpl", "env.json*", "backup*", "config_files/*", "scripts/*", "rivendell.py"
   ],
-  "ctejada10/dotfiles": ["*"]
+  "ctejada10/dotfiles": [
+    "home/dot_claude/hooks/*", "home/dot_claude/routing.md", "home/dot_claude/claude-rules.md",
+    "home/dot_claude/attended.md", "home/dot_claude/modify_settings.json", "home/dot_claude/CLAUDE.md.tmpl",
+    "home/dot_claude/agents/adversarial-reviewer.md", "home/dot_codex/*", "home/dot_local/bin/*",
+    "home/dot_local/share/*", "home/.chezmoi*", "home/private_*", "home/symlink_*", "home/dot_docker/*",
+    "home/dot_gitconfig.tmpl", "ansible/*", "Brewfile", "tests/*", "gmail/*", "LICENSES/*", ".chezmoiroot"
+  ]
 }

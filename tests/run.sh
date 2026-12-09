@@ -22,6 +22,9 @@ run tests/check-roles.sh
 run tests/guard-git.sh
 run tests/guard-t3.sh
 run tests/merge-check.sh
+run tests/proof.sh
+run tests/footguns.sh
+run tests/comment-ratchet.sh
 run tests/merge-notify.sh
 run tests/guard-vault.sh
 run tests/warn-risky.sh

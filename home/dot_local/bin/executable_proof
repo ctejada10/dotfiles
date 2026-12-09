@@ -1,0 +1,245 @@
+#!/usr/bin/python3
+"""Records the proof that a change works, so the PR carries evidence a
+reviewer can check instead of a diff to read line by line. After Lauren Tan's
+"review the evidence, not the diff": the agent runs the real thing, and this
+tool writes down what ran, on which commit, and what it showed. The record is
+made by the tool, not typed by the agent, so it can't claim a run that didn't
+happen or reuse one from an older commit.
+
+    proof run <label> -- <command> [args...]   run it here, show its output, record it
+    proof add <label> <file> [note]            keep a screenshot, recording or log
+    proof show                                 the records for HEAD
+    proof check                                exit 0 when HEAD's proof holds, 2 if not
+    proof summary                              Markdown for the PR body's ## Proof
+    proof dir                                  where this branch's records live
+
+Records go in ~/agent-drafts/<repo>/<branch>/proof/: index.tsv, one line per
+record, and one file per record beside it. <repo> is the GitHub repo's name,
+or the main checkout's folder when origin isn't on GitHub, as for
+merge-verdict.txt. A record counts for HEAD only when it names
+HEAD's full SHA and the tracked files had no uncommitted change when it ran.
+HEAD's proof holds when it has at least one record and the latest record of
+every label is clean and exited 0. merge-check.py reads the same index.
+"""
+
+import datetime
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+TAIL = 12
+FIELDS = ("time", "sha", "dirty", "exit", "kind", "label", "file", "command")
+
+
+def git(*args):
+    result = subprocess.run(("git",) + args, capture_output=True, text=True)
+    if result.returncode:
+        sys.exit(f"proof: `git {' '.join(args)}` failed: {result.stderr.strip()[:200]}")
+    return result.stdout.strip()
+
+
+def repo_name():
+    """The GitHub repo's name when origin is on GitHub, as merge-check.py looks
+    first; otherwise the main checkout's folder, its second place."""
+    url = subprocess.run(("git", "remote", "get-url", "origin"), capture_output=True, text=True).stdout.strip()
+    match = re.search(r"github\.com[:/][^/]+/([^/]+?)(?:\.git)?/?$", url)
+    if match:
+        return match.group(1)
+    return os.path.basename(os.path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir")))
+
+
+def where():
+    repo = repo_name()
+    branch = subprocess.run(("git", "symbolic-ref", "--short", "-q", "HEAD"),
+                            capture_output=True, text=True).stdout.strip()
+    if not branch:
+        sys.exit("proof: HEAD is detached. Run this on the PR's branch.")
+    return os.path.expanduser(os.path.join("~", "agent-drafts", repo, branch, "proof"))
+
+
+def dirty():
+    return "1" if git("status", "--porcelain", "--untracked-files=no") else "0"
+
+
+def clean(text):
+    return re.sub(r"[\t\r\n]+", " ", text).strip()
+
+
+def slug(label):
+    text = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-")
+    return text[:40] or "record"
+
+
+def read_index(folder):
+    rows = []
+    try:
+        with open(os.path.join(folder, "index.tsv"), encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) == len(FIELDS):
+                    rows.append(dict(zip(FIELDS, parts)))
+    except OSError:
+        pass
+    return rows
+
+
+def append(folder, row):
+    with open(os.path.join(folder, "index.tsv"), "a", encoding="utf-8") as f:
+        f.write("\t".join(clean(str(row[k])) for k in FIELDS) + "\n")
+
+
+def next_name(folder, label, ext):
+    n = len(read_index(folder)) + 1
+    return f"{n:03d}-{slug(label)}{ext}"
+
+
+def problems(rows, sha):
+    """Why HEAD's proof doesn't hold, one reason per line; nothing when it does."""
+    mine = [r for r in rows if r["sha"] == sha]
+    if not mine:
+        return [f"No proof was recorded on {sha[:12]}. Run the change's checks with `proof run`."]
+    latest = {}
+    for row in mine:
+        latest[row["label"]] = row
+    found = []
+    for label, row in latest.items():
+        if row["dirty"] != "0":
+            found.append(f"`{label}` ran with uncommitted changes, so it proves no commit. Commit, then run it again.")
+        if row["exit"] != "0":
+            found.append(f"`{label}` exited {row['exit']} on {sha[:12]}.")
+    return found
+
+
+def tail(path, lines=TAIL):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            body = [line.rstrip("\n") for line in f if not line.startswith("# ")]
+    except OSError:
+        return []
+    return [line for line in body if line.strip()][-lines:]
+
+
+def cmd_run(args):
+    if "--" not in args or args.index("--") != 1 or len(args) < 3:
+        sys.exit("usage: proof run <label> -- <command> [args...]")
+    label, command = args[0], args[2:]
+    folder = where()
+    os.makedirs(folder, exist_ok=True)
+    sha, was_dirty = git("rev-parse", "HEAD"), dirty()
+    name = next_name(folder, label, ".log")
+    started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    with open(os.path.join(folder, name), "w", encoding="utf-8") as log:
+        log.write(f"# label: {label}\n# command: {' '.join(command)}\n# cwd: {os.getcwd()}\n"
+                  f"# head: {sha}\n# dirty: {was_dirty}\n# started: {started}\n")
+        log.flush()
+        try:
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    errors="replace")
+        except OSError as error:
+            log.write(f"proof: couldn't run it: {error}\n")
+            code = 127
+        else:
+            for line in proc.stdout:
+                sys.stdout.write(line)
+                log.write(line)
+            code = proc.wait()
+        log.write(f"# exit: {code}\n")
+    if git("rev-parse", "HEAD") != sha:
+        print("proof: HEAD moved while it ran, so the record counts for neither commit.", file=sys.stderr)
+        code = code or 1
+        was_dirty = "1"
+    append(folder, {"time": started, "sha": sha, "dirty": was_dirty, "exit": code, "kind": "run",
+                    "label": label, "file": name, "command": " ".join(command)})
+    print(f"proof: recorded `{label}` (exit {code}) on {sha[:12]} in {os.path.join(folder, name)}", file=sys.stderr)
+    return code
+
+
+def cmd_add(args):
+    if len(args) < 2:
+        sys.exit("usage: proof add <label> <file> [note]")
+    label, source, note = args[0], args[1], " ".join(args[2:])
+    if not os.path.isfile(source):
+        sys.exit(f"proof: {source} is not a file")
+    folder = where()
+    os.makedirs(folder, exist_ok=True)
+    with open(source, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    name = next_name(folder, label, os.path.splitext(source)[1])
+    shutil.copyfile(source, os.path.join(folder, name))
+    sha = git("rev-parse", "HEAD")
+    append(folder, {"time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "sha": sha,
+                    "dirty": dirty(), "exit": 0, "kind": "file", "label": label, "file": name,
+                    "command": f"sha256 {digest} {note}".strip()})
+    print(f"proof: kept {source} as {os.path.join(folder, name)} for `{label}` on {sha[:12]}", file=sys.stderr)
+    return 0
+
+
+def head_rows():
+    folder = where()
+    sha = git("rev-parse", "HEAD")
+    return folder, sha, [r for r in read_index(folder) if r["sha"] == sha]
+
+
+def cmd_show(_args):
+    folder, sha, rows = head_rows()
+    if not rows:
+        print(f"No proof on {sha[:12]} in {folder}.")
+        return 0
+    for row in rows:
+        flag = " (uncommitted changes)" if row["dirty"] != "0" else ""
+        print(f"{row['time']}  exit {row['exit']}  {row['label']}: {row['command']}{flag}  [{row['file']}]")
+    return 0
+
+
+def cmd_check(_args):
+    folder = where()
+    found = problems(read_index(folder), git("rev-parse", "HEAD"))
+    for reason in found:
+        print(reason, file=sys.stderr)
+    return 2 if found else 0
+
+
+def cmd_summary(_args):
+    folder, sha, rows = head_rows()
+    if not rows:
+        sys.exit(f"proof: no proof on {sha[:12]} yet")
+    latest = {}
+    for row in rows:
+        latest[row["label"]] = row
+    print(f"Recorded by `proof` on {sha[:12]}; the logs are in `{folder}`.")
+    print()
+    for label, row in latest.items():
+        if row["kind"] == "file":
+            print(f"- **{label}**: kept `{row['file']}` ({row['command']}).")
+            continue
+        print(f"- **{label}**: `{row['command']}` exited {row['exit']}.")
+        shown = tail(os.path.join(folder, row["file"]), 4)
+        if shown:
+            print("  ```")
+            for line in shown:
+                print(f"  {line[:160]}")
+            print("  ```")
+    return 0
+
+
+def cmd_dir(_args):
+    print(where())
+    return 0
+
+
+COMMANDS = {"run": cmd_run, "add": cmd_add, "show": cmd_show, "check": cmd_check,
+            "summary": cmd_summary, "dir": cmd_dir}
+
+
+def main(argv):
+    if not argv or argv[0] not in COMMANDS:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    return COMMANDS[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

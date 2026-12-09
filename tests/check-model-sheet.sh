@@ -44,7 +44,8 @@ catches() {
   sed "s|$from|$to|" "$sheet" > "$tmp/sheet"
   if [ -n "$(problems "$tmp/sheet")" ]; then pass "$label"; else fail "$label"; fi
 }
-catches "an xhigh effort" 'bug-fix: claudeAgent/claude-sonnet-5-5 effort=high' 'bug-fix: claudeAgent/claude-sonnet-5-5 effort=xhigh'
+catches "an xhigh effort" 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high' 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=xhigh'
+catches "a Neon builder at xhigh" 'bug-fix: antigravity/gemini-4-neon thinking_level=high' 'bug-fix: antigravity/gemini-4-neon thinking_level=xhigh'
 catches "a max effort" 'hillclimb: claudeAgent/claude-opus-5-5 effort=high' 'hillclimb: claudeAgent/claude-opus-5-5 effort=max'
 catches "Codex above medium" 'codex/gpt-6.2-sol reasoningEffort=medium' 'codex/gpt-6.2-sol reasoningEffort=high'
 catches "fastMode" 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high' 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high fastMode=true'
@@ -53,6 +54,15 @@ catches "Neon at xhigh" 'interrogate reviewers: claudeAgent/claude-opus-5-5 effo
 catches "a missing role" 'swarm workers: ' 'old swarm workers: '
 catches "a missing defaults line" '# defaults: 3' '# defaults: 2'
 rm -rf "$tmp"
+
+section "the seats split across families"
+grep -qx 'bug-fix: antigravity/gemini-4-neon thinking_level=high' "$sheet" && pass "bug fixes build on Neon" || fail "bug fixes build on Neon"
+grep -qx 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high' "$sheet" && pass "features and refactors build on Sonnet" \
+  || fail "features and refactors build on Sonnet"
+grep -q 'always runs on a family that wrote none of the diff' "$rules" && pass "routing.md keeps the review off the builders' families" \
+  || fail "routing.md keeps the review off the builders' families"
+grep -q 'redo its step on Sonnet' "$rules" && pass "routing.md redoes a failed Neon build on Sonnet" \
+  || fail "routing.md redoes a failed Neon build on Sonnet"
 
 section "routing.md's roster"
 for seat in 'claudeAgent/claude-opus-5-5 effort=high' 'claudeAgent/claude-sonnet-5-5 effort=high' \

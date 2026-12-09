@@ -47,13 +47,19 @@ EOF
 chmod +x "$work/bin/gh"
 
 verdict="$work/home/agent-drafts/scripts/feature/merge-verdict.txt"
+proofdir="$work/home/agent-drafts/scripts/feature/proof"
+# record <label> <exit> <dirty> [sha] [folder]: a line as ~/.local/bin/proof writes it.
+record() {
+  printf '2026-12-09T10:00:00-05:00\t%s\t%s\t%s\trun\t%s\t001-%s.log\tbash tests/run.sh\n' \
+    "${4:-$head}" "$3" "$2" "$1" "$1" >> "${5:-$proofdir}/index.tsv"
+}
 # reset: a PR every check calls safe.
 reset() {
   rm -f "$fake"/*.status "$fake"/*.sleep
   jq -n --arg h "$head" '{number: 12, url: "https://github.com/ctejada10/scripts/pull/12",
       headRefName: "feature", headRefOid: $h, baseRefName: "main", isCrossRepository: false,
       state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
-      body: "## Why\nThe parser drops tabs.\n\n## What changed\n- Keep tabs.\n\n## Testing\n- `bash tests/run.sh`: 40 passed.\n",
+      body: "## Why\nThe parser drops tabs.\n\n## What changed\n- Keep tabs.\n\n## Proof\n- **suite**: `bash tests/run.sh` exited 0: 40 passed.\n",
       files: [{path: "src/app.py"}], changedFiles: 1, reviewDecision: "APPROVED",
       statusCheckRollup: [{__typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS"},
                           {__typename: "StatusContext", context: "ci/legacy", state: "SUCCESS"}]}' > "$fake/pr.json"
@@ -62,6 +68,8 @@ reset() {
       pullRequest: {reviewThreads: {nodes: [{isResolved: true}], pageInfo: {hasNextPage: false}}}}}}' > "$fake/graphql.json"
   mkdir -p "$(dirname "$verdict")"
   printf 'MERGE %s\nThe diff only renames a helper.\n' "$head" > "$verdict"
+  rm -rf "$proofdir"; mkdir -p "$proofdir"
+  record suite 0 0
   git -C "$work/repo" switch -q feature 2>/dev/null
 }
 # pr <jq filter> and gql <jq filter>: change what gh serves.
@@ -107,6 +115,7 @@ git -C "$work/plain" switch -q -c feature
 plainhead=$(git -C "$work/plain" rev-parse HEAD)
 reset; pr ".headRefOid = \"$plainhead\" | .baseRefName = \"master\""
 printf 'MERGE %s\n' "$plainhead" > "$verdict"
+record suite 0 0 "$plainhead"
 out=$(HOME="$work/home" PATH="$work/bin:$PATH" FAKE_GH="$fake" /usr/bin/python3 -B "$script" "$work/plain" merge "$plainhead" 2>&1) \
   && pass "safe: no origin, so main or master is the default" || fail "safe: no origin, so main or master is the default" "$out"
 
@@ -131,7 +140,8 @@ section "checks"
 reset; pr '.statusCheckRollup = []'; check unsafe "no checks at all, even on a head with no workflows" "a repo with no CI waits for Carlos"
 reset; git -C "$work/repo" switch -q wf
 pr ".headRefName = \"wf\" | .headRefOid = \"$wfhead\" | .statusCheckRollup = []"
-mkdir -p "$work/home/agent-drafts/scripts/wf"; printf 'MERGE %s\n' "$wfhead" > "$work/home/agent-drafts/scripts/wf/merge-verdict.txt"
+mkdir -p "$work/home/agent-drafts/scripts/wf/proof"; printf 'MERGE %s\n' "$wfhead" > "$work/home/agent-drafts/scripts/wf/merge-verdict.txt"
+record suite 0 0 "$wfhead" "$work/home/agent-drafts/scripts/wf/proof"
 check unsafe "no checks yet on a head with workflows" "No checks have reported on this head yet" merge "$wfhead"
 reset; git -C "$work/repo" switch -q wf
 pr ".headRefName = \"wf\" | .headRefOid = \"$wfhead\""
@@ -158,12 +168,28 @@ reset; pr '.isDraft = true | .mergeStateStatus = "DRAFT"'; check safe "readying 
 
 section "the PR body"
 reset; pr '.body = "WAITING: the diff touches auth\n\n" + .body'; check unsafe "a WAITING line" "WAITING: the diff touches auth"
-reset; pr '.body = "## Why\nx\n\n## What changed\n- y\n"'; check unsafe "no Testing section" "## Testing"
-reset; pr '.body = "## Why\nx\n\n## Testing\n\n## Risks\nNone.\n"'; check unsafe "an empty Testing section" "## Testing"
-reset; pr '.body = "## Testing\nN/A\n"'; check unsafe "a Testing section that says N/A" "## Testing"
-reset; pr '.body = "## Testing\n- none\n"'; check unsafe "a Testing section that says none" "## Testing"
-reset; pr '.body = "## testing\nRan pytest: 12 passed.\n\n## Risks\nA slow start."'; check safe "a Testing section in any case, before Risks"
-reset; pr 'del(.body)'; check unsafe "gh says nothing about the body" "## Testing"
+reset; pr '.body = "## Why\nx\n\n## What changed\n- y\n"'; check unsafe "no Proof section" "## Proof"
+reset; pr '.body = "## Why\nx\n\n## Testing\nRan pytest: 12 passed.\n"'; check unsafe "a Testing section is no Proof section" "## Proof"
+reset; pr '.body = "## Why\nx\n\n## Proof\n\n## Risks\nNone.\n"'; check unsafe "an empty Proof section" "## Proof"
+reset; pr '.body = "## Proof\nN/A\n"'; check unsafe "a Proof section that says N/A" "## Proof"
+reset; pr '.body = "## Proof\n- none\n"'; check unsafe "a Proof section that says none" "## Proof"
+reset; pr '.body = "## proof\nRan pytest: 12 passed.\n\n## Risks\nA slow start."'; check safe "a Proof section in any case, before Risks"
+reset; pr 'del(.body)'; check unsafe "gh says nothing about the body" "## Proof"
+
+section "the recorded proof"
+reset; rm -rf "$proofdir"; check unsafe "no proof recorded" "No proof was recorded on this head"
+reset; : > "$proofdir/index.tsv"; record suite 0 0 0000000000000000000000000000000000000000
+check unsafe "proof recorded on another head only" "No proof was recorded on this head"
+reset; record ui 1 0; check unsafe "a proof that failed" "The proof \`ui\` exited 1"
+reset; record suite 0 1; check unsafe "the latest run of a label had uncommitted changes" "uncommitted changes"
+reset; record suite 1 0; record suite 0 0; check safe "a label that failed, then passed on the same head"
+reset; record suite 0 0; record suite 1 0; check unsafe "a label that passed, then failed" "exited 1"
+reset; record screenshot 0 0; check safe "two labels, both green"
+reset; printf 'garbage line\n' >> "$proofdir/index.tsv"; check safe "a line that isn't a record is skipped"
+reset; rm -rf "$proofdir"; mkdir -p "$work/home/agent-drafts/repo/feature/proof"
+record suite 0 0 "$head" "$work/home/agent-drafts/repo/feature/proof"
+check safe "proof under the main checkout's folder name"
+rm -rf "$work/home/agent-drafts/repo"
 
 section "reviews"
 reset; pr '.reviewDecision = "REVIEW_REQUIRED"'; check safe "no review decision yet"
@@ -179,16 +205,29 @@ reset; pr '.files = [{path: "uv.lock"}]'; check unsafe "a lockfile, in any repo"
 reset; pr '.files = [{path: "db/migrations/0002_add.py"}]'; check unsafe "a migration, in any repo" "db/migrations/0002_add.py"
 reset; pr '.files = [{path: "config/settings.py"}]'; check safe "a config folder, outside hurin"
 reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "config/jobs/x.yaml"}]'
-mkdir -p "$work/home/agent-drafts/hurin/feature"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/hurin/feature/merge-verdict.txt"
+mkdir -p "$work/home/agent-drafts/hurin/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/hurin/feature/merge-verdict.txt"
+record suite 0 0 "$head" "$work/home/agent-drafts/hurin/feature/proof"
 check unsafe "hurin's jobs config" "config/jobs/x.yaml"
 reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "src/hurin/web/app.py"}]'
 check safe "hurin's web app"
 reset; pr '.url = "https://github.com/ctejada10/rivendell/pull/12" | .files = [{path: "docker-compose.tpl"}]'
 mkdir -p "$work/home/agent-drafts/rivendell/feature"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/rivendell/feature/merge-verdict.txt"
 check unsafe "rivendell's compose template" "docker-compose.tpl"
-reset; pr '.url = "https://github.com/ctejada10/dotfiles/pull/12" | .files = [{path: "README.md"}]'
-mkdir -p "$work/home/agent-drafts/dotfiles/feature"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/dotfiles/feature/merge-verdict.txt"
-check unsafe "any dotfiles change" "README.md"
+mkdir -p "$work/home/agent-drafts/dotfiles/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/dotfiles/feature/merge-verdict.txt"
+record suite 0 0 "$head" "$work/home/agent-drafts/dotfiles/feature/proof"
+for path in README.md docs/setup-mini.md home/dot_zsh/aliases.zsh.tmpl home/dot_claude/skills/verify/SKILL.md; do
+  reset; pr ".url = \"https://github.com/ctejada10/dotfiles/pull/12\" | .files = [{path: \"$path\"}]"
+  check safe "dotfiles: $path merges on its proof"
+done
+for path in home/dot_claude/hooks/executable_merge-check.py home/dot_claude/hooks/merge-wait.json \
+            home/dot_claude/routing.md home/dot_claude/claude-rules.md home/dot_claude/modify_settings.json \
+            home/dot_claude/CLAUDE.md.tmpl home/dot_codex/AGENTS.md home/dot_local/bin/executable_proof \
+            home/.chezmoiscripts/run_before_20-packages.sh.tmpl home/.chezmoidata/keys.yaml \
+            home/private_dot_ssh/config.tmpl ansible/site.yml Brewfile tests/merge-check.sh \
+            gmail/Engine.gs home/dot_local/share/dotfiles/t3-pstack/models.md home/dot_gitconfig.tmpl; do
+  reset; pr ".url = \"https://github.com/ctejada10/dotfiles/pull/12\" | .files = [{path: \"$path\"}]"
+  check unsafe "dotfiles: $path waits for Carlos" "$path"
+done
 reset; pr '.changedFiles = 300'; check unsafe "more files than gh lists" "300"
 for path in sub/pyproject.toml config/.env.prod Secrets.md docs/SECRET_NOTES.txt web/package.json \
             environment.yml conda/environment.yaml bun.lockb go.mod go.sum Cargo.toml setup.py setup.cfg Pipfile Pipfile.lock; do
@@ -206,8 +245,9 @@ reset; rm "$verdict"; mkdir -p "$work/home/agent-drafts/repo/feature"
 printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/repo/feature/merge-verdict.txt"
 check safe "a verdict under the main checkout's folder name"
 git -C "$work/repo" worktree add -q "$work/wt" -b wt2 feature
-reset; pr '.headRefName = "wt2"'; rm "$verdict"; mkdir -p "$work/home/agent-drafts/repo/wt2"
+reset; pr '.headRefName = "wt2"'; rm "$verdict"; mkdir -p "$work/home/agent-drafts/repo/wt2/proof"
 printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/repo/wt2/merge-verdict.txt"
+record suite 0 0 "$head" "$work/home/agent-drafts/repo/wt2/proof"
 out=$(HOME="$work/home" PATH="$work/bin:$PATH" FAKE_GH="$fake" /usr/bin/python3 -B "$script" "$work/wt" merge "$head" 2>&1) \
   && pass "safe: in a worktree, a verdict under the main checkout's folder name" \
   || fail "safe: in a worktree, a verdict under the main checkout's folder name" "$out"

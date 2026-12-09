@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""The log of mistakes agents make, so the ones that repeat become checks.
+After Lauren Tan: a mistake seen once is fixed; a mistake seen twice gets a
+lint rule, type, test or hook, so no agent can make it again. The footgun
+sweep (~/.claude/skills/footgun-sweep) reads `footguns due` and builds those
+checks.
+
+    footguns add <repo> <kind> <pr> <check|none> <note...>   log one finding or correction
+    footguns kinds [<repo>]                                  the kinds logged so far, to reuse
+    footguns due [--min N]                                   kinds that repeated with no check (N: 2)
+    footguns mark <repo> <kind> <check>                      record the check that now catches a kind
+    footguns show <repo>                                     the repo's log
+
+Each repo's log is ~/agent-drafts/<repo>/footguns.md, one line per entry:
+`- <date> | <pr> | <kind> | <check or none> | <note>`. <kind> is a short
+kebab-case name for the class of mistake (`stale-comment-workaround`,
+`untimed-subprocess`); reuse a name `footguns kinds` lists when the mistake
+is the same class, so repeats count. A kind is due when, since the last entry
+that names a check for it, at least N entries name none.
+"""
+
+import datetime
+import os
+import re
+import sys
+
+ROOT = os.path.expanduser("~/agent-drafts")
+KIND = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+REPO = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def path(repo):
+    if not REPO.match(repo) or repo in (".", ".."):
+        sys.exit(f"footguns: {repo!r} is not a repo name")
+    return os.path.join(ROOT, repo, "footguns.md")
+
+
+def clean(text):
+    return re.sub(r"\s+", " ", text.replace("|", "/")).strip()
+
+
+def entries(repo):
+    rows = []
+    try:
+        with open(path(repo), encoding="utf-8") as f:
+            for line in f:
+                parts = [p.strip() for p in line.strip().lstrip("-").split("|")]
+                if len(parts) == 5 and KIND.match(parts[2]):
+                    rows.append({"date": parts[0], "pr": parts[1], "kind": parts[2], "check": parts[3],
+                                 "note": parts[4]})
+    except OSError:
+        pass
+    return rows
+
+
+def repos():
+    try:
+        return sorted(d for d in os.listdir(ROOT) if os.path.isfile(os.path.join(ROOT, d, "footguns.md")))
+    except OSError:
+        return []
+
+
+def append(repo, pr, kind, check, note):
+    if not KIND.match(kind):
+        sys.exit(f"footguns: {kind!r} is not a kebab-case kind, such as untimed-subprocess")
+    file = path(repo)
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    new = not os.path.exists(file)
+    with open(file, "a", encoding="utf-8") as f:
+        if new:
+            f.write(f"# Footguns in {repo}\n\nOne line per mistake that held up: date | PR | kind | check | note.\n\n")
+        f.write(f"- {datetime.date.today().isoformat()} | {clean(pr)} | {kind} | {clean(check) or 'none'} | "
+                f"{clean(note)}\n")
+
+
+def due(repo, minimum):
+    """{kind: (open count, notes)} for the kinds that repeated with no check since the last one."""
+    open_ = {}
+    for row in entries(repo):
+        if row["check"].lower() != "none":
+            open_.pop(row["kind"], None)
+        else:
+            count, notes = open_.get(row["kind"], (0, []))
+            open_[row["kind"]] = (count + 1, notes + [f"{row['pr']}: {row['note']}"])
+    return {k: v for k, v in open_.items() if v[0] >= minimum}
+
+
+def main(argv):
+    if not argv:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    cmd, args = argv[0], argv[1:]
+    if cmd == "add":
+        if len(args) < 5:
+            sys.exit("usage: footguns add <repo> <kind> <pr> <check|none> <note...>")
+        append(args[0], args[2], args[1], args[3], " ".join(args[4:]))
+        return 0
+    if cmd == "mark":
+        if len(args) < 3:
+            sys.exit("usage: footguns mark <repo> <kind> <check>")
+        append(args[0], "sweep", args[1], " ".join(args[2:]), "the check that now catches this kind")
+        return 0
+    if cmd == "kinds":
+        for repo in args[:1] or repos():
+            counts = {}
+            for row in entries(repo):
+                counts[row["kind"]] = counts.get(row["kind"], 0) + 1
+            for kind, n in sorted(counts.items()):
+                print(f"{repo}\t{kind}\t{n}")
+        return 0
+    if cmd == "due":
+        minimum = 2
+        if args[:1] == ["--min"] and len(args) > 1 and args[1].isdigit():
+            minimum = int(args[1])
+        elif args:
+            sys.exit("usage: footguns due [--min N]")
+        for repo in repos():
+            for kind, (count, notes) in sorted(due(repo, minimum).items()):
+                print(f"{repo}\t{kind}\t{count}\t{' ; '.join(notes)}")
+        return 0
+    if cmd == "show":
+        if not args:
+            sys.exit("usage: footguns show <repo>")
+        try:
+            with open(path(args[0]), encoding="utf-8") as f:
+                sys.stdout.write(f.read())
+        except OSError:
+            print(f"No footguns logged for {args[0]}.")
+        return 0
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

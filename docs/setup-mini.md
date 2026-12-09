@@ -479,12 +479,20 @@ you; on the default instance they run unattended, and `hooks/agent-gate.sh`
 has them decide anything they'd ask and carry on. `~/.claude/attended.md` is
 the prompt the repo keeps for it.
 
-### Antigravity: Gemini 4 Neon for reviews
+### Antigravity: Gemini 4 Neon
 
 Antigravity gives pstack a third model family, Gemini 4 Neon, for its review
-and judge seats ([Seat the roles](#seat-the-roles)). Those seats spend Google's
-quota instead of the ChatGPT window every Codex session shares. It never runs a
-thread of its own.
+and judge seats, bug-fix builds and the adversarial pass
+([Seat the roles](#seat-the-roles)). Those seats spend Google's quota
+instead of Claude's or the ChatGPT window every Codex session shares. It never
+runs a thread of its own. Neon leads Bug Hunt Bench and CursorBench 4.1 among
+the mini's seats and Google reports it first on secure-code benchmarks, which
+is why it builds bug fixes and runs the adversarial pass; a Neon build that
+fails or hits the quota is redone on Sonnet. Building is heavier use than
+reviewing, so watch Antigravity's own `/usage` for the first weeks. On Google
+AI Pro the quota refreshes every five hours until a weekly limit; keep
+Antigravity's **AI Credit Overages** on **Never**, so a busy week waits for
+the quota instead of buying credits.
 
 It signs in with a personal Google account on a paid Google AI plan, not a
 trial: trials leave models out. Workspace accounts can't hold that plan, and a
@@ -677,11 +685,11 @@ medium, and on a missing role, which would run on t3-pstack's own defaults
    link into the repo's copy, and the next apply puts the repo's sheet back.
    Change the sheet in a PR to this repo instead.
 
-The sheet, as of 2 Dec 2026, under its comment lines:
+The sheet, as of 9 Dec 2026, under its comment lines:
 
 ```
 feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high
-bug-fix: claudeAgent/claude-sonnet-5-5 effort=high
+bug-fix: antigravity/gemini-4-neon thinking_level=high
 perf-issue: claudeAgent/claude-opus-5-5 effort=high
 hillclimb: claudeAgent/claude-opus-5-5 effort=high
 judgment and prose: claudeAgent/claude-opus-5-5 effort=high
@@ -694,7 +702,7 @@ session hook: on
 
 Why each line:
 
-- **Sonnet builds features, refactors and bug fixes; Opus takes the rest.**
+- **Sonnet builds features and refactors; Opus takes the rest.**
   Sonnet 5.5 costs half of Opus 5.5 per token and matched it on scoped
   coding tasks in independent tests, for far less spend. Its default effort
   is high, so the sheet never raises it: past that, Opus at the same effort
@@ -703,6 +711,14 @@ Why each line:
   or the work needs a design choice, then to Fable on its triggers.
   Fable may use at most half of the Claude plan's weekly limit and spends it
   fastest, so no single-model role names it. The rules allow it by name.
+- **Neon builds bug fixes.** In December 2026 it led Bug Hunt Bench and
+  CursorBench 4.1 among these seats, Google reports it first on the
+  Artificial Analysis Coding Agent Index, and it answers in about a fifth of
+  Opus's time. A bug fix is small and scoped, which suits Neon's weekly
+  quota where a full arena implementation doesn't. Its habit of claiming
+  things that aren't there is why every change needs proof that `proof`
+  recorded, not a report. A Neon build that fails or hits the quota is
+  redone on Sonnet, and Escalation still moves a stuck one to Opus.
 - **Swarm workers on Sonnet**, as the rules say: bounded work at half
   Opus's token price.
 - **Arena runners: Opus and Fable.** An arena needs two model families and
@@ -756,7 +772,7 @@ yours sprawls, narrow DEEP in `routing.md` (below).
 You don't have to name poteto-mode. On every message you send,
 `hooks/route-reminder.sh` adds the route card at the top of
 `~/.claude/routing.md`, and the reply's first line names the route it took.
-The card is eleven lines and tells the agent to read the whole file once per
+The card is twelve lines and tells the agent to read the whole file once per
 thread; the hook's text stays in the conversation, so a long thread used to
 carry a full copy of routing.md for every message.
 
@@ -765,8 +781,10 @@ carry a full copy of routing.md for every message.
   poteto-mode. When the work needs a design choice, Neon checks the plan
   before any builder starts. When the diff touches secrets, outside input, the
   network, CI workflows or permissions, an adversarial pass runs (below).
-  Then deslop, one `/ponytail-review` of the final diff, and the review the
-  route line names before the draft PR: Theo's sol-loop (Codex Sol, up to 3
+  Then deslop, a `/ponytail-review` when the diff adds more than 150 lines,
+  the proof (the verify skill's checks recorded with `proof` on the final
+  commit, below), and the review the route line names before the draft PR,
+  which reads the proof before the diff: Theo's sol-loop (Codex Sol, up to 3
   rounds, another only while a real finding stays open) by default, or his
   council (Opus, Sol and Neon, read-only, scoring out of 10) when the diff
   touches the Fable triggers, the merge wait list, auth, permissions,
@@ -774,7 +792,7 @@ carry a full copy of routing.md for every message.
   `/code-review` on DEEP.
 - **TRIVIAL**: one file, about ten lines, no new behavior, cause known. Done
   in the thread with no children: test first, the full suite, deslop, a
-  low-level `/code-review`, the draft PR.
+  low-level `/code-review`, the proof, the draft PR.
 - **QUESTION**: answered, with no edits. One that needs a sweep of code or
   logs goes through poteto-mode's Investigation playbook, read-only, and a
   costly decision gets a read-only council.
@@ -799,6 +817,57 @@ plan, since poteto-mode starts several children per task; if the plan runs
 out early in the week, start small asks with `--`, or narrow DEEP in
 `routing.md`.
 
+### Proof: review the evidence, not the diff
+
+After Lauren Tan's AI Engineer talk "All Code Is Slop (Except Mine)": a PR
+carries proof that it works, and the review and the merge check read that
+proof before anyone reads the diff.
+
+- **`proof`** (`~/.local/bin/proof`) runs a check and records it:
+  `proof run <label> -- <command>` keeps the command, its output, its exit
+  code and the commit it ran on in `~/agent-drafts/<repo>/<branch>/proof/`;
+  `proof add` keeps a screenshot or recording. A record counts only for the
+  commit it ran on and only when no tracked file had a change, so a new
+  commit needs its checks run again. `proof check` says whether the head's
+  proof holds, and `proof summary` prints the lines the PR body's `## Proof`
+  starts from.
+- **The verify skill** (`~/.claude/skills/verify`) has a recipe per repo:
+  which fixed commands prove which kind of change, and what can't be proven
+  on the mini (rivendell's renders, real-account jobs), which then waits for
+  you. A repo's first DEEP PR seeds its own `.claude/skills/verify/` with a
+  feature map, which you approve once, since `.claude/` waits.
+- **The PR body's `## Proof`** replaces `## Testing`: one bullet per change,
+  what was run or looked at and what it showed.
+- **The review** asks first whether the proof shows each change works, then
+  what changed with no proof, and only then reads the diff for security, data
+  loss, concurrency and secrets. A change with no proof is a blocker.
+- **Findings become checks.** A finding that holds up becomes a test, lint
+  rule or hook in the same PR when the repo's tools can hold it. Every one,
+  and every correction you make, is logged with `footguns add` under a short
+  kind name in `~/agent-drafts/<repo>/footguns.md`.
+- **The comment audit** (say "comment audit" for a repo) follows Matt
+  Pocock's prompt: it sorts every comment into tautology, stale, excuse,
+  decision or keep, deletes the first three (excuses also get an issue
+  draft), moves decisions to `docs/adr/` with a one-line pointer, and turns
+  "do not remove" comments into tests. Its first PR adopts
+  `comment-ratchet`, a per-file comment count that can only go down, in the
+  repo's own lint. Every PR then runs `comment-ratchet diff`. The footgun
+  sweep runs the audit on its own, one PR per run: it adopts the ratchet in
+  the next repo that doesn't have it, or audits the next folder of one that
+  does, and never opens a second while one is waiting. Merging the adoption
+  PR turns the audit on for a repo; closing it turns it down for good. The
+  dotfiles repo is exempt: its comments are its documentation.
+- **The footgun sweep** builds a check for any kind logged twice with no
+  check, on its own: a T3 scheduled task (below) runs `footguns due`, and for
+  each due kind follows t3-pstack's `correct`, proves the new check fails on
+  a real past case, and opens one draft PR per repo that waits for you. An
+  empty sweep stops after one command. A check that needs a new tool is
+  logged as "needs tooling" for you to decide.
+- **The gardener** (say "gardener" or "morning review") reads what merged
+  since the last pass and its proof, which mistakes keep coming back, and the
+  seat ledger, and proposes reverts, checks or roster moves. It changes
+  nothing itself.
+
 **The roster.** One seat per job, after Theo's T3 setup: an Opus conductor
 that splits the work and delegates, cheap specialists from other vendors, and
 a different model family checking the result.
@@ -806,8 +875,10 @@ a different model family checking the result.
 | Job | Seat |
 | --- | --- |
 | Conductor, judgment, perf and hillclimb builders | Opus 5.5, high (the model sheet) |
-| Feature, refactoring and bug-fix builders | Sonnet 5.5, high (the model sheet), escalating to Opus |
-| Swarm workers, verification, the adversarial pass | Sonnet 5.5, high |
+| Feature and refactoring builders | Sonnet 5.5, high (the model sheet), escalating to Opus |
+| Bug-fix builders | Gemini 4 Neon, high (the model sheet), as a child only, redone on Sonnet if it fails and escalating to Opus |
+| Swarm workers, verification | Sonnet 5.5, high |
+| The adversarial pass | Gemini 4 Neon, high, or Sonnet when Neon built part of the diff |
 | Chores: lookups, CI and log triage, summaries, mechanical edits | Codex Luna, medium, up to 4 per DEEP task |
 | A first spec or research draft | Codex Sol, medium, one per DEEP task |
 | Cross-family review of the final diff | Codex Sol, medium: the loop or its council seat, up to 3 rounds per PR |
@@ -1307,6 +1378,17 @@ Turn them on one week at a time.
 - In the morning, open the results in T3 and have Claude review them before
   you merge.
 
+**T3's footgun sweep** (week 3):
+
+- In T3: Settings → Scheduled tasks → new task → the mini, the dotfiles
+  project, Claude on the coding model from your t3-pstack sheet, Mondays and
+  Thursdays at 2:13 am, after the nightly coding.
+- Permission mode **Auto**, as for the nightly coding.
+- Prompt: "Footgun sweep: read ~/.claude/skills/footgun-sweep/SKILL.md in full
+  and follow it."
+- It runs on Claude, the plan with the most room; Codex and Neon join only
+  for its review, as routing.md seats them.
+
 **Later:** Hermes could start T3 threads itself with `t3 thread start`,
 `t3 thread send --wait` and `t3 thread show`, which need no sign-in on the
 mini. Ask it to remember: "For coding tasks, start a T3 thread in the right
@@ -1374,8 +1456,9 @@ has to start a clause. A later line that says "don't merge", "stop merging",
 "hold off on merging" or "not yet" before a merge word takes the grant back.
 Before the merge runs, `hooks/merge-check.py` checks the PR on GitHub (every
 check green and at least one run, mergeable and no commit behind the default
-branch, review threads, merge queue, a `## Testing` section in the body and no
-`WAITING:` line, the reviewer's verdict in
+branch, review threads, merge queue, a `## Proof` section in the body and no
+`WAITING:` line, proof that `proof` recorded on the head with every label's
+latest run clean and green, the reviewer's verdict in
 `~/agent-drafts/<repo>/<branch>/merge-verdict.txt`, and the paths in
 `hooks/merge-wait.json`) and blocks it if any fails. T3's own PR tools can't
 get around it: `hooks/guard-t3.py` blocks T3's `pull_request_merge` and
@@ -1409,7 +1492,12 @@ Any other repo and this dotfiles source change only for a task you typed, and
 never in place: `~/.local/share/chezmoi` is the mini's live config. An agent
 clones another repo from GitHub into `~/worktrees/<repo>/<branch>`, or makes a
 worktree of the dotfiles repo in `~/worktrees/dotfiles/<branch>`, and ends
-with a draft PR you merge or drop. Once you merge a dotfiles PR,
+with a draft PR. A dotfiles PR that touches only files off the wait list
+(docs, skills, agents other than the adversarial reviewer, zsh, tmux,
+Amethyst's settings) can merge on its proof under your grant; one that touches
+the hooks, routing.md, claude-rules.md, AGENTS.md, setup scripts, secrets and
+keys, Ansible, the Brewfile, the tests or `~/.local/bin` waits for you. Once a
+dotfiles PR merges,
 `chezmoi update --init` in a terminal of your own makes it live; agents can't
 run it. The hooks block the in-place forms, and
 refuse every git and gh command in Dropbox's `repositories` folder, the repos'
