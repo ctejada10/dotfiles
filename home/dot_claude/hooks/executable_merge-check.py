@@ -15,7 +15,10 @@ a repo with no CI waits for Carlos. GitHub calls the PR mergeable, a merge's
 merge state is clean, and the branch is no commit behind the default branch,
 so CI ran on what would land. No review requests changes, no review thread is
 unresolved, and the base has no merge queue. The PR body's first line is no
-WAITING line, and its ## Testing section says what ran: the proof. No changed file
+WAITING line, and it has a ## Proof section. ~/.local/bin/proof recorded at
+least one run on the head, in ~/agent-drafts/<name>/<branch>/proof/index.tsv,
+and the latest record of every label ran on committed files and exited 0, so
+the proof is evidence the tool wrote down, not a claim. No changed file
 is on the wait list in merge-wait.json beside this file, by its full path or
 its name, in any case. The cross-family reviewer's verdict in
 ~/agent-drafts/<name>/<branch>/merge-verdict.txt, where name is the GitHub
@@ -154,10 +157,11 @@ def problems(cwd, action, sha, allowed):
     lines = [line.strip() for line in body.splitlines() if line.strip()]
     if lines and lines[0].upper().startswith("WAITING:"):
         found.append(f"The PR body opens with {lines[0]!r}. Take that line out only once its reason is gone.")
-    testing = re.search(r"(?ims)^##[ \t]+testing[ \t]*$(.*?)(?=^##[ \t]|\Z)", body)
-    proof = testing.group(1).strip() if testing else ""
+    section = re.search(r"(?ims)^##[ \t]+proof[ \t]*$(.*?)(?=^##[ \t]|\Z)", body)
+    proof = section.group(1).strip() if section else ""
     if not proof or re.fullmatch(r"(?i)[\s\-*.]*(?:none|n/?a|tbd|todo|-)?[\s.]*", proof):
-        found.append("The PR body has no ## Testing section saying what ran on this head and what it showed.")
+        found.append("The PR body has no ## Proof section showing, for each change, the evidence that it works on "
+                     "this head.")
     if pr.get("reviewDecision") == "CHANGES_REQUESTED":
         found.append("A review requests changes.")
 
@@ -207,8 +211,46 @@ def problems(cwd, action, sha, allowed):
     if f"MERGE {head}" not in (verdict_line(p) for p in paths):
         found.append(f"The cross-family reviewer's verdict on this head is required: {' or '.join(paths)} must "
                      f"open with `MERGE {head}`, and opens with {' and '.join(repr(verdict_line(p)) for p in paths)}.")
+    proof_dirs = [os.path.join(os.path.dirname(p), "proof") for p in paths]
+    found.extend(proof_problems([row for d in proof_dirs for row in proof_rows(d)], head, proof_dirs))
     if not found:
         print(json.dumps({"repo": f"{owner}/{name}", "head": head}))
+    return found
+
+
+PROOF_FIELDS = ("time", "sha", "dirty", "exit", "kind", "label", "file", "command")
+
+
+def proof_rows(folder):
+    """The records ~/.local/bin/proof wrote in folder's index.tsv, oldest first."""
+    rows = []
+    try:
+        with open(os.path.join(folder, "index.tsv"), encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) == len(PROOF_FIELDS):
+                    rows.append(dict(zip(PROOF_FIELDS, parts)))
+    except OSError:
+        pass
+    return rows
+
+
+def proof_problems(rows, head, folders):
+    """The same rule as `proof check`: at least one record on the head, and the
+    latest record of every label clean and exited 0."""
+    mine = [r for r in rows if r["sha"] == head]
+    if not mine:
+        return [f"No proof was recorded on this head: run the change's checks with `proof run` on {head[:12]} "
+                f"(records go in {' or '.join(folders)})."]
+    latest = {}
+    for row in mine:
+        latest[row["label"]] = row
+    found = []
+    for label, row in latest.items():
+        if row["dirty"] != "0":
+            found.append(f"The proof `{label}` ran with uncommitted changes. Commit, then run it again.")
+        if row["exit"] != "0":
+            found.append(f"The proof `{label}` exited {row['exit']} on this head.")
     return found
 
 

@@ -4,7 +4,7 @@
 # defaults: 3
 # budget: medium (high)
 feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high
-bug-fix: claudeAgent/claude-sonnet-5-5 effort=high
+bug-fix: antigravity/gemini-4-neon thinking_level=high
 perf-issue: claudeAgent/claude-opus-5-5 effort=high
 hillclimb: claudeAgent/claude-opus-5-5 effort=high
 judgment and prose: claudeAgent/claude-opus-5-5 effort=high

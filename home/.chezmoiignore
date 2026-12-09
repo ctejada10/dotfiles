@@ -102,6 +102,9 @@ Library/Application Support/Amethyst
 .claude/skills/pack-*
 .claude/skills/sol-loop
 .claude/skills/council
+.claude/skills/verify
+.claude/skills/gardener
+.local/bin/proof
 .claude/routing.md
 .claude/claude-rules.md
 .local/share/dotfiles/t3-pstack

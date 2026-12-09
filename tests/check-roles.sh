@@ -31,9 +31,15 @@ for role in "${roles[@]}"; do
       && pass "has the router and its rules" || fail "has the router and its rules"
     has "$list" ".claude/agents/adversarial-reviewer.md" && has "$list" ".claude/skills/pack-threat-model/SKILL.md" \
       && pass "has the adversarial reviewer and its packs" || fail "has the adversarial reviewer and its packs"
+    has "$list" ".local/bin/proof" && has "$list" ".claude/skills/verify/SKILL.md" && has "$list" ".claude/skills/gardener/SKILL.md" \
+      && pass "has the proof recorder, the verify skill and the gardener" \
+      || fail "has the proof recorder, the verify skill and the gardener"
   else
     lacks "$list" ".claude/hooks/route-reminder.sh" && lacks "$list" ".claude/routing.md" \
       && pass "has no router" || fail "has no router" "$(grep -E 'route-reminder|routing\.md' <<< "$list")"
+    grep -qE '^(\.local/bin/proof|\.claude/skills/(verify|gardener)/)' <<< "$list" \
+      && fail "has no proof recorder, verify skill or gardener" "$(grep -E '^(\.local/bin/proof|\.claude/skills/(verify|gardener)/)' <<< "$list")" \
+      || pass "has no proof recorder, verify skill or gardener"
     grep -qE '^\.claude/(agents/adversarial-reviewer\.md|skills/pack-)' <<< "$list" \
       && fail "has no adversarial reviewer" "$(grep -E '^\.claude/(agents/adversarial-reviewer|skills/pack-)' <<< "$list")" \
       || pass "has no adversarial reviewer"
