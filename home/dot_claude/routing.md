@@ -108,7 +108,7 @@ Some t3-pstack skills cannot be called by name. Read their SKILL.md beside potet
 When a review finding holds up, or Carlos corrects an agent, push the lesson as high as it will go, in Lauren Tan's order: code or architecture that makes the mistake impossible; a lint rule, type, test or hook; a line in the repo's verification skill or feature map; and only last a line of prose in AGENTS.md or a skill.
 
 - Within the PR: when the repo's existing tools can hold the check (a test, a rule in a linter it already configures, an existing hook), call `correct` and add it as its own commit in the same PR, with its proof. A new tool or new tooling config is never added this way: name it in the final message for Carlos.
-- Every finding that holds up gets one line in `~/agent-drafts/<repo>/footguns.md`: the date, the PR, the kind of mistake in a few words, and the check that now catches it, or `none`. Don't fix the same kind twice by hand without logging it. The gardener skill reads this log and proposes a check for any kind that repeats.
+- Every finding that holds up, and every correction Carlos makes, gets logged with `~/.local/bin/footguns add <repo> <kind> <pr> <check|none> <note>`, reusing a kind `footguns kinds <repo>` lists when the mistake is the same class. A kind logged twice with no check is due: the footgun sweep, a T3 scheduled task that follows `~/.claude/skills/footgun-sweep/SKILL.md`, builds its check in a draft PR on its own, and the gardener reports what it built.
 - Never leave a comment that explains a workaround. Agents copy what they read, so the workaround spreads: fix the cause, or log it in footguns.md and say so in the final message.
 
 ## Budget

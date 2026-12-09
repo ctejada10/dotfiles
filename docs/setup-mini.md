@@ -489,7 +489,10 @@ runs a thread of its own. Neon leads Bug Hunt Bench and CursorBench 4.1 among
 the mini's seats and Google reports it first on secure-code benchmarks, which
 is why it builds bug fixes and runs the adversarial pass; a Neon build that
 fails or hits the quota is redone on Sonnet. Building is heavier use than
-reviewing, so watch Antigravity's own `/usage` for the first weeks.
+reviewing, so watch Antigravity's own `/usage` for the first weeks. On Google
+AI Pro the quota refreshes every five hours until a weekly limit; keep
+Antigravity's **AI Credit Overages** on **Never**, so a busy week waits for
+the quota instead of buying credits.
 
 It signs in with a personal Google account on a paid Google AI plan, not a
 trial: trials leave models out. Workspace accounts can't hold that plan, and a
@@ -839,8 +842,15 @@ proof before anyone reads the diff.
   what changed with no proof, and only then reads the diff for security, data
   loss, concurrency and secrets. A change with no proof is a blocker.
 - **Findings become checks.** A finding that holds up becomes a test, lint
-  rule or hook in the same PR when the repo's tools can hold it, and every
-  one is logged in `~/agent-drafts/<repo>/footguns.md`.
+  rule or hook in the same PR when the repo's tools can hold it. Every one,
+  and every correction you make, is logged with `footguns add` under a short
+  kind name in `~/agent-drafts/<repo>/footguns.md`.
+- **The footgun sweep** builds a check for any kind logged twice with no
+  check, on its own: a T3 scheduled task (below) runs `footguns due`, and for
+  each due kind follows t3-pstack's `correct`, proves the new check fails on
+  a real past case, and opens one draft PR per repo that waits for you. An
+  empty sweep stops after one command. A check that needs a new tool is
+  logged as "needs tooling" for you to decide.
 - **The gardener** (say "gardener" or "morning review") reads what merged
   since the last pass and its proof, which mistakes keep coming back, and the
   seat ledger, and proposes reverts, checks or roster moves. It changes
@@ -1355,6 +1365,17 @@ Turn them on one week at a time.
   requests."
 - In the morning, open the results in T3 and have Claude review them before
   you merge.
+
+**T3's footgun sweep** (week 3):
+
+- In T3: Settings → Scheduled tasks → new task → the mini, the dotfiles
+  project, Claude on the coding model from your t3-pstack sheet, Mondays and
+  Thursdays at 2:13 am, after the nightly coding.
+- Permission mode **Auto**, as for the nightly coding.
+- Prompt: "Footgun sweep: read ~/.claude/skills/footgun-sweep/SKILL.md in full
+  and follow it."
+- It runs on Claude, the plan with the most room; Codex and Neon join only
+  for its review, as routing.md seats them.
 
 **Later:** Hermes could start T3 threads itself with `t3 thread start`,
 `t3 thread send --wait` and `t3 thread show`, which need no sign-in on the

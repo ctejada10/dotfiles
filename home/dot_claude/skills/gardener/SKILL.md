@@ -40,9 +40,11 @@ otherwise the largest. Say whether the proof would have caught what you see.
 
 ## 2. Mistakes that keep coming back
 
-Read `~/agent-drafts/*/footguns.md`. Each line is a review finding that held up: its date, PR, the kind of
-mistake, and the check that now catches it, or `none`. Group the lines by kind. For every kind that appears
-twice or more with `none`, propose the strongest fix, in Lauren Tan's order:
+Run `~/.local/bin/footguns kinds` and `~/.local/bin/footguns due`. Each logged line is a review finding
+that held up or a correction Carlos made: its date, PR, kind of mistake, and the check that now catches it,
+or `none`. The footgun sweep builds checks for due kinds on its own; report what it built since the last
+pass (entries marked `sweep`), and for any kind still due or marked "needs tooling", propose the strongest
+fix, in Lauren Tan's order:
 
 1. The code or architecture that makes the mistake impossible to write.
 2. A lint rule, type, test or hook in the tools the repo already has.

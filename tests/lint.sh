@@ -94,7 +94,7 @@ grep -n $'\xe2\x80\x94' "$REPO/home/dot_claude/routing.md" >/dev/null && fail "r
 
 # Parsed, not compiled: py_compile would leave a bytecode cache in the source.
 section "Python hooks and tools parse with macOS's own python3"
-for file in "$REPO"/home/dot_claude/hooks/*.py "$REPO"/home/dot_local/bin/executable_proof; do
+for file in "$REPO"/home/dot_claude/hooks/*.py "$REPO"/home/dot_local/bin/executable_proof "$REPO"/home/dot_local/bin/executable_footguns; do
   name="${file#"$REPO"/}"
   if out=$(/usr/bin/python3 -B -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$file" 2>&1); then
     pass "$name"
