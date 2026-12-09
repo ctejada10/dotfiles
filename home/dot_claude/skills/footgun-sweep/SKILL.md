@@ -1,6 +1,6 @@
 ---
 name: footgun-sweep
-description: Use when a T3 scheduled task or Carlos says "footgun sweep". Turns each mistake agents made twice with no check into a lint rule, type, test or hook, one draft PR per repo. Never merges.
+description: Use when a T3 scheduled task or Carlos says "footgun sweep". Turns each mistake agents made twice with no check into a lint rule, type, test or hook, and runs Matt Pocock's comment audit one step at a time, in draft PRs. Never merges.
 ---
 
 # footgun-sweep
@@ -12,15 +12,16 @@ lint rules. Agents log every finding that holds up and every correction
 Carlos makes with `~/.local/bin/footguns add` (AGENTS.md's Mistakes become
 checks). This sweep reads that log and builds the checks. It runs from a T3
 scheduled task twice a week, unattended, and ends in draft PRs that wait for
-Carlos.
+Carlos. It also runs Matt Pocock's comment audit across Carlos's repos, one
+PR at a time (section 3).
 
 ## 1. What's due
 
 Run `~/.local/bin/footguns due`. Each line is a repo, a kind of mistake, how
-many times it happened with no check since the last one, and the notes. If it
-prints nothing and `comment-ratchet next` prints nothing in every repo in
-`~/src/` that has a `.comment-baseline.json` (section 3), end the run with one line, `Footgun sweep: nothing due.`,
-and start nothing: an empty sweep costs no more than that.
+many times it happened with no check since the last one, and the notes. Then
+work out section 3's comment step. If `footguns due` prints nothing and
+section 3 finds no step to take, end the run with one line, `Footgun sweep:
+nothing due.`, and start nothing: an empty sweep costs no more than that.
 
 Take at most two repos per run, the ones with the most due entries first.
 Leave the rest for the next run and name them in the final message.
@@ -56,18 +57,35 @@ work there. Route the work as DEEP, under these rules for this run:
 7. After the PR is open, run `footguns mark <repo> <kind> "<the check> (PR
    #<n>)"` for each kind it covers, so the next sweep skips it.
 
-## 3. Burn down comments
+## 3. The comment audit, one step per run
 
-After the checks, if this run opened fewer than two PRs, run
-`~/.local/bin/comment-ratchet next` in each repo in `~/src/` that has a
-`.comment-baseline.json` (a repo that adopted Matt Pocock's comment audit).
-Take the repo whose folder has the most counted comments, and follow
-`~/.claude/skills/comment-audit/SKILL.md` section 2 for that folder, in its
-own draft PR with the same `WAITING:` line. A repo with no baseline is never audited here: the
-first audit and the ratchet are Carlos's call.
+Carlos asked for Matt Pocock's comment audit to run on its own, so each run
+takes at most one comment step, in its own draft PR with the same `WAITING:`
+line, after the checks and only when the run opened fewer than two PRs. The
+repos are the clones in `~/src/`, except `dotfiles`, whose comments are its
+documentation. For each, `gh pr list --state all --json headRefName,state,mergedAt --limit 100`,
+run in the clone, shows the audit's PRs: their branches start with `comment-audit/`.
+
+1. **Skip a repo** that has an open `comment-audit/` PR, so they never pile
+   up, or whose `comment-audit/adopt` PR was closed without merging: Carlos
+   turned the audit down there, and the sweep never asks again.
+2. **Burn down** first. In each repo left that has `.comment-baseline.json`,
+   run `~/.local/bin/comment-ratchet next`. Take the repo whose folder has the
+   most counted comments, and follow `~/.claude/skills/comment-audit/SKILL.md`
+   section 2 for that folder, on a branch named
+   `comment-audit/<folder as a slug>`.
+3. **Otherwise adopt.** Take the first repo left with no
+   `.comment-baseline.json`, by name, and follow comment-audit section 1 on
+   the branch `comment-audit/adopt`, with `comment-ratchet count`'s census in
+   the PR's Proof. The ratchet only reaches `~/src/` once Carlos merges that
+   PR, so its burn-down starts on a later run.
+4. **No step** when every repo is skipped, or adopted with `next` printing
+   nothing: the audit is done everywhere.
 
 ## 4. The final message
 
 One line per repo: the PR link, the kinds it covers and the check for each.
-Then the comment burn-down's PR and the counts before and after, the kinds marked "needs tooling" and the repos left for the next run.
+Then the comment step: its PR, which repo and folder, and the counts before
+and after, or "comment audit: done everywhere". Then the kinds marked "needs
+tooling" and the repos left for the next run.
 Nothing else.

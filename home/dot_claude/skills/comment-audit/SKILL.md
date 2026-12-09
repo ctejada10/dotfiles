@@ -1,6 +1,6 @@
 ---
 name: comment-audit
-description: Use when Carlos says "comment audit" for a repo, or the footgun sweep burns down a repo's comment baseline. Puts every code comment on trial (Matt Pocock's audit), moves decisions to ADRs, deletes the rest, and bans new ones with comment-ratchet.
+description: Use when Carlos says "comment audit" for a repo, or the footgun sweep takes its comment step (adopting the ratchet or burning down a folder). Puts every code comment on trial (Matt Pocock's audit), moves decisions to ADRs, deletes the rest, and bans new ones with comment-ratchet.
 ---
 
 # comment-audit
@@ -62,7 +62,10 @@ In a worktree of the repo, as AGENTS.md's Where work happens says:
 4. Add one line to the repo's AGENTS.md or CLAUDE.md: new comments must be on
    the keep list; a decision goes to `docs/adr/` with a pointer.
 
-That PR touches CI or the agent rules, so it waits for Carlos. Its Proof
+The footgun sweep opens this PR on its own, one repo per run, on the branch
+`comment-audit/adopt`. It touches CI or the agent rules, so it waits for
+Carlos: merging it turns the audit on for that repo, and closing it turns it
+down for good. Its Proof
 shows `comment-ratchet count` and `check` passing on the head.
 
 ## 2. Burn down one folder per PR

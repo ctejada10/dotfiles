@@ -851,9 +851,12 @@ proof before anyone reads the diff.
   draft), moves decisions to `docs/adr/` with a one-line pointer, and turns
   "do not remove" comments into tests. Its first PR adopts
   `comment-ratchet`, a per-file comment count that can only go down, in the
-  repo's own lint. Every PR then runs `comment-ratchet diff`, and the
-  footgun sweep burns down one folder at a time. The dotfiles repo is
-  exempt: its comments are its documentation.
+  repo's own lint. Every PR then runs `comment-ratchet diff`. The footgun
+  sweep runs the audit on its own, one PR per run: it adopts the ratchet in
+  the next repo that doesn't have it, or audits the next folder of one that
+  does, and never opens a second while one is waiting. Merging the adoption
+  PR turns the audit on for a repo; closing it turns it down for good. The
+  dotfiles repo is exempt: its comments are its documentation.
 - **The footgun sweep** builds a check for any kind logged twice with no
   check, on its own: a T3 scheduled task (below) runs `footguns due`, and for
   each due kind follows t3-pstack's `correct`, proves the new check fails on

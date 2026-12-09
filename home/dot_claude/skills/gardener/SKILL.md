@@ -70,6 +70,7 @@ In the thread, in this order:
 1. One line: how many PRs merged, how many on full proof, how many reverted.
 2. The thin-proof and reverted PRs, one line each with the link and what was missing.
 3. The repeated mistakes and the fix proposed for each.
-4. The seat ledger's table and any roster move it supports.
+4. The seat ledger's table and any roster move it supports, and the comment audit per repo in `~/src/`:
+   adopted or not, and `comment-ratchet count`'s total next to its baseline's.
 5. At most three proposals, numbered, each one item Carlos can approve by number: a revert, a DEEP task
    that adds a check, or a roster change. Start none of them yourself.
