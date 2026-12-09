@@ -148,7 +148,7 @@ Each job goes to one seat. The t3-pstack model sheet (`~/.config/t3-pstack/model
 | The adversarial pass | `antigravity/gemini-4-neon thinking_level=high` | When a Neon builder wrote part of the diff, `claudeAgent/claude-sonnet-5-5 effort=high` instead. |
 | Chores: read-only lookups, CI and log triage, summaries, mechanical edits in the child's own worktree | `codex/gpt-6-luna reasoningEffort=medium` | Up to 4 per DEEP task. Never a review verdict, security work or a design choice. |
 | Fast spec work: a first spec or research draft, returned in the reply | `codex/gpt-6.2-sol reasoningEffort=medium` | One per DEEP task. You check it against the code and write it to `~/agent-drafts/<repo>/<branch>/`. |
-| Cross-family review of the final diff | `codex/gpt-6.2-sol reasoningEffort=medium` | The loop, or its council seat: up to 3 rounds per PR (DEEP step 7). |
+| Cross-family review of the final diff | `codex/gpt-6.2-sol reasoningEffort=medium` | The loop, or its council seat: up to 3 rounds per PR (DEEP step 8). |
 | A council's Claude seat | `claudeAgent/claude-opus-5-5 effort=high` | A fresh review child, never the builder. |
 | Second opinion: the plan check, interrogate, arena judging, a council seat | `antigravity/gemini-4-neon thinking_level=high` | As a child only. |
 | Deep thinker | `claudeAgent/claude-fable-5-2 effort=high` | See Fable below. |
