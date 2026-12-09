@@ -845,6 +845,15 @@ proof before anyone reads the diff.
   rule or hook in the same PR when the repo's tools can hold it. Every one,
   and every correction you make, is logged with `footguns add` under a short
   kind name in `~/agent-drafts/<repo>/footguns.md`.
+- **The comment audit** (say "comment audit" for a repo) follows Matt
+  Pocock's prompt: it sorts every comment into tautology, stale, excuse,
+  decision or keep, deletes the first three (excuses also get an issue
+  draft), moves decisions to `docs/adr/` with a one-line pointer, and turns
+  "do not remove" comments into tests. Its first PR adopts
+  `comment-ratchet`, a per-file comment count that can only go down, in the
+  repo's own lint. Every PR then runs `comment-ratchet diff`, and the
+  footgun sweep burns down one folder at a time. The dotfiles repo is
+  exempt: its comments are its documentation.
 - **The footgun sweep** builds a check for any kind logged twice with no
   check, on its own: a T3 scheduled task (below) runs `footguns due`, and for
   each due kind follows t3-pstack's `correct`, proves the new check fails on

@@ -33,13 +33,14 @@ for role in "${roles[@]}"; do
       && pass "has the adversarial reviewer and its packs" || fail "has the adversarial reviewer and its packs"
     has "$list" ".local/bin/proof" && has "$list" ".claude/skills/verify/SKILL.md" && has "$list" ".claude/skills/gardener/SKILL.md" \
       && has "$list" ".local/bin/footguns" && has "$list" ".claude/skills/footgun-sweep/SKILL.md" \
+      && has "$list" ".local/bin/comment-ratchet" && has "$list" ".claude/skills/comment-audit/SKILL.md" \
       && pass "has the proof recorder, the verify skill and the gardener" \
       || fail "has the proof recorder, the verify skill and the gardener"
   else
     lacks "$list" ".claude/hooks/route-reminder.sh" && lacks "$list" ".claude/routing.md" \
       && pass "has no router" || fail "has no router" "$(grep -E 'route-reminder|routing\.md' <<< "$list")"
-    grep -qE '^(\.local/bin/(proof|footguns)|\.claude/skills/(verify|gardener|footgun-sweep)/)' <<< "$list" \
-      && fail "has no proof recorder, verify skill or gardener" "$(grep -E '^(\.local/bin/(proof|footguns)|\.claude/skills/(verify|gardener|footgun-sweep)/)' <<< "$list")" \
+    grep -qE '^(\.local/bin/(proof|footguns|comment-ratchet)|\.claude/skills/(verify|gardener|footgun-sweep|comment-audit)/)' <<< "$list" \
+      && fail "has no proof recorder, verify skill or gardener" "$(grep -E '^(\.local/bin/(proof|footguns|comment-ratchet)|\.claude/skills/(verify|gardener|footgun-sweep|comment-audit)/)' <<< "$list")" \
       || pass "has no proof recorder, verify skill or gardener"
     grep -qE '^\.claude/(agents/adversarial-reviewer\.md|skills/pack-)' <<< "$list" \
       && fail "has no adversarial reviewer" "$(grep -E '^\.claude/(agents/adversarial-reviewer|skills/pack-)' <<< "$list")" \

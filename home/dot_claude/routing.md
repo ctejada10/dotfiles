@@ -23,7 +23,7 @@ The card above is what `~/.claude/hooks/route-reminder.sh` adds to every message
 2. Second opinion on the plan. When the work needs a design choice, send the plan to one review child on Neon (see the roster) before any builder starts. Fold in what holds up, and note in the PR body what you set aside and why.
 3. Build within the budget, with each seat from the roster.
 4. The adversarial pass, below, when it applies.
-5. `t3-pstack:deslop` over the diff, unless poteto-mode already ran it on this diff.
+5. `t3-pstack:deslop` over the diff, unless poteto-mode already ran it on this diff. Then `~/.local/bin/comment-ratchet diff <base>`, outside the dotfiles repo: each comment it lists goes, moves to an ADR with a pointer, or becomes a check, unless it is a Keep in `~/.claude/skills/comment-audit/SKILL.md`'s table.
 6. `ponytail:ponytail-review` once on the final diff, only when it adds more than 150 lines. Apply what holds up. Smaller diffs skip it: deslop and the review already cover them.
 7. Prove it: commit, then read `~/.claude/skills/verify/SKILL.md` and follow it, so `proof check` passes on the head. Verification runs on its seat in the roster.
 8. The review the route line named, as Review below says. It is AGENTS.md's one cross-family review per PR, and it reviews the proof first.
@@ -39,7 +39,7 @@ In this thread, with no children:
 1. Make the worktree AGENTS.md's "Where work happens" names, and read the repo's AGENTS.md or CLAUDE.md. Read only the files the change touches. State your assumption and the success check in one line each.
 2. For a bug, call `superpowers:systematic-debugging` and reproduce it. For a behavior change, call `superpowers:test-driven-development` and write the failing test. Then make the smallest change that passes.
 3. Call `superpowers:verification-before-completion`: targeted tests, then the repo's full suite, lint and type-check.
-4. Call `t3-pstack:deslop` over the diff, then `code-review` at level `low`. Fix what holds up and rerun the tests.
+4. Call `t3-pstack:deslop` over the diff and run `~/.local/bin/comment-ratchet diff <base>` as DEEP step 5 says, then `code-review` at level `low`. Fix what holds up and rerun the tests.
 5. Commit in the repo's style, then prove it: follow `~/.claude/skills/verify/SKILL.md` so `proof check` passes on the head.
 6. Push, open the draft PR with its `## Proof` built from `proof summary`, and call T3's `link_pull_request`.
 7. The end the route line named, as Ending below says. Before a TRIVIAL change merges, a fresh Sol child reviews the proof and the final diff, as Review's proof-first brief says, and writes the verdict file AGENTS.md's Merging names.
@@ -66,7 +66,7 @@ Both review the proof first, after Lauren Tan's "review the evidence, not the di
 
 1. For each change in What changed, does the recorded proof show it works the way the GOAL means? A change with no proof, or with proof from another commit, is a blocker.
 2. What behavior does the diff change that no proof covers? Each one is a blocker until it has proof or is named as not proven.
-3. Only then the diff itself, for what proof can't show: security, data loss, concurrency, secrets, and the wait list. Style, naming and structure are not findings; deslop covers them.
+3. Only then the diff itself, for what proof can't show: security, data loss, concurrency, secrets, and the wait list. Style, naming and structure are not findings; deslop covers them. An added comment outside comment-audit's Keep list is a finding, except in the dotfiles repo.
 
 A finding that holds up also answers: could a lint rule, type, test or hook in the repo's existing tools catch this next time? (Findings become checks, below.)
 
@@ -230,6 +230,7 @@ Call the matching skill when its job comes up.
 | Feature or behavior change | `superpowers:test-driven-development` |
 | Before saying done | `superpowers:verification-before-completion`, then `~/.claude/skills/verify/SKILL.md` and `proof check` |
 | What merged, what keeps going wrong, which seats do well | the `gardener` skill, only when Carlos asks |
+| Carlos says "comment audit" for a repo | the `comment-audit` skill |
 | Before commit | `t3-pstack:deslop` |
 | Review a TRIVIAL diff | `code-review` at `low` |
 | Review for less code | `ponytail:ponytail-review` |

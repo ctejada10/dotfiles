@@ -1,0 +1,310 @@
+#!/usr/bin/python3
+"""Counts code comments and keeps the count from going up: the lint half of
+Matt Pocock's comment audit. Agents copy what they read, so a comment that
+restates the code, excuses a shortcut or has gone stale teaches the next
+agent the wrong thing. The audit (~/.claude/skills/comment-audit) deletes
+those, moves real decisions into ADRs with a one-line pointer, and this
+ratchet stops new ones: no standard linter bans comments (ruff's ERA001 only
+catches commented-out code), so this counts them.
+
+    comment-ratchet count [paths...]       counted comments per file, then the total
+    comment-ratchet baseline [--init]      write or lower .comment-baseline.json (never raises a count)
+    comment-ratchet check                  exit 1 when a file has more counted comments than its baseline
+    comment-ratchet diff <base>            the counted comments added since <base>, one per line
+    comment-ratchet same <base>            exit 1 unless every file changed since <base> changed only in comments
+    comment-ratchet next                   the folder with the most counted comments not yet audited, or nothing
+    comment-ratchet audited <folder>       record that a folder's comments were audited
+
+Run it from the repo's root. It reads the files git tracks with these
+extensions: .py (through Python's tokenizer, so every comment counts and
+strings never do), and .sh .bash .zsh .yml .yaml .toml .js .jsx .ts .tsx
+.mjs .cjs (whole-line comments only, so a # inside a string or URL on a code
+line never counts). Docstrings don't count. These never count, because the
+audit keeps them:
+
+    a shebang on line 1; tool directives (noqa, type: ignore, pragma, ruff:,
+    pylint:, fmt:, isort:, shellcheck, eslint-, @ts-, prettier-ignore, nosec,
+    coding cookies, vim and yamllint lines); license and copyright lines;
+    a pointer to a decision record (ADR-0003, docs/adr/...); a line with a
+    link (an upstream issue, an RFC, a vendor's docs).
+
+.comment-baseline.json holds {"files": {path: count}, "exclude": [globs],
+"audited": [folders]}. A folder is audited once every comment in it was
+judged; the ones that stay are Keeps and still count.
+`baseline --init` writes it from today's counts; after that, `baseline`
+only lowers counts and drops files that reached zero, so the total can only
+go down. A file the baseline doesn't name has a budget of zero.
+"""
+
+import fnmatch
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tokenize
+
+BASELINE = ".comment-baseline.json"
+HASH = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml")
+SLASH = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+SKIP_DIRS = ("vendor/", "third_party/", "node_modules/", ".venv/", "venv/", "dist/", "build/")
+KEEP = re.compile(
+    r"noqa|type:\s*ignore|pragma|ruff:|pylint:|fmt:\s*(on|off|skip)|isort:|shellcheck|eslint-|@ts-|"
+    r"prettier-ignore|nosec|istanbul|c8 ignore|-\*-.*coding|vim:|yamllint|hadolint|codespell|"
+    r"spdx-license|license|copyright|\(c\)\s*\d{4}|"
+    r"\badr[-_ ]?\d+|docs/adr/|decisions?/\d+|https?://",
+    re.IGNORECASE,
+)
+
+
+def git(*args):
+    result = subprocess.run(("git",) + args, capture_output=True, text=True)
+    if result.returncode:
+        sys.exit(f"comment-ratchet: `git {' '.join(args)}` failed: {result.stderr.strip()[:200]}")
+    return result.stdout
+
+
+def kept(text):
+    return bool(KEEP.search(text))
+
+
+def comment_lines(path, source):
+    """{line number: comment text} for the comments that count in this file."""
+    found = {}
+    if path.endswith(".py"):
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+                if tok.type == tokenize.COMMENT:
+                    line = tok.start[0]
+                    if line == 1 and tok.string.startswith("#!"):
+                        continue
+                    if not kept(tok.string):
+                        found[line] = tok.string
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            return comment_lines(path + ".sh", source)
+        return found
+    slash = path.endswith(SLASH)
+    in_block = False
+    for n, raw in enumerate(source.splitlines(), 1):
+        line = raw.strip()
+        if n == 1 and line.startswith("#!"):
+            continue
+        if slash:
+            if in_block:
+                if not kept(line):
+                    found[n] = line
+                in_block = "*/" not in line
+                continue
+            if line.startswith("/*"):
+                in_block = "*/" not in line[2:]
+                if not kept(line):
+                    found[n] = line
+                continue
+            if line.startswith("//") and not kept(line):
+                found[n] = line
+        elif line.startswith("#") and not kept(line):
+            found[n] = line
+    return found
+
+
+def counted(path):
+    return path.endswith(".py") or path.endswith(HASH) or path.endswith(SLASH)
+
+
+def load_baseline(required=True):
+    try:
+        with open(BASELINE, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        if required:
+            sys.exit(f"comment-ratchet: no {BASELINE} here. Run `comment-ratchet baseline --init` first.")
+        return {"files": {}, "exclude": [], "audited": []}
+    except ValueError as error:
+        sys.exit(f"comment-ratchet: {BASELINE} isn't JSON: {error}")
+    data.setdefault("files", {})
+    data.setdefault("exclude", [])
+    data.setdefault("audited", [])
+    return data
+
+
+def tracked(exclude, only=None):
+    files = [p for p in git("ls-files", "-z").split("\0") if p and counted(p)]
+    files = [p for p in files if not any(p.startswith(d) or f"/{d}" in p for d in SKIP_DIRS)]
+    files = [p for p in files if not any(fnmatch.fnmatch(p, g) for g in exclude)]
+    if only:
+        files = [p for p in files if any(p == o or p.startswith(o.rstrip("/") + "/") for o in only)]
+    return files
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def counts(exclude, only=None):
+    result = {}
+    for path in tracked(exclude, only):
+        n = len(comment_lines(path, read(path)))
+        if n:
+            result[path] = n
+    return result
+
+
+def cmd_count(args):
+    data = load_baseline(required=False)
+    result = counts(data["exclude"], args or None)
+    for path, n in sorted(result.items(), key=lambda kv: (-kv[1], kv[0])):
+        print(f"{n}\t{path}")
+    print(f"{sum(result.values())}\ttotal")
+    return 0
+
+
+def cmd_baseline(args):
+    init = args == ["--init"]
+    if args and not init:
+        sys.exit("usage: comment-ratchet baseline [--init]")
+    if init and os.path.exists(BASELINE):
+        sys.exit(f"comment-ratchet: {BASELINE} exists; `baseline` lowers it, and nothing raises it.")
+    data = load_baseline(required=not init)
+    now = counts(data["exclude"])
+    if init:
+        files = now
+    else:
+        files = {}
+        for path, budget in data["files"].items():
+            n = min(budget, now.get(path, 0))
+            if n:
+                files[path] = n
+    data["files"] = dict(sorted(files.items()))
+    save(data)
+    print(f"comment-ratchet: {BASELINE} allows {sum(files.values())} comments in {len(files)} files")
+    return 0
+
+
+def cmd_check(_args):
+    data = load_baseline()
+    now = counts(data["exclude"])
+    over = []
+    for path, n in sorted(now.items()):
+        budget = data["files"].get(path, 0)
+        if n > budget:
+            over.append(f"{path}: {n} comments, baseline {budget}")
+    for line in over:
+        print(line, file=sys.stderr)
+    if over:
+        print("comment-ratchet: new comments. Delete them, move a decision to docs/adr/ and leave a one-line "
+              "pointer, or turn a constraint into a test or lint rule. See ~/.claude/skills/comment-audit.",
+              file=sys.stderr)
+        return 1
+    stale = [p for p, b in data["files"].items() if now.get(p, 0) < b]
+    if stale:
+        print(f"comment-ratchet: ok; {len(stale)} file(s) are under their baseline: run `comment-ratchet baseline` "
+              "to lock that in.")
+    else:
+        print("comment-ratchet: ok")
+    return 0
+
+
+def cmd_diff(args):
+    if len(args) != 1:
+        sys.exit("usage: comment-ratchet diff <base>")
+    data = load_baseline(required=False)
+    allowed = set(tracked(data["exclude"]))
+    added, path, line = {}, None, 0
+    for raw in git("diff", "-U0", "--no-color", f"{args[0]}...HEAD").splitlines():
+        if raw.startswith("+++ "):
+            path = raw[6:] if raw.startswith("+++ b/") else None
+        elif raw.startswith("@@"):
+            match = re.search(r"\+(\d+)(?:,(\d+))?", raw)
+            line = int(match.group(1)) if match else 0
+        elif raw.startswith("+") and path:
+            added.setdefault(path, set()).add(line)
+            line += 1
+    total = 0
+    for path in sorted(added):
+        if path not in allowed:
+            continue
+        for n, text in sorted(comment_lines(path, read(path)).items()):
+            if n in added[path]:
+                print(f"{path}:{n}: {text.strip()[:160]}")
+                total += 1
+    print(f"{total} counted comment(s) added since {args[0]}", file=sys.stderr)
+    return 0
+
+
+def save(data):
+    with open(BASELINE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+
+
+def cmd_next(_args):
+    data = load_baseline()
+    folders = {}
+    for path, n in counts(data["exclude"]).items():
+        folder = os.path.dirname(path) or "."
+        if folder not in data["audited"]:
+            folders[folder] = folders.get(folder, 0) + n
+    if folders:
+        folder, n = max(folders.items(), key=lambda kv: (kv[1], kv[0]))
+        print(f"{folder}\t{n}")
+    return 0
+
+
+def cmd_audited(args):
+    if len(args) != 1:
+        sys.exit("usage: comment-ratchet audited <folder>")
+    folder = args[0].rstrip("/") or "."
+    data = load_baseline()
+    if folder not in data["audited"]:
+        data["audited"] = sorted(data["audited"] + [folder])
+        save(data)
+    print(f"comment-ratchet: {folder} is audited")
+    return 0
+
+
+def code_only(path, source):
+    """The file with its counted and kept comments and blank lines gone, to compare code."""
+    if path.endswith(".py"):
+        try:
+            toks = tokenize.generate_tokens(io.StringIO(source).readline)
+            return [(t.type, t.string) for t in toks if t.type not in (tokenize.COMMENT, tokenize.NL)]
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            pass
+    lead = ("//", "/*", "*") if path.endswith(SLASH) else ("#",)
+    return [line.strip() for line in source.splitlines() if line.strip() and not line.strip().startswith(lead)]
+
+
+def cmd_same(args):
+    if len(args) != 1:
+        sys.exit("usage: comment-ratchet same <base>")
+    changed = [p for p in git("diff", "--name-only", "-z", f"{args[0]}...HEAD").split("\0") if p and counted(p)]
+    differ = []
+    for path in changed:
+        old = subprocess.run(("git", "show", f"{args[0]}:{path}"), capture_output=True, text=True)
+        before = old.stdout if old.returncode == 0 else ""
+        if code_only(path, before) != code_only(path, read(path)):
+            differ.append(path)
+    for path in differ:
+        print(f"{path}: its code changed, not only its comments", file=sys.stderr)
+    print(f"comment-ratchet: {len(changed) - len(differ)} of {len(changed)} changed file(s) differ only in comments")
+    return 1 if differ else 0
+
+
+COMMANDS = {"count": cmd_count, "baseline": cmd_baseline, "check": cmd_check, "diff": cmd_diff, "same": cmd_same,
+            "next": cmd_next, "audited": cmd_audited}
+
+
+def main(argv):
+    if not argv or argv[0] not in COMMANDS:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    return COMMANDS[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

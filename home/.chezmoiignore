@@ -105,8 +105,10 @@ Library/Application Support/Amethyst
 .claude/skills/verify
 .claude/skills/gardener
 .claude/skills/footgun-sweep
+.claude/skills/comment-audit
 .local/bin/proof
 .local/bin/footguns
+.local/bin/comment-ratchet
 .claude/routing.md
 .claude/claude-rules.md
 .local/share/dotfiles/t3-pstack

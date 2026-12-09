@@ -18,7 +18,8 @@ Carlos.
 
 Run `~/.local/bin/footguns due`. Each line is a repo, a kind of mistake, how
 many times it happened with no check since the last one, and the notes. If it
-prints nothing, end the run with one line, `Footgun sweep: nothing due.`,
+prints nothing and `comment-ratchet next` prints nothing in every repo in
+`~/src/` that has a `.comment-baseline.json` (section 3), end the run with one line, `Footgun sweep: nothing due.`,
 and start nothing: an empty sweep costs no more than that.
 
 Take at most two repos per run, the ones with the most due entries first.
@@ -55,8 +56,18 @@ work there. Route the work as DEEP, under these rules for this run:
 7. After the PR is open, run `footguns mark <repo> <kind> "<the check> (PR
    #<n>)"` for each kind it covers, so the next sweep skips it.
 
-## 3. The final message
+## 3. Burn down comments
+
+After the checks, if this run opened fewer than two PRs, run
+`~/.local/bin/comment-ratchet next` in each repo in `~/src/` that has a
+`.comment-baseline.json` (a repo that adopted Matt Pocock's comment audit).
+Take the repo whose folder has the most counted comments, and follow
+`~/.claude/skills/comment-audit/SKILL.md` section 2 for that folder, in its
+own draft PR with the same `WAITING:` line. A repo with no baseline is never audited here: the
+first audit and the ratchet are Carlos's call.
+
+## 4. The final message
 
 One line per repo: the PR link, the kinds it covers and the check for each.
-Then the kinds marked "needs tooling" and the repos left for the next run.
+Then the comment burn-down's PR and the counts before and after, the kinds marked "needs tooling" and the repos left for the next run.
 Nothing else.
