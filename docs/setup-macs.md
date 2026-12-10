@@ -88,7 +88,9 @@ calls the new one `arnor-1`. In the admin console, under Machines, remove the
 old `arnor`, the one shown offline, then run `chezmoi apply`: it renames the
 new one to `arnor`, and says so while the old one is still there. Then update
 the Tailscale policy as the
-[mini's guide](setup-mini.md#the-tailscale-admin-console) says.
+[mini's guide](setup-mini.md#the-tailscale-admin-console) says. The apply after
+signing in also publishes this Mac's `node_exporter` to the tailnet
+([Metrics](setup-servers.md#metrics)).
 
 **First launches.** The first time you open Ghostty, or any other app the
 Brewfile installed, macOS asks whether to open an app downloaded from the
@@ -125,9 +127,9 @@ machine there answers by name:
   `amon-sul.local`).
 - `open vnc://amon-sul` opens Screen Sharing. Sign in with the mini's macOS
   account name and password, not a separate VNC password.
-- `ssh dor-lomin`, `ssh rivendell` and `ssh esgaroth` reach the servers, on the
-  ports `hosts.yaml` lists. esgaroth has no public address and answers over the
-  tailnet only.
+- `ssh dor-lomin`, `ssh taniquetil`, `ssh rivendell` and `ssh esgaroth` reach
+  the servers, on the ports `hosts.yaml` lists. esgaroth has no public address
+  and answers over the tailnet only.
 
 1Password asks you to approve the login key the first time each app uses it,
 and again after it locks.
@@ -505,11 +507,11 @@ folder of fresh clones.
     you no longer use. Keep the new login and signing keys and the mini's
     signing key.
 13. Delete the old checkout on each server once nothing there uses it. First,
-    with a second session open, make `~/.ssh` (dor-lomin) and `~/.gnupg` (both)
+    with a second session open, make `~/.ssh` (taniquetil) and `~/.gnupg` (both)
     real folders with the loop in
-    [Before the first run on dor-lomin and Rivendell](setup-servers.md#before-the-first-run-on-dor-lomin-and-rivendell),
+    [Before the first run on taniquetil and Rivendell](setup-servers.md#before-the-first-run-on-taniquetil-and-rivendell),
     and test a new login from another terminal. Never just remove those two
-    links: on dor-lomin `~/.ssh` holds the only `authorized_keys`, and
+    links: on taniquetil `~/.ssh` holds the only `authorized_keys`, and
     password login is off. Then `find ~ -maxdepth 3 -lname '*src/tilde*'`
     should list only links such as `~/btop.conf`, which you can remove. On
     Rivendell, also wait until the task *Stop Húrin writing into the old

@@ -12,7 +12,7 @@ with its backup units.
 |---|---|---|
 | arnor, MacBook Pro | `laptop` | [Personal Macs](docs/setup-macs.md) |
 | amon-sul ("Amon Sûl"), Mac mini | `agent-mini` | [The mini](docs/setup-mini.md) |
-| dor-lomin, rivendell, esgaroth | `server` | [Servers](docs/setup-servers.md) |
+| dor-lomin, taniquetil, rivendell, esgaroth | `server` | [Servers](docs/setup-servers.md) |
 | GitHub Actions | `ci` | [Tests](#tests) |
 
 `gondor` is kept for a future Mac Studio.
@@ -23,9 +23,9 @@ with its backup units.
 - **The mini** is where all development happens, run by agents in T3 Code, and
   where Hermes, the everyday assistant, lives. It runs on your AI
   subscriptions, headless after its first setup.
-- **The servers** run Húrin (dor-lomin) and Rivendell's services, and esgaroth
-  sits at home. The Ansible playbook sets them up, and applies this repo as
-  its last step.
+- **The servers** run Morwen (dor-lomin), Manwë (taniquetil) and Rivendell's
+  services, and esgaroth sits at home. The Ansible playbook sets them up, and
+  applies this repo as its last step.
 
 ## Getting started
 
@@ -87,7 +87,7 @@ a line that only adds it can go.
   mini's rules, Git hooks, worktree cleanup and storage job work, and what's
   still to bring into this repo.
 - **[Servers](docs/setup-servers.md):** a new server, every run after, the
-  checks before the first runs on dor-lomin and Rivendell, moving a deploy to
+  checks before the first runs on taniquetil and Rivendell, moving a deploy to
   the gate, phones and tablets, re-sealing secrets, and adding or renaming a
   server.
 
