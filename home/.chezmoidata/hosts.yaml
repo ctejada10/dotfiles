@@ -8,6 +8,12 @@
 # ansible/hosts/<name>.yml. The laptop's SSH config and the Ansible inventory
 # both come from this list; display is the name chezmoi is given on the server.
 hosts:
+  dor-lomin:
+    display: Dor-lómin
+    address: dor-lomin.middlearth.io
+    port: 6969
+    user: ctejada
+    deploy: true
   taniquetil:
     display: Taniquetil
     address: taniquetil.middlearth.io
