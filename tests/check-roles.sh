@@ -600,6 +600,41 @@ if [ "$(uname)" = Darwin ]; then
     && pass "puts cargo's bin folder and Homebrew's on PATH" || fail "puts cargo's bin folder and Homebrew's on PATH" "$p"
 fi
 
+section "node_exporter on both Macs"
+if [ "$(uname)" = Darwin ]; then
+  awk '/^if role ==/ {exit} 1' "$REPO/Brewfile" | grep -qx 'brew "node_exporter"' \
+    && pass "the Brewfile installs node_exporter on both Macs" || fail "the Brewfile installs node_exporter on both Macs"
+  for role in laptop agent-mini; do
+    sandbox "$role" >/dev/null 2>&1
+    plist=$(cz cat "$SANDBOX/home/Library/LaunchAgents/com.carlosetejada.node-exporter.plist" 2>/dev/null)
+    loader=$(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl" 2>/dev/null)
+    script=$(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_65-tailscale-serve.sh.tmpl" 2>/dev/null)
+    grep -qF '<string>--web.listen-address=127.0.0.1:9100</string>' <<< "$plist" \
+      && pass "$role runs it on loopback only" || fail "$role runs it on loopback only" "$plist"
+    grep -qE '^jobs=".*node-exporter' <<< "$loader" && grep -q '^load node-exporter ' <<< "$loader" \
+      && pass "$role loads it" || fail "$role loads it" "$(grep -E '^(jobs=|load )' <<< "$loader")"
+    # A stand-in tailscale, first on PATH so the app's own is never reached:
+    # it records what it is asked to set, and says what is served now.
+    printf '#!/bin/sh\n[ "$1 $2" = "serve status" ] && { cat "%s/served"; exit 0; }\necho "$*" >> "%s/ts-called"\n[ ! -e "%s/ts-down" ]\n' \
+      "$SANDBOX" "$SANDBOX" "$SANDBOX" > "$SANDBOX/stub/tailscale"
+    chmod +x "$SANDBOX/stub/tailscale"
+    publish() { : > "$SANDBOX/ts-called"; out=$(PATH="$SANDBOX/stub:$PATH" bash -c "$script" 2>&1); rc=$?; calls=$(cat "$SANDBOX/ts-called"); }
+    echo '{}' > "$SANDBOX/served"
+    publish
+    [ "$rc" = 0 ] && [ "$calls" = "serve --bg --tcp 9100 tcp://127.0.0.1:9100" ] \
+      && pass "$role publishes it on the tailnet" || fail "$role publishes it on the tailnet" "rc=$rc calls=$calls $out"
+    echo '{"TCP":{"9100":{"TCPForward":"127.0.0.1:9100"}}}' > "$SANDBOX/served"
+    publish
+    [ "$rc" = 0 ] && [ -z "$calls" ] && [ -z "$out" ] \
+      && pass "$role leaves it alone once published" || fail "$role leaves it alone once published" "rc=$rc calls=$calls $out"
+    echo '{}' > "$SANDBOX/served"; touch "$SANDBOX/ts-down"
+    publish
+    [ "$rc" = 0 ] && grep -q "run chezmoi apply" <<< "$out" \
+      && pass "$role says so when Tailscale won't, without failing the apply" || fail "$role says so when Tailscale won't, without failing the apply" "rc=$rc $out"
+    cleanup_sandbox
+  done
+fi
+
 section "the laptop's Tailscale name"
 if [ "$(uname)" = Darwin ]; then
   sandbox laptop arnor arnor >/dev/null 2>&1
@@ -632,7 +667,7 @@ if [ "$(uname)" = Darwin ]; then
   has "$list" ".local/bin/personal-backup" && has "$list" "Library/LaunchAgents/com.carlosetejada.personal-backup.plist" \
     && has "$list" ".local/share/dotfiles/personal-backup.conf" \
     && pass "the laptop has the weekly personal backup" || fail "the laptop has the weekly personal backup"
-  grep -qx 'jobs="personal-backup"' <<< "$loader" \
+  grep -qx 'jobs="personal-backup node-exporter"' <<< "$loader" \
     && pass "and loads it, and nothing of the mini's" || fail "and loads it, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
   grep -qx 'REPOS=ai-job-search cv' <<< "$conf" && grep -qx 'DATA=career-ops' <<< "$conf" \
     && pass "its settings list what personal.yaml does" || fail "its settings list what personal.yaml does" "$conf"

@@ -1,7 +1,8 @@
 {{- if or .isAgent (eq .role "laptop") -}}
 #!/bin/bash
 # Keeps this Mac's LaunchAgents loaded: on the mini, the worktree cleanup job
-# and the repos' snapshot job; on the laptop, the personal backup. Each is
+# and the repos' snapshot job; on the laptop, the personal backup; on both,
+# node_exporter. Each is
 # reloaded when its own plist changes, judged against its own marker, so a
 # change to one never reloads another. Over SSH, with no one logged in at the
 # Mac, launchd has no GUI session to load them into; the next apply from the
@@ -45,9 +46,9 @@ load() {
 
 plists=0
 {{- if .isAgent }}
-jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}"
+jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }} node-exporter"
 {{- else }}
-jobs="personal-backup"
+jobs="personal-backup node-exporter"
 {{- end }}
 for name in $jobs; do
   [ -f "$HOME/Library/LaunchAgents/com.carlosetejada.$name.plist" ] && plists=$((plists + 1))
@@ -71,5 +72,6 @@ load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"
 {{- end }}
+load node-exporter "metrics exporter" "always on" "Prometheus can't see this Mac"
 exit 0
 {{ end -}}

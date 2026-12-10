@@ -1,0 +1,30 @@
+{{- if or .isAgent (eq .role "laptop") -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.carlosetejada.node-exporter</string>
+
+	<!-- This Mac's metrics for Prometheus on taniquetil. Loopback only, so
+	     nothing on the network it is on can read them;
+	     run_after_65-tailscale-serve.sh publishes the port to the tailnet. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/opt/node_exporter/bin/node_exporter</string>
+		<string>--web.listen-address=127.0.0.1:9100</string>
+	</array>
+
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/node-exporter.stderr.log</string>
+</dict>
+</plist>
+{{ end -}}
