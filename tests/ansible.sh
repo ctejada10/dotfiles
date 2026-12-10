@@ -94,6 +94,22 @@ for task in "Stop rewriting retired repos' URLs to their alias" "Take out retire
     && pass "the deploy role has: $task" || fail "the deploy role has: $task"
 done
 
+# Prometheus on taniquetil scrapes node_exporter on :9100 of every server. It
+# listens on every address, so UFW is what keeps it to the tailnet, and a
+# server is on the tailnet only with tailscale on.
+section "node_exporter on every server, for the tailnet only"
+grep -A100 '^shared:' "$dir/packages.yml" | sed '/^per_host:/,$d' | grep -qx '  - prometheus-node-exporter' \
+  && pass "every server's packages include it" || fail "every server's packages include it"
+for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
+  grep -qx 'tailscale: true' "$dir/hosts/$name.yml" && pass "$name is on the tailnet" || fail "$name is on the tailnet"
+  found=$(sed -n '/^public_ports:/,/^lan_ports:/p' "$dir/hosts/$name.yml" | grep -E 'port: 9100([^0-9]|$)')
+  [ -z "$found" ] && pass "$name keeps 9100 off the internet" || fail "$name keeps 9100 off the internet" "$found"
+done
+# Prometheus runs in Docker on taniquetil, so its scrape of its own host comes
+# from a Docker bridge's private address, not over tailscale0.
+grep -qF -- '- { port: 9100, proto: tcp,' "$dir/hosts/taniquetil.yml" \
+  && pass "taniquetil's own containers can scrape it" || fail "taniquetil's own containers can scrape it"
+
 section "GitHub's pinned host keys"
 keys=$(sed -n '/^  github_ssh_host_keys:/,/^  [a-z]/s/^    - //p' "$dir/pins.yml")
 [ "$(wc -l <<< "$keys" | tr -d ' ')" = 3 ] && pass "three are pinned" || fail "three are pinned" "$keys"

@@ -12,6 +12,9 @@ shared:
   - gnupg
   - jq
   - lynis
+  # This server's metrics on :9100, for Prometheus on taniquetil. It listens on
+  # every address; UFW denies it from the internet and allows it on tailscale0.
+  - prometheus-node-exporter
   # The playbook's deb822_repository needs it.
   - python3-debian
   - tmux
