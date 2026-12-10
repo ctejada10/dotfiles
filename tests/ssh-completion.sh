@@ -2,7 +2,7 @@
 # `ssh <first letters><Tab>` completes every box to its name, never to its
 # address. zsh gathers hosts from each Host and HostName line and from
 # known_hosts, where the playbook pins servers as [address]:port, so without
-# the style in lib.zsh rivendell and dor-lomin completed to their addresses
+# the style in lib.zsh rivendell and taniquetil completed to their addresses
 # while amonsul and esgaroth completed to their names. macOS only.
 
 set -uo pipefail
@@ -14,7 +14,7 @@ sandbox laptop >/dev/null 2>&1
 cz apply --exclude=scripts,externals >/dev/null 2>&1
 HOMEDIR="$SANDBOX/home"
 # known_hosts as the playbook and the host key pin leave it.
-printf '%s\n' '[dor-lomin.middlearth.io]:6969 ssh-ed25519 AAAA' '[rivendell.middlearth.io]:69 ssh-ed25519 AAAA' \
+printf '%s\n' '[taniquetil.middlearth.io]:6969 ssh-ed25519 AAAA' '[rivendell.middlearth.io]:69 ssh-ed25519 AAAA' \
   'amonsul ssh-ed25519 AAAA' > "$HOMEDIR/.ssh/known_hosts"
 
 # complete <typed>: what the line holds after one Tab, in an interactive zsh

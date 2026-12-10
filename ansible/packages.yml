@@ -23,7 +23,9 @@ shared:
   - zsh
 
 per_host:
-  dor-lomin: []
+  # unzip unpacks 1Password's CLI, which Manwë's deploy reads secrets with.
+  taniquetil:
+    - unzip
   # Rivendell's deploy runs rivendell.py with the system Python, which needs
   # click. unzip unpacks 1Password's CLI. restic runs its backup.
   rivendell:

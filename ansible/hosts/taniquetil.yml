@@ -1,4 +1,4 @@
-# dor-lomin: the VPS that runs Morwen. Its address, SSH port and user are in
+# taniquetil: the VPS that runs Morwen. Its address, SSH port and user are in
 # home/.chezmoidata/hosts.yaml.
 
 # Open to the internet besides SSH. The scan after each run fails when what
@@ -6,7 +6,7 @@
 public_ports:
   - { port: 80, proto: tcp, comment: caddy http }
   - { port: 443, proto: tcp, comment: caddy https }
-# Open to the home network only. dor-lomin isn't on it.
+# Open to the home network only. taniquetil isn't on it.
 lan_ports: []
 # Rules to delete from UFW, matched as they were added.
 ufw_remove: []
