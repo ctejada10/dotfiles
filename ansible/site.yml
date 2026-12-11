@@ -47,7 +47,30 @@
 - name: Harden the servers and set them up
   hosts: servers
   become: true
+  gather_facts: false
   pre_tasks:
+    # sudo-rs, Ubuntu's sudo since 25.10, wraps Ansible's password prompt in
+    # its own ("[sudo: <prompt>] Password:"), which Ansible doesn't recognize,
+    # so once sudo takes a password every task times out. Ubuntu keeps the
+    # original sudo beside it as sudo.ws. The fact lasts for the later plays.
+    - name: Ask which sudo this server runs
+      ansible.builtin.command: sudo --version
+      become: false
+      register: sudo_version
+      changed_when: false
+      check_mode: false
+      tags: [always]
+
+    - name: Become through sudo.ws where sudo is sudo-rs
+      ansible.builtin.set_fact:
+        ansible_become_exe: sudo.ws
+      when: sudo_version.stdout is match('sudo-rs ')
+      tags: [always]
+
+    - name: Gather facts, through that sudo
+      ansible.builtin.setup:
+      tags: [always]
+
     - name: Load this server's settings
       ansible.builtin.include_vars:
         file: "hosts/{{ inventory_hostname }}.yml"

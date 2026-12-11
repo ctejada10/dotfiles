@@ -113,6 +113,9 @@ for tag in scan sudo_password; do
   out=$(ap site.yml -e target=all --tags "$tag" --list-tasks 2>&1)
   grep -qE '^ +Add each server\s+TAGS: \[.*always' <<< "$out" \
     && pass "--tags $tag adds the servers" || fail "--tags $tag adds the servers" "$out"
+  # sudo-rs's prompt times Ansible out, so every run picks its sudo first.
+  grep -qE '^ +Become through sudo.ws where sudo is sudo-rs\s+TAGS: \[.*always' <<< "$out" \
+    && pass "--tags $tag picks the server's sudo" || fail "--tags $tag picks the server's sudo" "$out"
 done
 
 section "every server has its settings"
