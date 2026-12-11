@@ -37,9 +37,9 @@ email: "carlos@carlosetejada.com"
 
 # The personal age key, in 1Password only. It is read with op when re-sealing
 # on the mini and is never written to disk on any machine. Once Hurin's first
-# re-seal is done, every Hurin blob is sealed to its public half and to
-# dor-lomin's own key; until then tilde's old key opens them (README,
-# "Re-sealing secrets"). Rivendell has no blobs: it reads 1Password.
+# re-seal is done, every Hurin blob is sealed to its public half and to the
+# key of the server it deploys to; until then tilde's old key opens them
+# (README, "Re-sealing secrets"). Rivendell has no blobs: it reads 1Password.
 #
 # It is post-quantum, ML-KEM-768 with X25519 (age-keygen -pq, age 1.3 and
 # later), made in 1Password on 3 Dec 2026 (docs/setup-macs.md, "Moving to a

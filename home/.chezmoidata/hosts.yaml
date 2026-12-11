@@ -14,6 +14,12 @@ hosts:
     port: 6969
     user: ctejada
     deploy: true
+  taniquetil:
+    display: Taniquetil
+    address: taniquetil.middlearth.io
+    port: 6969
+    user: ctejada
+    deploy: true
   rivendell:
     display: Rivendell
     address: rivendell.middlearth.io

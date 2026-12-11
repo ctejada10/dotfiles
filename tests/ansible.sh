@@ -22,7 +22,7 @@ else
 fi
 
 section "playbooks parse"
-for book in site.yml cloud-init.yml; do
+for book in site.yml cloud-init.yml bootstrap.yml; do
   if out=$(ap --syntax-check "$book" -e target=all 2>&1); then pass "$book"; else fail "$book" "$out"; fi
 done
 
@@ -62,6 +62,29 @@ else
 fi
 [ ! -e "$work/empty" ] && pass "writes nothing when it refuses" || fail "writes nothing when it refuses"
 
+# bootstrap.yml's first play runs on the laptop, so a bad call stops there,
+# before it connects to anything.
+section "bootstrap.yml refuses a bad call"
+admin=$(sed -n '/^hosts:/,$s/^    user: *//p' "$REPO/home/.chezmoidata/hosts.yaml" | head -n 1)
+some=$(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml" | head -n 1)
+refuses() {
+  local what=$1; shift
+  if out=$(ap bootstrap.yml "$@" 2>&1); then
+    fail "refuses $what" "$out"
+  elif grep -q "Name one server from hosts.yaml" <<< "$out"; then
+    pass "refuses $what"
+  else
+    fail "refuses $what, at its own check" "$out"
+  fi
+}
+refuses "all servers at once" -e target=all -e first_user=ubuntu
+refuses "a server not in the list" -e target=no-such-server -e first_user=ubuntu
+refuses "no default user" -e "target=$some"
+refuses "the admin user as the default user" -e "target=$some" -e "first_user=$admin"
+refuses "root as the default user" -e "target=$some" -e first_user=root
+printf 'ssh:\n  login:\n    public: ""\n' > "$work/keys.yaml"
+refuses "no login key" -e "target=$some" -e first_user=ubuntu -e "keys_file=$work/keys.yaml"
+
 section "every server has its settings"
 for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
   [ -f "$dir/hosts/$name.yml" ] && pass "$name has ansible/hosts/$name.yml" || fail "$name has ansible/hosts/$name.yml"
@@ -93,6 +116,22 @@ for task in "Stop rewriting retired repos' URLs to their alias" "Take out retire
   grep -qF -- "- name: $task" "$dir/roles/deploy/tasks/main.yml" \
     && pass "the deploy role has: $task" || fail "the deploy role has: $task"
 done
+
+# Prometheus on taniquetil scrapes node_exporter on :9100 of every server. It
+# listens on every address, so UFW is what keeps it to the tailnet, and a
+# server is on the tailnet only with tailscale on.
+section "node_exporter on every server, for the tailnet only"
+grep -A100 '^shared:' "$dir/packages.yml" | sed '/^per_host:/,$d' | grep -qx '  - prometheus-node-exporter' \
+  && pass "every server's packages include it" || fail "every server's packages include it"
+for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
+  grep -qx 'tailscale: true' "$dir/hosts/$name.yml" && pass "$name is on the tailnet" || fail "$name is on the tailnet"
+  found=$(sed -n '/^public_ports:/,/^lan_ports:/p' "$dir/hosts/$name.yml" | grep -E 'port: 9100([^0-9]|$)')
+  [ -z "$found" ] && pass "$name keeps 9100 off the internet" || fail "$name keeps 9100 off the internet" "$found"
+done
+# Prometheus runs in Docker on taniquetil, so its scrape of its own host comes
+# from a Docker bridge's private address, not over tailscale0.
+grep -qF -- '- { port: 9100, proto: tcp,' "$dir/hosts/taniquetil.yml" \
+  && pass "taniquetil's own containers can scrape it" || fail "taniquetil's own containers can scrape it"
 
 section "GitHub's pinned host keys"
 keys=$(sed -n '/^  github_ssh_host_keys:/,/^  [a-z]/s/^    - //p' "$dir/pins.yml")

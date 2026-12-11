@@ -1,0 +1,52 @@
+# taniquetil: the VPS that runs Manwë. Its address, SSH port and user are in
+# home/.chezmoidata/hosts.yaml.
+
+# Open to the internet besides SSH. The scan after each run fails when what
+# answers differs from this. Nothing: a Cloudflare Tunnel dials out, as on
+# Rivendell.
+public_ports: []
+# Open to private addresses only. taniquetil isn't on the home network: this
+# is for Prometheus, which runs in Docker here and scrapes this server's own
+# node_exporter from a Docker bridge, not over tailscale0.
+lan_ports:
+  - { port: 9100, proto: tcp, comment: node exporter from docker }
+# Rules to delete from UFW, matched as they were added: Morwen's Caddy had 80
+# and 443 while it ran here.
+ufw_remove:
+  - { port: "80", proto: tcp }
+  - { port: "443", proto: tcp }
+
+docker: true
+# Publish to 127.0.0.1 unless a compose file names an address.
+docker_loopback_default: true
+tailscale: true
+samba: false
+
+# Unattended upgrades reboot for a new kernel at this time, server time.
+reboot_time: "04:00"
+# Manwë's compose file has to restart its containers, or a reboot leaves them
+# down until the next deploy.
+automatic_reboot: true
+# Password login goes off here.
+password_login: false
+# The checkout the deploy gate deploys, and the branch a commit must be on.
+deploy_repo: /home/deploy/manwe
+deploy_branch: main
+# The repo deploy fetches, which the run clones there once GitHub takes the
+# read key it prints. Morwen moved to dor-lomin, so its read key and alias are
+# retired. Manwë's containers need no folder in the checkout of their own.
+deploy_github_repo: ctejada10/manwe
+deploy_submodule_repos: []
+deploy_retired_repos: [ctejada10/morwen]
+deploy_owned_dirs: []
+# The key GitHub Actions deploys with, which can only ask the gate for a
+# deploy. The run reads its public half from 1Password on the laptop.
+deploy_public_key: ""
+deploy_public_key_ref: "op://Private/SSH Key - Manwe Deploy/public key"
+# Public halves of keys to take out of deploy's authorized_keys.
+deploy_retired_keys: []
+# Manwë's scripts/deploy.sh reads its secrets from 1Password with this
+# read-only service account. The run reads its token from 1Password on the
+# laptop and writes it to deploy_op_token_file, where deploy.sh looks for it.
+deploy_op_token_ref: "op://Private/Service Account - Manwe Deploy/credential"
+deploy_op_token_file: /etc/manwe/op-token

@@ -15,7 +15,8 @@ docker: true
 # Publish to 127.0.0.1 unless a compose file names an address. Morwen's
 # compose file publishes Caddy's 80 and 443 as 0.0.0.0:80 and 0.0.0.0:443.
 docker_loopback_default: true
-tailscale: false
+# On the tailnet so Prometheus on taniquetil can scrape node_exporter.
+tailscale: true
 samba: false
 
 # Unattended upgrades reboot for a new kernel at this time, server time.

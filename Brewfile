@@ -23,6 +23,8 @@ brew "git-lfs"
 brew "jq"
 brew "mas"
 brew "node"
+# This Mac's metrics for Prometheus, run by its LaunchAgent on loopback.
+brew "node_exporter"
 # rustc and cargo; `cargo install` puts its tools in ~/.cargo/bin, which
 # path.zsh adds.
 brew "rust"

@@ -1,0 +1,241 @@
+# A new server whose provider takes no cloud-init user-data and hands over a
+# default user with a password instead, as OVH does with ubuntu. This leaves
+# the server as cloud-init.yml's user-data would: the admin user from
+# hosts.yaml, key-only with the login key from keys.yaml, passwordless sudo
+# until site.yml's first run removes it, password login off, and no default
+# user. Run it once, then site.yml's first run as usual. From this folder:
+#   ssh -o PubkeyAuthentication=no -p 22 ubuntu@<address>    (then exit)
+#   uv run ansible-playbook bootstrap.yml -e target=<name> -e first_user=ubuntu -k -K
+# The ssh comes first, by hand and as a full login with a terminal: it shows
+# the host key to check against the provider's console, and the provider may
+# make you change the password there. Ansible can do neither: it refuses a
+# password login to a host key it doesn't know, and has no terminal for a
+# password change. -k then asks the default user's password, and -K its sudo
+# password (Enter reuses the first); no sshpass is needed.
+
+- name: Add the new server, reached as its default user
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    # hosts_file and keys_file are for a server that isn't at its listed
+    # address yet, and for tests.
+    hosts_data: "{{ lookup('ansible.builtin.file', hosts_file | default(playbook_dir ~ '/../home/.chezmoidata/hosts.yaml')) | from_yaml }}"
+    key_data: "{{ lookup('ansible.builtin.file', keys_file | default(playbook_dir ~ '/../home/.chezmoidata/keys.yaml')) | from_yaml }}"
+  tasks:
+    - name: Refuse anything but one listed server and its default user
+      ansible.builtin.assert:
+        that:
+          - target is defined
+          - target in hosts_data.hosts
+          - first_user is defined
+          - first_user | length > 0
+          - first_user != hosts_data.hosts[target].user
+          - first_user != "root"
+          - key_data.ssh.login.public | length > 0
+        fail_msg: >-
+          Name one server from hosts.yaml and the provider's default user, which
+          must be neither root nor the admin user: -e target=<name>
+          -e first_user=ubuntu. keys.yaml needs the login key's public half.
+        quiet: true
+
+    - name: Add the server
+      ansible.builtin.add_host:
+        name: "{{ target }}"
+        groups: new_server
+        ansible_host: "{{ hosts_data.hosts[target].address }}"
+        ansible_user: "{{ first_user }}"
+        ansible_port: "{{ first_port | default(22) | int }}"
+        admin_user: "{{ hosts_data.hosts[target].user }}"
+        login_key: "{{ key_data.ssh.login.public }}"
+      changed_when: false
+
+- name: Make the admin user, as cloud-init's user-data would
+  hosts: new_server
+  become: true
+  gather_facts: false
+  tasks:
+    # Play 3 kills this user's processes and deletes it, so it has to be an
+    # ordinary login account, not a system one.
+    - name: Read the default user's account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ first_user }}"
+
+    - name: Refuse a system account as the default user
+      ansible.builtin.assert:
+        that: ansible_facts.getent_passwd[first_user][1] | int >= 1000
+        fail_msg: "{{ first_user }} has uid {{ ansible_facts.getent_passwd[first_user][1] }}, a system account. Nothing has changed."
+        quiet: true
+
+    - name: Make the admin user, in sudo, with no password
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        groups: [sudo]
+        append: true
+        shell: /bin/bash
+        password_lock: true
+
+    - name: Let in the login key and no other
+      ansible.posix.authorized_key:
+        user: "{{ admin_user }}"
+        key: "{{ login_key }}"
+        exclusive: true
+
+    # cloud-init's own file name, which site.yml's first run removes. The
+    # default user keeps its line until it is gone.
+    - name: Give the admin user passwordless sudo until site.yml's first run
+      ansible.builtin.lineinfile:
+        path: /etc/sudoers.d/90-cloud-init-users
+        regexp: "^{{ admin_user | regex_escape }}\\s"
+        line: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL"
+        create: true
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
+- name: Remove the default user and turn password login off, as the admin user
+  hosts: new_server
+  become: true
+  gather_facts: false
+  vars:
+    # The login key only: with no password, ssh is told not to try one, so
+    # reaching this play proves the key and passwordless sudo work before the
+    # default user goes.
+    ansible_user: "{{ admin_user }}"
+    ansible_password: ""
+    ansible_become_password: ""
+  tasks:
+    # A connection still open from an earlier run would skip the login this
+    # play has to prove.
+    - name: Log in afresh
+      ansible.builtin.meta: reset_connection
+
+    - name: Check the admin user's key and sudo work
+      ansible.builtin.command: "true"
+      changed_when: false
+
+    # Only the one line, so anything else cloud-init's file holds stays. On
+    # Ubuntu this file is read before sshd_config, and the sshd -T check below
+    # catches any other file that would still let passwords in. sshd keeps
+    # running on its old settings until the reload at the end, so a run that
+    # stops before then leaves the default user able to log in and run again.
+    - name: Turn password login off, as cloud-init would
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/50-cloud-init.conf
+        regexp: '(?i)^\s*PasswordAuthentication\s'
+        line: PasswordAuthentication no
+        create: true
+        owner: root
+        group: root
+        mode: "0600"
+
+    # sshd sets SSH_CONNECTION to "client port server port" for this login;
+    # sudo would drop it, so read it as the admin user.
+    - name: Read the addresses the laptop reaches sshd on
+      ansible.builtin.shell: echo "$SSH_CONNECTION"
+      become: false
+      register: ssh_connection
+      changed_when: false
+      failed_when: ssh_connection.stdout.split() | length != 4
+
+    # -C applies any Match block as it would for the admin user's next login
+    # from this laptop.
+    - name: Read what sshd will use for the admin user
+      ansible.builtin.shell: |
+        set -euo pipefail
+        [ -d /run/sshd ] || install -d -m 0755 /run/sshd
+        sshd -T -C "user={{ admin_user }},host={{ conn[0] }},addr={{ conn[0] }},laddr={{ conn[2] }},lport={{ conn[3] }}"
+      vars:
+        conn: "{{ ssh_connection.stdout.split() }}"
+      args:
+        executable: /bin/bash
+      register: sshd_now
+      changed_when: false
+
+    - name: Refuse to go on unless sshd takes keys and no passwords
+      ansible.builtin.assert:
+        that:
+          - "'pubkeyauthentication yes' in sshd_now.stdout_lines"
+          - "'passwordauthentication no' in sshd_now.stdout_lines"
+          - not ('kbdinteractiveauthentication yes' in sshd_now.stdout_lines and 'usepam yes' in sshd_now.stdout_lines)
+        fail_msg: >-
+          sshd would still take passwords, or would refuse the login key:
+          another file in /etc/ssh/sshd_config.d decides it. sshd hasn't been
+          reloaded and the default user is still there.
+        quiet: true
+
+    # The sudoers line goes first: the default user keeps sudo with its
+    # password through the sudo group, so a run that stops here can run again.
+    - name: Take the default user's line out of the sudoers file
+      ansible.builtin.lineinfile:
+        path: /etc/sudoers.d/90-cloud-init-users
+        regexp: "^{{ first_user | regex_escape }}\\s"
+        state: absent
+        validate: visudo -cf %s
+
+    - name: End the default user's sessions
+      ansible.builtin.command:
+        argv: [pkill, -KILL, -u, "{{ first_user }}"]
+      register: killed
+      changed_when: killed.rc == 0
+      failed_when: killed.rc > 1
+
+    # force, because its systemd --user can outlive the pkill by a moment.
+    - name: Remove the default user and its home folder
+      ansible.builtin.user:
+        name: "{{ first_user }}"
+        state: absent
+        remove: true
+        force: true
+
+    - name: Find out whether systemd runs sshd
+      ansible.builtin.stat:
+        path: /run/systemd/system
+      register: systemd_dir
+
+    - name: Reload sshd
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      when: systemd_dir.stat.exists
+
+    - name: Log in afresh after the reload
+      ansible.builtin.meta: reset_connection
+
+    # Retries while sshd restarts; its ping runs with sudo, so sudo is checked too.
+    - name: Check the login key and sudo still work
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+
+    # sshd -T reads the files, not the running sshd, so ask the live one from
+    # the laptop which logins it offers, on a new connection to the host key
+    # trusted at the first login. Containers in the tests have no systemd and
+    # reload sshd themselves. If only this fails, the admin user's login has
+    # just worked, so site.yml can still run and turns passwords off.
+    - name: Check the running sshd offers keys alone
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -o
+          - PreferredAuthentications=none
+          - -o
+          - BatchMode=yes
+          - -o
+          - ControlPath=none
+          - -o
+          - ConnectTimeout=10
+          - -p
+          - "{{ hostvars[inventory_hostname].ansible_port }}"
+          - "{{ admin_user }}@{{ hostvars[inventory_hostname].ansible_host }}"
+          - "true"
+      delegate_to: localhost
+      become: false
+      register: offered
+      changed_when: false
+      failed_when: "'Permission denied (publickey).' not in offered.stderr"
+      retries: 5
+      delay: 1
+      until: offered is not failed
+      when: systemd_dir.stat.exists

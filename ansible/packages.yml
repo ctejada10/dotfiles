@@ -12,6 +12,9 @@ shared:
   - gnupg
   - jq
   - lynis
+  # This server's metrics on :9100, for Prometheus on taniquetil. It listens on
+  # every address; UFW denies it from the internet and allows it on tailscale0.
+  - prometheus-node-exporter
   # The playbook's deb822_repository needs it.
   - python3-debian
   - tmux
@@ -24,6 +27,9 @@ shared:
 
 per_host:
   dor-lomin: []
+  # unzip unpacks 1Password's CLI, which Manwë's deploy reads secrets with.
+  taniquetil:
+    - unzip
   # Rivendell's deploy runs rivendell.py with the system Python, which needs
   # click. unzip unpacks 1Password's CLI. restic runs its backup.
   rivendell:

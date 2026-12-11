@@ -1,0 +1,29 @@
+{{- if or .isAgent (eq .role "laptop") -}}
+#!/bin/bash
+# Publishes this Mac's node_exporter, which listens on 127.0.0.1:9100 only
+# (com.carlosetejada.node-exporter), on port 9100 of its tailnet address, for
+# Prometheus on taniquetil. tailscaled keeps the setting, so every apply reads
+# it and sets it only while it's missing. Not run_onchange: chezmoi wouldn't
+# run it again after an apply made before Tailscale was signed in. Both calls
+# have a time limit, as in run_before_10-machine-name.sh.
+
+set -uo pipefail
+SCRIPT=tailscale-serve
+{{ template "script-lib.sh" . }}
+
+ts=""
+for candidate in tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
+  if command -v "$candidate" >/dev/null 2>&1; then ts=$candidate; break; fi
+done
+[ -n "$ts" ] || exit 0
+
+target=127.0.0.1:9100
+served=$(timeout_run 10 "$ts" serve status --json 2>/dev/null | plutil -extract TCP.9100.TCPForward raw -o - - 2>/dev/null)
+[ "$served" = "$target" ] && exit 0
+if timeout_run 10 "$ts" serve --bg --tcp 9100 "tcp://$target" </dev/null >/dev/null 2>&1; then
+  say "published node_exporter on the tailnet, port 9100"
+else
+  warn "couldn't publish node_exporter on the tailnet, so Prometheus can't see this Mac. Sign in to Tailscale, then run chezmoi apply."
+fi
+exit 0
+{{ end -}}
