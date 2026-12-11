@@ -195,3 +195,33 @@
     - name: Check the login key and sudo still work
       ansible.builtin.command: "true"
       changed_when: false
+
+    # sshd -T reads the files, not the running sshd, so ask the live one from
+    # the laptop which logins it offers. Offering none sends nothing secret,
+    # so the host key needn't be trusted for this. Containers in the tests have
+    # no systemd and reload sshd themselves.
+    - name: Check the running sshd offers keys alone
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -o
+          - PreferredAuthentications=none
+          - -o
+          - BatchMode=yes
+          - -o
+          - StrictHostKeyChecking=no
+          - -o
+          - UserKnownHostsFile=/dev/null
+          - -p
+          - "{{ hostvars[inventory_hostname].ansible_port }}"
+          - "{{ admin_user }}@{{ hostvars[inventory_hostname].ansible_host }}"
+          - "true"
+      delegate_to: localhost
+      become: false
+      register: offered
+      changed_when: false
+      failed_when: "'Permission denied (publickey).' not in offered.stderr"
+      retries: 5
+      delay: 1
+      until: offered is not failed
+      when: systemd_dir.stat.exists
