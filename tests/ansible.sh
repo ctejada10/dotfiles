@@ -81,6 +81,7 @@ refuses "all servers at once" -e target=all -e first_user=ubuntu
 refuses "a server not in the list" -e target=no-such-server -e first_user=ubuntu
 refuses "no default user" -e "target=$some"
 refuses "the admin user as the default user" -e "target=$some" -e "first_user=$admin"
+refuses "root as the default user" -e "target=$some" -e first_user=root
 printf 'ssh:\n  login:\n    public: ""\n' > "$work/keys.yaml"
 refuses "no login key" -e "target=$some" -e first_user=ubuntu -e "keys_file=$work/keys.yaml"
 
