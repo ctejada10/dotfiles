@@ -448,14 +448,16 @@ takes the name. Once, by hand, in this order:
    key lines (`ssh-keygen -R dor-lomin.middlearth.io` and
    `ssh-keygen -R '[dor-lomin.middlearth.io]:6969'`), then `chezmoi apply` for
    the new SSH config.
-2. In 1Password's Private vault, make "SSH Key - Morwen Deploy" and "Service
-   Account - Morwen Deploy", the token of a service account that reads only
-   the Morwen vault, in its `credential` field. Then set up the new dor-lomin
-   as [A new server](#a-new-server), with `-e first_port=22`. The run reads
-   both on the laptop: it authorizes the key for the deploy gate and writes
-   the token to `/home/deploy/morwen-state/op-token`, where Morwen's deploy
-   renders its secrets from. Morwen's `deploy/setup.sh` then gives its repo
-   `VPS_HOST_KEY` and the other deploy settings.
+2. In 1Password's Private vault, make "SSH Key - Morwen Deploy", an ed25519
+   key (Morwen's `deploy/setup.sh` takes no other kind), and "Service Account -
+   Morwen Deploy", the token of a service account that reads only the Morwen
+   vault, in its `credential` field. Then set up the new dor-lomin as
+   [A new server](#a-new-server), with `-e first_port=22`. The run reads both
+   on the laptop: it authorizes the key for the deploy gate and writes the
+   token to `/home/deploy/morwen-state/op-token`, where Morwen's deploy
+   renders its secrets from, so fill the Morwen vault's items before its first
+   deploy. Morwen's `deploy/setup.sh` then gives its repo `VPS_HOST_KEY` and
+   the other deploy settings.
 3. Morwen never ran on the old VPS, so it has no data to move. Before
    taniquetil's first run, stop anything still running in Docker there:
    Docker publishes past UFW, so the run fails while a container still holds
