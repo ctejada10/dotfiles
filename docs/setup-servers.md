@@ -243,9 +243,10 @@ writing into the old checkout* replaces that login.
   `~deploy/.local/state/deploy-gate/last-deploy.log`.
 - Lynis on the first run and on every run after, with both scores shown.
   The reports stay on the server, in `/var/log`.
-- From the laptop, an `nmap` of each public address that fails when what
-  answers differs from `public_ports`, which catches Docker publishing past
-  UFW.
+- From the laptop, an `nmap` of each public address that fails when a port
+  answers that isn't the SSH port or in `public_ports`, which catches Docker
+  publishing past UFW. A declared port with nothing listening yet passes, and
+  so does a scan that finds nothing open.
 
 The only Claude Code plugin on the servers is pstack.
 Sessions there default to `opusplan` and get the opus-escalation and

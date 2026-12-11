@@ -297,12 +297,14 @@
       changed_when: false
       check_mode: false
 
-    - name: Fail when what answers isn't what's declared
+    # A declared port can be closed, as 443 is before the server's proxy runs.
+    - name: Fail when a port answers that isn't declared
       ansible.builtin.assert:
-        that: open == expected
+        that: open | difference(expected) | length == 0
         fail_msg: >-
-          {{ item.item }} answers on {{ open | join(', ') }}, but declares
-          {{ expected | join(', ') }}. Docker may be publishing past UFW.
+          {{ item.item }} answers on {{ open | difference(expected) | join(', ') }},
+          which it doesn't declare ({{ expected | join(', ') }}). Docker may be
+          publishing past UFW.
         quiet: true
       loop: "{{ scans.results | default([]) }}"
       loop_control:
