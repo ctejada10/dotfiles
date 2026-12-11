@@ -30,7 +30,7 @@
 
     # The playbook's own floor for a sudo password. The OS role's passwdqc
     # only warns when root sets one, as chpasswd does here.
-    - name: Refuse a mismatch, or a password passwdqc would reject
+    - name: Refuse a mismatch, or a password below the playbook's floor
       ansible.builtin.assert:
         that:
           - first_entry.user_input == second_entry.user_input
