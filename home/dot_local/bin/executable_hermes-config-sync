@@ -9,10 +9,14 @@
   hermes-config-sync env RENDERED FILE
       Puts RENDERED in a marked block in FILE, mode 600, leaving other lines
       alone. Prints "changed" if the file changed. Never prints a value.
+  hermes-config-sync unset DESIRED.json ENV
+      Prints, on one line, each ${VAR} in DESIRED that ENV gives no value,
+      reading ENV as Hermes does. Never prints a value.
 """
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -127,5 +131,63 @@ def sync_env(rendered_path, env_path):
     print("changed")
 
 
+def dotenv(text):
+    """Each name python-dotenv 1.2's parser binds in TEXT, with its value as
+    written, or None for a name with no "=", which Hermes leaves unset. Hermes
+    (hermes_cli/env_loader.py) strips each line, then parses with it, so a line
+    inside a quoted value is part of that value, never a binding of its own."""
+    text = "".join((line.strip() if line.strip() and not line.strip().startswith("#") else line.rstrip("\r\n")) + "\n"
+                   for line in re.split(r"\r\n|\r|\n", text))
+    gap = r"[^\S\r\n]*"
+    values, pos = {}, 0
+
+    def take(pattern):
+        nonlocal pos
+        m = re.compile(pattern).match(text, pos)
+        if m is None:
+            raise ValueError
+        pos = m.end()
+        return m.group(m.lastindex or 0)
+
+    while pos < len(text):
+        try:
+            take(r"\s*")
+            if pos == len(text):
+                break
+            take(r"(?:export[^\S\r\n]+)?")
+            key = None if text.startswith("#", pos) else take(r"'([^']+)'" if text.startswith("'", pos) else r"([^=#\s]+)")
+            take(gap)
+            value = None
+            if text.startswith("=", pos):
+                take("=" + gap)
+                quote = text[pos:pos + 1]
+                if quote == "'":
+                    value = take(r"'((?:\\'|[^'])*)'")
+                elif quote == '"':
+                    value = take(r'"((?:\\"|[^"])*)"')
+                elif quote in ("", "\n", "\r"):
+                    value = ""
+                else:
+                    value = re.sub(r"\s+#.*", "", take(r"[^\r\n]*")).rstrip()
+            take(gap + r"(?:#[^\r\n]*)?")
+            take(gap + r"(?:\r\n|\n|\r|$)")
+            if key is not None:
+                values[key] = value
+        except ValueError:
+            take(r"[^\r\n]*(?:\r|\n|\r\n)?")
+    return values
+
+
+def unset_vars(desired_path, env_path):
+    with open(desired_path) as f:
+        names = sorted(set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", f.read())))
+    try:
+        with open(env_path, encoding="utf-8-sig") as f:
+            values = dotenv(f.read())
+    except FileNotFoundError:
+        values = {}
+    print(" ".join(name for name in names if not values.get(name)))
+
+
 if __name__ == "__main__":
-    {"config": sync_config, "env": sync_env}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    {"config": sync_config, "env": sync_env, "unset": unset_vars}[sys.argv[1]](sys.argv[2], sys.argv[3])

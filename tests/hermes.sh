@@ -90,6 +90,41 @@ out=$(HERMES_BIN=$T/bin/hermes python3 -B "$sync" config "$T/want-off.json" "$T/
   || fail "removes a map it set that is no longer wanted, and forgets one already gone" "$out: $(cat "$T/state.json")"
 out=$(HERMES_BIN=$T/bin/hermes python3 -B "$sync" config "$T/want-off.json" "$T/state.json")
 [ -z "$out" ] && pass "and removes nothing on the next run" || fail "and removes nothing on the next run" "$out"
+# hermes-config-sync unset reads .env as Hermes does, with python-dotenv's
+# grammar: a VAR= line inside a quoted value is part of that value.
+printf '{"a":"${SET}","b":"Bearer ${INSIDE}","c":"${EMPTY}","d":"${GONE}","e":"${QUOTED}","f":"${NONE}"}' >"$T/refs.json"
+printf 'SET=1\nNOTE="line one\nINSIDE=leak\nline three"\nEMPTY=\nGONE=x\nGONE\nexport QUOTED=\x27q #\x27 # c\n' >"$T/dotenv"
+out=$(python3 -B "$sync" unset "$T/refs.json" "$T/dotenv")
+[ "$out" = "EMPTY GONE INSIDE NONE" ] && pass "unset names each reference .env gives no value, as Hermes reads .env" \
+  || fail "unset names each reference .env gives no value, as Hermes reads .env" "$out"
+out=$(python3 -B "$sync" unset "$T/refs.json" "$T/no-such-env")
+[ "$out" = "EMPTY GONE INSIDE NONE QUOTED SET" ] && pass "and every reference with no .env" || fail "and every reference with no .env" "$out"
+# The same reading as python-dotenv 1.2.2, Hermes's pin, where uv has it
+# offline: fixed cases and random ones.
+dotenv_py() { (cd "$T" && timeout 120 uv run --offline --no-project --quiet --with python-dotenv==1.2.2 python -B "$@"); }
+if dotenv_py -c 'import dotenv' >/dev/null 2>&1; then
+  out=$(dotenv_py - "$sync" 2>/dev/null <<'PY'
+import importlib.machinery, importlib.util, io, random, sys
+from dotenv.main import DotEnv
+loader = importlib.machinery.SourceFileLoader("sync", sys.argv[1])
+spec = importlib.util.spec_from_loader("sync", loader)
+sync = importlib.util.module_from_spec(spec)
+loader.exec_module(sync)
+def hermes(text):
+    lines = io.StringIO(text, newline=None).readlines()
+    text = "".join((l.strip() if l.strip() and not l.strip().startswith("#") else l.rstrip("\n")) + "\n" for l in lines)
+    return {k: bool(v) for k, v in DotEnv(dotenv_path=None, stream=io.StringIO(text), interpolate=False).parse()}
+cases = ['A=1\nC="x\nD=leak\n"\n', "export F='a\nG=leak' junk\nH=2\n", 'I="open\nJ=3\n', 'S="a" junk\nT=1\r\nU=2\rV=3\n']
+random.seed(7)
+atoms = ["A", "B", "=", '"', "'", "#", " ", "\n", "\\", "x", "export ", "\r"]
+cases += ["".join(random.choice(atoms) for _ in range(random.randint(0, 30))) for _ in range(5000)]
+print(sum({k: bool(v) for k, v in sync.dotenv(t).items()} != hermes(t) for t in cases))
+PY
+)
+  [ "$out" = 0 ] && pass "and it binds what python-dotenv 1.2.2 binds in 5004 cases" || fail "and it binds what python-dotenv 1.2.2 binds in 5004 cases" "$out"
+else
+  printf '  skip  the comparison with python-dotenv 1.2.2, which uv has no copy of offline\n'
+fi
 printf '#!/bin/bash\nexit 3\n' >"$T/bin/broken"; chmod +x "$T/bin/broken"
 HERMES_BIN=$T/bin/broken python3 -B "$sync" config "$T/want.json" "$T/state2.json" >/dev/null 2>&1 \
   && fail "fails when hermes fails" || pass "fails when hermes fails"
@@ -231,6 +266,22 @@ assert r["toolsets"]==["clarify","vision","web","todoist","monarch","trello","be
 assert not any(t.startswith("morwen") for t in r["toolsets"]), r
 ' <<<"$default" && pass "the rivendell route names its tools, none of them Morwen's" \
   || fail "the rivendell route names its tools, none of them Morwen's" "$default"
+# Every route that starts an agent run names its tools, so none gets Morwen's
+# servers by default; hurin's has its own two servers besides rivendell's.
+ALL='{"hermes":{"secrets":{"enabled":true},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","webhookPort":8644,"bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"},"morwen":{"enabled":true,"webhookHost":"100.64.0.1"}}}'
+all=$(cz --override-data "$ALL" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
+python3 -c '
+import json,sys
+r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]
+agents=[n for n,v in r.items() if "prompt" in v and not v.get("deliver_only")]
+assert sorted(agents)==["hurin","morwen-investigate","morwen-research","rivendell"], agents
+assert all(r[n].get("toolsets") for n in agents), r
+assert r["hurin"]["toolsets"]==r["rivendell"]["toolsets"]+["hurin_read","hurin_act"], r["hurin"]
+' <<<"$all" && pass "with every block on, each agent route names its toolsets, hurin's with its two servers" \
+  || fail "with every block on, each agent route names its toolsets, hurin's with its two servers" "$all"
+out=$(sed '/"toolsets" (concat/d' "$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" | cz --override-data "$ALL" execute-template 2>&1)
+grep -q 'the hurin route must name its toolsets' <<<"$out" && pass "a route that names none fails the template while Morwen is on" \
+  || fail "a route that names none fails the template while Morwen is on" "$out"
 python3 -c '
 import json,sys
 d=json.load(sys.stdin)
@@ -266,7 +317,9 @@ grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
 
 section "role agent-mini, the Morwen bridge"
 bplist=Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist
-grep -qx "$bplist" <<<"$list" && pass "the data manages the bridge's LaunchAgent" || fail "the data manages the bridge's LaunchAgent"
+grep -qx .local/share/dotfiles/hermes/morwen-bridge.plist <<<"$list" && ! grep -qx "$bplist" <<<"$list" \
+  && pass "the bridge's plist is data for the Hermes apply, never a file chezmoi writes in LaunchAgents" \
+  || fail "the bridge's plist is data for the Hermes apply, never a file chezmoi writes in LaunchAgents" "$(grep morwen-bridge <<<"$list")"
 NOBRIDGE='{"hermes":{"morwen":{"bridge":{"enabled":false}}}}'
 for data in "$OFF" "$NOBRIDGE"; do
   what=$([ "$data" = "$OFF" ] && echo "morwen off" || echo "the bridge off")
@@ -281,7 +334,7 @@ s61=$(cz --override-data "$NOBRIDGE" execute-template <"$REPO/home/.chezmoiscrip
 grep -q 'op://Hermes/Morwen/mcp-run' <<<"$s61" && grep -q 'skills/morwen/events' <<<"$s61" \
   && pass "the bridge off keeps Morwen's routes, servers and skill" || fail "the bridge off keeps Morwen's routes, servers and skill"
 BRIDGE='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":true,"webhookHost":"100.64.0.1","bridge":{"enabled":true,"commit":"0123456789abcdef0123456789abcdef01234567","port":8790}}}}'
-bxml=$(cz --override-data "$BRIDGE" execute-template <"$REPO/home/private_Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist.tmpl")
+bxml=$(cz --override-data "$BRIDGE" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/morwen-bridge.plist.tmpl")
 plutil -lint - <<<"$bxml" >/dev/null && pass "the bridge plist is valid" || fail "the bridge plist is valid" "$bxml"
 bjson=$(plutil -convert json -o - - <<<"$bxml")
 python3 -c '
@@ -305,6 +358,8 @@ printf '# >>> tilde\nMORWEN_BRIDGE_TOKEN=a b$HOME"q\x27\nMORWEN_BRIDGE_BEEPER_TO
 got=$(python3 -c 'import json,subprocess,sys; a=json.load(sys.stdin)["ProgramArguments"]; a[3:]=sys.argv[1:]; print(subprocess.run(a,capture_output=True,text=True).stdout,end="")' "$B/env" "$B/bridge" <<<"$bjson")
 want=$(printf 'serve\na b$HOME"q\x27\nx=y;z\nunset')
 [ "$got" = "$want" ] && pass "its shell passes serve and both tokens as written, and nothing else from the file" || fail "its shell passes serve and both tokens as written, and nothing else from the file" "$got"
+got=$(python3 -c 'import json,subprocess,sys; a=json.load(sys.stdin)["ProgramArguments"]; a[3:]=sys.argv[1:]; r=subprocess.run(a,capture_output=True,text=True); print("%d:%s" % (r.returncode, r.stdout.strip()))' "$B/no-such-env" "$B/bridge" <<<"$bjson")
+[ "$got" = 1: ] && pass "with no token file it exits without starting the bridge" || fail "with no token file it exits without starting the bridge" "$got"
 rm -rf "$B"
 bscript=$(cz --override-data "$BRIDGE" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q '^  render "$state/morwen-bridge.env" bridge_changed' <<<"$bscript" \
@@ -424,12 +479,19 @@ cp "$REPO/home/dot_local/share/dotfiles/hermes/SKILL.md" "$REPO/home/dot_local/s
 mkdir -p "$F/home/.local/share/dotfiles/hermes/storage-watch" "$F/home/.local/share/dotfiles/hermes/morwen"
 cp "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch/SKILL.md" "$F/home/.local/share/dotfiles/hermes/storage-watch/"
 cp "$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md" "$F/home/.local/share/dotfiles/hermes/morwen/"
-# chezmoi has written the bridge's plist, and the bridge made by hand, under
-# the same label, is running.
+# chezmoi has staged tilde's plist for the bridge, and the bridge made by hand,
+# under the same label and path, is running from a venv uv made for 3.14,
+# through uv's minor-version folder.
 mkdir -p "$F/home/Library/LaunchAgents"
 bridge_plist=$F/home/Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist
-echo plist >"$bridge_plist"
+echo "tilde plist" >"$F/home/.local/share/dotfiles/hermes/morwen-bridge.plist"
+echo "hand-made plist" >"$bridge_plist"
 touch "$F/bridge-loaded"
+bvenv=$F/home/.local/share/morwen-bridge/venv
+mkdir -p "$bvenv/bin" "$F/py/cpython-3.14-macos-aarch64-none/bin"
+touch "$F/py/cpython-3.14-macos-aarch64-none/bin/python3.14"; chmod +x "$F/py/cpython-3.14-macos-aarch64-none/bin/python3.14"
+ln -s "$F/py/cpython-3.14-macos-aarch64-none/bin/python3.14" "$bvenv/bin/python"
+printf 'home = %s\nversion_info = 3.14\n' "$F/py/cpython-3.14-macos-aarch64-none/bin" >"$bvenv/pyvenv.cfg"
 printf '{"approvals.mode":"smart"}\n' >"$F/home/.local/share/dotfiles/hermes/config.json"
 cat >"$F/home/.local/bin/hermes" <<EOF
 #!/bin/bash
@@ -438,33 +500,41 @@ case "\$1 \$2" in
   "config get") if [ -f "$F/cfg/\$3" ]; then cat "$F/cfg/\$3"; else echo "Config key not set: \$3"; exit 1; fi ;;
   "config set") echo "\$4" >"$F/cfg/\$3" ;;
   "config unset") rm -f "$F/cfg/\$3" ;;
-  "gateway restart") echo restart >>"$F/restarts" ;;
+  "gateway restart") [ -e "$F/restart-fails" ] && exit 1; echo restart >>"$F/restarts" ;;
+  "webhook remove") echo "\$3" >>"$F/webhook-removes"; [ -e "$F/remove-fails" ] && exit 1
+    python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop(sys.argv[2],None); json.dump(d,open(p,"w"))' "$F/home/.hermes/webhook_subscriptions.json" "\$3" ;;
 esac
 EOF
 chmod +x "$F/home/.local/bin/hermes"
 # Like the real op: a template on stdin must come through a pipe, and a
 # heredoc in macOS's bash 3.2 is a file.
-printf '#!/bin/sh\n[ -p /dev/stdin ] || { echo "expected data on stdin but none found" >&2; exit 1; }\nprintf "TOKEN=s3cret\\nMORWEN_BRIDGE_TOKEN=s3cret\\nMORWEN_BRIDGE_BEEPER_TOKEN=s3cret\\n" >"$4"\n' >"$F/stub/op"
+# The bridge's template gets its two tokens, the bridge's own from
+# $F/bridge-token, 37 characters unless a case says; any other gets TOKEN.
+printf 's3cret-0123456789abcdef0123456789abcd' >"$F/bridge-token"
+printf '#!/bin/sh\n[ -p /dev/stdin ] || { echo "expected data on stdin but none found" >&2; exit 1; }\ncase $(cat) in\n  *bridge-token*) printf "MORWEN_BRIDGE_TOKEN=%%s\\nMORWEN_BRIDGE_BEEPER_TOKEN=s3cret\\n" "$(cat "%s/bridge-token")" >"$4" ;;\n  *) printf "TOKEN=s3cret\\n" >"$4" ;;\nesac\n' "$F" >"$F/stub/op"
 printf '#!/bin/sh\necho token\n' >"$F/stub/security"
 # A stand-in launchctl: records each call. The bridge is loaded while
-# $F/bridge-loaded exists, and a kickstart fails while $F/kickstart-fails does.
+# $F/bridge-loaded exists. A kickstart fails while $F/kickstart-fails exists, a
+# bootout while $F/bootout-fails does, and a bootstrap of tilde's plist while
+# $F/bootstrap-fails does.
 cat >"$F/stub/launchctl" <<EOF
 #!/bin/sh
 echo "\$*" >>"$F/launchctl"
 case "\$1 \$2" in
   "print "*/com.carlosetejada.morwen-bridge) [ -e "$F/bridge-loaded" ] ;;
-  "bootout "*/com.carlosetejada.morwen-bridge) rm -f "$F/bridge-loaded" ;;
-  "bootstrap "*) touch "$F/bridge-loaded" ;;
+  "bootout "*/com.carlosetejada.morwen-bridge) [ ! -e "$F/bootout-fails" ] && rm -f "$F/bridge-loaded" ;;
+  "bootstrap "*) [ -e "$F/bootstrap-fails" ] && grep -q tilde "\$3" && exit 5; touch "$F/bridge-loaded" ;;
   "kickstart "*) [ ! -e "$F/kickstart-fails" ] ;;
 esac
 EOF
 # A stand-in uv: records each call, finds Python 3.14.9, makes a venv whose
-# python links to it, and fails while $F/uv-fails exists.
+# python links to it and whose pyvenv.cfg names it, and fails while
+# $F/uv-fails exists.
 mkdir -p "$F/py/cpython-3.14.9/bin" "$F/py/cpython-3.14.10/bin"
 touch "$F/py/cpython-3.14.9/bin/python3.14" "$F/py/cpython-3.14.10/bin/python3.14"
 chmod +x "$F"/py/*/bin/python3.14
 py9=$(realpath "$F/py/cpython-3.14.9/bin/python3.14")
-printf '#!/bin/sh\necho "$*" >>"%s/uv"\n[ -e "%s/uv-fails" ] && exit 1\n[ "$1 $2" = "python find" ] && echo 3.14.9\nif [ "$1" = venv ]; then for a; do d=$a; done; mkdir -p "$d/bin" && ln -s "%s" "$d/bin/python"; fi\nexit 0\n' "$F" "$F" "$py9" >"$F/stub/uv"
+printf '#!/bin/sh\necho "$*" >>"%s/uv"\n[ -e "%s/uv-fails" ] && exit 1\n[ "$1 $2" = "python find" ] && echo 3.14.9\nif [ "$1" = venv ]; then for a; do d=$a; done; mkdir -p "$d/bin" && ln -s "%s" "$d/bin/python" && printf "home = %s\\nversion_info = 3.14.9\\n" >"$d/pyvenv.cfg"; fi\nexit 0\n' "$F" "$F" "$py9" "$(dirname "$py9")" >"$F/stub/uv"
 printf '#!/bin/sh\nprintf " sleep 0 (sleep prevented by sharingd, powerd)\\n disksleep 0\\n womp 1\\n autorestart 1\\n powernap 1\\n"\n' >"$F/stub/pmset"
 printf '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = true ] && exit 0\necho "$*" >>"%s/root"\n' "$F" >"$F/stub/sudo"
 chmod +x "$F"/stub/*
@@ -504,12 +574,17 @@ grep -q '^venv --quiet --python 3.14.9 '"$F/home/.local/share/morwen-bridge/venv
   && grep -qF "pip install --quiet --python $F/home/.local/share/morwen-bridge/venv/bin/python --reinstall-package morwen-bridge morwen-bridge @ git+https://github.com/ctejada10/morwen@$pin#subdirectory=bridge" "$F/uv" \
   && pass "the bridge goes into its own venv from the pinned commit" || fail "the bridge goes into its own venv from the pinned commit" "$(cat "$F/uv" 2>/dev/null)"
 [ "$(cat "$state/morwen-bridge-commit")" = "$pin" ] && pass "and the pin is recorded" || fail "and the pin is recorded"
-grep -q '^TOKEN=s3cret$' "$state/morwen-bridge.env" && pass "its tokens are rendered into the state folder" || fail "its tokens are rendered into the state folder"
+grep -q '^MORWEN_BRIDGE_TOKEN=s3cret-' "$state/morwen-bridge.env" && pass "its tokens are rendered into the state folder" || fail "its tokens are rendered into the state folder"
 perm=$(stat -c %a "$state/morwen-bridge.env" 2>/dev/null || stat -f %Lp "$state/morwen-bridge.env")
 [ "$perm" = 600 ] && pass "in a 600 file" || fail "in a 600 file" "$perm"
 [ "$(grep -E '^(bootout|bootstrap|kickstart)' "$F/launchctl" | sed 's/[0-9][0-9]*/N/')" = "$(printf 'bootout gui/N/com.carlosetejada.morwen-bridge\nbootstrap gui/N %s' "$bridge_plist")" ] \
-  && [ -e "$F/home/Library/Logs/morwen-bridge/.loaded" ] \
-  && pass "and the bridge made by hand is replaced by a load of the new plist" || fail "and the bridge made by hand is replaced by a load of the new plist" "$(cat "$F/launchctl")"
+  && [ "$(cat "$bridge_plist")" = "tilde plist" ] && [ -e "$state/morwen-bridge-loaded" ] \
+  && pass "and the bridge made by hand is replaced by a load of tilde's plist" || fail "and the bridge made by hand is replaced by a load of tilde's plist" "$(cat "$F/launchctl")"
+[ "$(cat "$state/morwen-bridge.plist.before-tilde")" = "hand-made plist" ] && [ ! -e "$state/morwen-bridge.plist.prev" ] \
+  && pass "which stays in the state folder" || fail "which stays in the state folder" "$(ls "$state")"
+# The venv made for 3.14 was made again for the patch release.
+grep -q '^version_info = 3.14.9$' "$bvenv/pyvenv.cfg" && [ ! -e "$bvenv.old" ] && grep -q "making the Mac bridge's venv again" <<<"$out" \
+  && pass "a venv made for the minor version is made again for the patch release" || fail "a venv made for the minor version is made again for the patch release" "$(cat "$bvenv/pyvenv.cfg")"
 [ "$(cat "$state/morwen-bridge-python")" = "$py9" ] && pass "the real file of the venv's python is recorded" || fail "the real file of the venv's python is recorded"
 grep -qF "Full Disk Access to the Mac bridge's Python, $py9" <<<"$out" \
   && pass "the checklist asks for Full Disk Access for the venv's Python" || fail "the checklist asks for Full Disk Access for the venv's Python" "$out"
@@ -550,25 +625,46 @@ out=$(apply)
 apply >/dev/null
 [ "$(grep -c '^kickstart' "$F/launchctl")" = $((kicks + 1)) ] && pass "and the one after doesn't" || fail "and the one after doesn't"
 # The first install, or the first render of its tokens, failing: the bridge
-# made by hand keeps running, since the new plist would start nothing.
-rm -f "$state/morwen-bridge-commit" "$F/home/Library/Logs/morwen-bridge/.loaded"
+# made by hand and its plist stay, since tilde's would start nothing.
+rm -f "$state/morwen-bridge-commit"
+echo "hand-made plist" >"$bridge_plist"
 touch "$F/uv-fails"
 loads=$(grep -c -E '^(bootout|bootstrap|kickstart)' "$F/launchctl")
 out=$(apply)
 [ "$(grep -c -E '^(bootout|bootstrap|kickstart)' "$F/launchctl")" = "$loads" ] && [ -e "$F/bridge-loaded" ] \
-  && grep -q "the bridge already running was left alone" <<<"$out" \
-  && pass "a failed first install never boots out the bridge already running" || fail "a failed first install never boots out the bridge already running" "$out"
+  && [ "$(cat "$bridge_plist")" = "hand-made plist" ] && grep -q "the bridge already running and its plist were left alone" <<<"$out" \
+  && pass "a failed first install never boots out the bridge already running or replaces its plist" \
+  || fail "a failed first install never boots out the bridge already running or replaces its plist" "$out"
 rm -f "$F/uv-fails" "$state/morwen-bridge.env"
 mv "$F/stub/op" "$F/stub/op.ok"
 printf '#!/bin/sh\necho "op says no" >&2; exit 1\n' >"$F/stub/op"; chmod +x "$F/stub/op"
 out=$(apply)
 mv "$F/stub/op.ok" "$F/stub/op"
 [ "$(cat "$state/morwen-bridge-commit")" = "$pin" ] && [ "$(grep -c -E '^(bootout|bootstrap|kickstart)' "$F/launchctl")" = "$loads" ] \
-  && [ -e "$F/bridge-loaded" ] \
+  && [ -e "$F/bridge-loaded" ] && [ "$(cat "$bridge_plist")" = "hand-made plist" ] \
   && pass "nor does an install whose tokens weren't rendered" || fail "nor does an install whose tokens weren't rendered" "$out"
-apply >/dev/null
-[ "$(grep -c -E '^(bootout|bootstrap)' "$F/launchctl")" = 4 ] && [ -e "$F/home/Library/Logs/morwen-bridge/.loaded" ] \
-  && pass "once both are in place, the apply replaces the running bridge" || fail "once both are in place, the apply replaces the running bridge" "$(cat "$F/launchctl")"
+# The pinned bridge refuses a token under 32 characters, so tilde's plist
+# would start a bridge that exits at once.
+printf 'short-token' >"$F/bridge-token"
+out=$(apply)
+[ "$(grep -c -E '^(bootout|bootstrap|kickstart)' "$F/launchctl")" = "$loads" ] && [ "$(cat "$bridge_plist")" = "hand-made plist" ] \
+  && grep -q "at least 32 characters, aren't in place" <<<"$out" \
+  && pass "nor does a bridge token under 32 characters" || fail "nor does a bridge token under 32 characters" "$out"
+printf 's3cret-0123456789abcdef0123456789abcd' >"$F/bridge-token"
+# launchd refusing tilde's plist: the one before it goes back and is loaded
+# again, so the bridge made by hand keeps running.
+touch "$F/bootstrap-fails"
+out=$(apply); code=$?
+rm -f "$F/bootstrap-fails"
+[ "$(grep -E '^(bootout|bootstrap)' "$F/launchctl" | tail -n 3 | sed 's/[0-9][0-9]*/N/' | cut -d' ' -f1,2)" = "$(printf 'bootout gui/N/com.carlosetejada.morwen-bridge\nbootstrap gui/N\nbootstrap gui/N')" ] \
+  && [ "$(cat "$bridge_plist")" = "hand-made plist" ] && [ -e "$F/bridge-loaded" ] && [ ! -e "$state/morwen-bridge.plist.prev" ] \
+  && grep -q "the one before it was put back and loaded" <<<"$out" \
+  && pass "a plist launchd refuses puts the one before it back and loads it" || fail "a plist launchd refuses puts the one before it back and loads it" "$code: $out: $(tail -n 4 "$F/launchctl")"
+loads=$(grep -c -E '^(bootout|bootstrap)' "$F/launchctl")
+out=$(apply)
+[ "$(cat "$bridge_plist")" = "tilde plist" ] && [ "$(grep -c -E '^(bootout|bootstrap)' "$F/launchctl")" = $((loads + 2)) ] \
+  && [ "$(cat "$state/morwen-bridge.plist.before-tilde")" = "hand-made plist" ] && [ ! -e "$state/morwen-bridge-restart" ] \
+  && pass "once all of it is in place, the apply replaces the running bridge" || fail "once all of it is in place, the apply replaces the running bridge" "$out: $(tail -n 4 "$F/launchctl")"
 # A new uv Python under the venv's link moves the file Full Disk Access holds,
 # so the checklist asks for the grant again.
 touch "$state/done-morwen-bridge-fda"
@@ -580,6 +676,18 @@ out=$(apply)
 [ ! -e "$state/done-morwen-bridge-fda" ] && [ "$(cat "$state/morwen-bridge-python")" = "$py10" ] \
   && grep -qF "Full Disk Access to the Mac bridge's Python, $py10" <<<"$out" \
   && pass "a Python that moved clears it and names the new file" || fail "a Python that moved clears it and names the new file" "$out"
+# A venv to make again whose new copy can't hold the bridge is put back as it
+# was, and the next apply makes it again.
+printf 'home = %s\nversion_info = 3.14\n' "$F/py/cpython-3.14-macos-aarch64-none/bin" >"$bvenv/pyvenv.cfg"
+link=$(readlink "$bvenv/bin/python")
+touch "$F/uv-fails"
+out=$(apply)
+rm -f "$F/uv-fails"
+[ "$(readlink "$bvenv/bin/python")" = "$link" ] && grep -q '^version_info = 3.14$' "$bvenv/pyvenv.cfg" && [ ! -e "$bvenv.old" ] \
+  && grep -q "couldn't install the Mac bridge.*venv was left as it was" <<<"$out" \
+  && pass "a venv made again that fails is put back as it was" || fail "a venv made again that fails is put back as it was" "$out"
+apply >/dev/null
+grep -q '^version_info = 3.14.9$' "$bvenv/pyvenv.cfg" && pass "and the next apply makes it again" || fail "and the next apply makes it again" "$(cat "$bvenv/pyvenv.cfg")"
 # A cron script is read on every run, so only a new skill needs the gateway.
 echo edited >>"$F/home/.hermes/scripts/storage-watch.sh"
 apply >/dev/null
@@ -591,6 +699,19 @@ apply >/dev/null
 cmp -s "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch/SKILL.md" "$F/home/.hermes/skills/mini/storage-watch/SKILL.md" \
   && [ "$(grep -c restart "$F/restarts")" = 2 ] \
   && pass "a changed storage skill is put back with a restart" || fail "a changed storage skill is put back with a restart"
+# A restart the gateway refuses stays pending, so the next apply restarts it
+# though nothing changed.
+echo edited >>"$F/home/.hermes/skills/mini/storage-watch/SKILL.md"
+touch "$F/restart-fails"
+out=$(apply)
+rm -f "$F/restart-fails"
+grep -q "couldn't restart the Hermes gateway; the next apply tries again" <<<"$out" && [ -e "$state/gateway-restart" ] \
+  && pass "a refused gateway restart warns and stays pending" || fail "a refused gateway restart warns and stays pending" "$out"
+apply >/dev/null
+[ "$(grep -c restart "$F/restarts")" = 3 ] && [ ! -e "$state/gateway-restart" ] \
+  && pass "the next apply restarts the gateway, though nothing changed" || fail "the next apply restarts the gateway, though nothing changed"
+apply >/dev/null
+[ "$(grep -c restart "$F/restarts")" = 3 ] && pass "and the one after doesn't" || fail "and the one after doesn't"
 # bash reads a script as it runs, so a run of the old one must keep the old
 # file: a hard link stands in for that run's open file.
 for pair in scripts/storage-watch.sh=storage-watch.sh skills/mini/storage-watch/SKILL.md=storage-watch/SKILL.md; do
@@ -630,6 +751,14 @@ mv "$F/stub/op.ok" "$F/stub/op"
 cfgjson=$F/home/.local/share/dotfiles/hermes/config.json
 cp "$cfgjson" "$F/config.saved"
 printf '{"approvals.mode":"smart","r.secret":"${TOKEN}","m.headers":{"Authorization":"Bearer ${NEW_KEY}"}}\n' >"$cfgjson"
+# A NEW_KEY= line inside another value's quotes, which Hermes never loads.
+cp "$F/home/.hermes/.env" "$F/env.saved"
+printf 'NOTE="first line\nNEW_KEY=k3y\nlast line"\n' >>"$F/home/.hermes/.env"
+out=$(apply); code=$?
+[ "$code" = 1 ] && [ ! -e "$F/cfg/r.secret" ] && [ ! -e "$F/cfg/m.headers" ] && grep -q "no value for NEW_KEY," <<<"$out" \
+  && pass "a reference set only inside another value's quotes leaves the config alone" \
+  || fail "a reference set only inside another value's quotes leaves the config alone" "$code: $out"
+cp "$F/env.saved" "$F/home/.hermes/.env"
 printf 'NEW_KEY=\n' >>"$F/home/.hermes/.env"
 out=$(apply); code=$?
 [ "$code" = 1 ] && [ ! -e "$F/cfg/r.secret" ] && [ ! -e "$F/cfg/m.headers" ] \
@@ -642,21 +771,44 @@ out=$(apply); code=$?
 [ "$code" = 0 ] && [ "$(cat "$F/cfg/r.secret")" = '${TOKEN}' ] && [ -e "$F/cfg/m.headers" ] && ! grep -q k3y <<<"$out" \
   && pass "with every reference set, the config is synced" || fail "with every reference set, the config is synced" "$code: $out"
 cp "$F/config.saved" "$cfgjson"
-# Morwen off: the skill goes, and the bridge is stopped, its plist and token
-# file removed. Its venv stays. The sync, above, takes the MCP servers away.
+# Morwen off: the skill goes, a morwen-say subscription made by hand goes, and
+# the bridge is stopped, its plist and token file removed. Its venv stays. The
+# sync, above, takes the MCP servers away. A stop launchd refuses keeps the
+# plist and tokens and fails the apply, and the next apply tries again.
 cz --override-data '{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":false}}}' execute-template <"$script" >"$rendered"
+printf '{"morwen-say":{"secret":"x"},"other":{}}' >"$F/home/.hermes/webhook_subscriptions.json"
 restarts=$(grep -c restart "$F/restarts")
 [ -d "$F/home/.hermes/skills/morwen" ] && [ -e "$F/bridge-loaded" ] || fail "morwen was on before it is turned off"
-out=$(apply)
+touch "$F/bootout-fails"
+out=$(apply); code=$?
+rm -f "$F/bootout-fails"
 [ ! -e "$F/home/.hermes/skills/morwen" ] && [ "$(grep -c restart "$F/restarts")" = $((restarts + 1)) ] \
   && pass "morwen off removes its skill and restarts the gateway" || fail "morwen off removes its skill and restarts the gateway" "$out"
-[ ! -e "$F/bridge-loaded" ] && [ "$(grep -E '^(bootout|bootstrap|kickstart)' "$F/launchctl" | tail -n 1 | sed 's/[0-9][0-9]*/N/')" = "bootout gui/N/com.carlosetejada.morwen-bridge" ] \
-  && [ ! -e "$bridge_plist" ] && [ ! -e "$state/morwen-bridge.env" ] && [ -d "$F/home/.local/share/morwen-bridge/venv" ] \
-  && pass "and stops the bridge, removing its plist and tokens but not its venv" || fail "and stops the bridge, removing its plist and tokens but not its venv" "$out"
+[ "$(cat "$F/webhook-removes")" = morwen-say ] && python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))=={"other":{}}' "$F/home/.hermes/webhook_subscriptions.json" \
+  && pass "and removes the morwen-say subscription made by hand, and no other" || fail "and removes the morwen-say subscription made by hand, and no other" "$out"
+[ "$code" = 1 ] && [ -e "$F/bridge-loaded" ] && [ -e "$bridge_plist" ] && [ -e "$state/morwen-bridge.env" ] && [ -e "$state/morwen-bridge-loaded" ] \
+  && grep -q "couldn't stop the Mac bridge, so its plist and tokens were kept" <<<"$out" \
+  && pass "a stop launchd refuses keeps the bridge's plist and tokens and fails the apply" \
+  || fail "a stop launchd refuses keeps the bridge's plist and tokens and fails the apply" "$code: $out"
+out=$(apply); code=$?
+[ "$code" = 0 ] && [ ! -e "$F/bridge-loaded" ] && [ "$(grep -E '^(bootout|bootstrap|kickstart)' "$F/launchctl" | tail -n 1 | sed 's/[0-9][0-9]*/N/')" = "bootout gui/N/com.carlosetejada.morwen-bridge" ] \
+  && [ ! -e "$bridge_plist" ] && [ ! -e "$state/morwen-bridge.env" ] && [ -d "$bvenv" ] \
+  && [ "$(cat "$state/morwen-bridge.plist.before-tilde")" = "hand-made plist" ] \
+  && pass "the next apply stops the bridge, removing its plist and tokens but not its venv or the plist made by hand" \
+  || fail "the next apply stops the bridge, removing its plist and tokens but not its venv or the plist made by hand" "$code: $out"
 calls=$(wc -l <"$F/launchctl")
 apply >/dev/null
 [ "$(grep -c restart "$F/restarts")" = $((restarts + 1)) ] && ! tail -n +"$((calls + 1))" "$F/launchctl" | grep -q bootout \
+  && [ "$(grep -c . "$F/webhook-removes")" = 1 ] \
   && pass "and does nothing more on the next run" || fail "and does nothing more on the next run"
+# A bridge tilde never loaded, such as the one made by hand before any apply
+# with the bridge on, is never stopped.
+echo "hand-made plist" >"$bridge_plist"
+touch "$F/bridge-loaded"
+calls=$(wc -l <"$F/launchctl")
+apply >/dev/null
+[ -e "$bridge_plist" ] && [ -e "$F/bridge-loaded" ] && ! tail -n +"$((calls + 1))" "$F/launchctl" | grep -q bootout \
+  && pass "morwen off leaves a bridge tilde never loaded alone" || fail "morwen off leaves a bridge tilde never loaded alone"
 mkdir -p "$F/home/.local/share/dotfiles/hermes/rivendell"
 cp "$REPO/home/dot_local/share/dotfiles/hermes/rivendell/SKILL.md" "$REPO/home/dot_local/share/dotfiles/hermes/rivendell/rivendell-state.py" "$F/home/.local/share/dotfiles/hermes/rivendell/"
 cz --override-data "$RIV" execute-template <"$script" >"$rendered"

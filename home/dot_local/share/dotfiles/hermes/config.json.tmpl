@@ -23,6 +23,12 @@
        home channel: it renders an empty chat_id as the whole event. */ -}}
 {{- $routes := dict -}}
 {{- $listen := dict -}}
+{{- /* A route with no toolsets gets every enabled MCP server, Morwen's
+       included, so each agent route names its own. These are the tools
+       Hermes's resolver gave a route before Morwen's servers existed: the
+       webhook platform's defaults left by agent.disabled_toolsets, and the
+       mini's four MCP servers then. */ -}}
+{{- $tools := list "clarify" "vision" "web" "todoist" "monarch" "trello" "beeper" -}}
 {{- if $h.hurin.enabled -}}
 {{-   $base := printf "http://%s:%v/mcp" $h.hurin.host $h.hurin.port -}}
 {{-   $route := dict
@@ -31,6 +37,7 @@
         "prompt" "{__raw__}"
         "deliver" "telegram"
         "mirror_to_session" true
+        "toolsets" (concat $tools (list "hurin_read" "hurin_act"))
 -}}
 {{-   if $h.hurin.telegramChatId -}}
 {{-     $_ := set $route "deliver_extra" (dict "chat_id" $h.hurin.telegramChatId) -}}
@@ -63,17 +70,13 @@
 {{-     fail "hermes.hurin and hermes.rivendell must name the same webhookHost and webhookPort: Hermes has one webhook listener" -}}
 {{-   end -}}
 {{-   $listen = $at -}}
-{{- /* A route with no toolsets gets every enabled MCP server, Morwen's
-         included. These are the tools Hermes's resolver gave this route
-         before Morwen's servers existed: the webhook platform's defaults left
-         by agent.disabled_toolsets, and the mini's four MCP servers then. */ -}}
 {{-   $route := dict
         "secret" "${RIVENDELL_WEBHOOK_SECRET}"
         "skills" (list "rivendell-events")
         "prompt" "{__raw__}"
         "deliver" "telegram"
         "mirror_to_session" true
-        "toolsets" (list "clarify" "vision" "web" "todoist" "monarch" "trello" "beeper")
+        "toolsets" $tools
 -}}
 {{-   if $h.rivendell.telegramChatId -}}
 {{-     $_ := set $route "deliver_extra" (dict "chat_id" $h.rivendell.telegramChatId) -}}
@@ -135,6 +138,13 @@
         "url" (printf "%s/run" $base)
         "headers" (dict "Authorization" "Bearer ${MCP_MORWEN_RUN_API_KEY}")
         "trust" "full") -}}
+{{- end -}}
+{{- if $h.morwen.enabled -}}
+{{-   range $name, $r := $routes -}}
+{{-     if and (hasKey $r "prompt") (not (get $r "deliver_only")) (not (hasKey $r "toolsets")) -}}
+{{-       fail (printf "the %s route must name its toolsets: with Morwen on, a route with none gets Morwen's MCP servers" $name) -}}
+{{-     end -}}
+{{-   end -}}
 {{- end -}}
 {{- if $routes -}}
 {{-   $_ := set $desired "platforms.webhook" (dict

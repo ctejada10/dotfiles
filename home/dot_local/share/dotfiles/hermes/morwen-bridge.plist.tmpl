@@ -1,4 +1,3 @@
-{{- if and .isAgent .hermes.morwen.enabled .hermes.morwen.bridge.enabled -}}
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -8,12 +7,13 @@
 	<!-- The two tokens stay out of this file: the shell exports each
 	     MORWEN_BRIDGE_ line of the file the Hermes apply renders, as written,
 	     with no expansion, then execs the bridge, so no shell stays in front
-	     of the Python that Full Disk Access is granted to. -->
+	     of the Python that Full Disk Access is granted to. With no file to
+	     read it exits, since sh would go on past the failed redirect. -->
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>while IFS= read -r line; do case $line in MORWEN_BRIDGE_*=*) export "$line" ;; esac; done &lt;"$0"; exec "$1" serve</string>
+		<string>while IFS= read -r line; do case $line in MORWEN_BRIDGE_*=*) export "$line" ;; esac; done &lt;"$0" || exit 1; exec "$1" serve</string>
 		<string>{{ .chezmoi.homeDir }}/.local/state/dotfiles/hermes/morwen-bridge.env</string>
 		<string>{{ .chezmoi.homeDir }}/.local/share/morwen-bridge/venv/bin/morwen-bridge</string>
 	</array>
@@ -34,4 +34,3 @@
 	<string>{{ .chezmoi.homeDir }}/Library/Logs/morwen-bridge.log</string>
 </dict>
 </plist>
-{{ end -}}

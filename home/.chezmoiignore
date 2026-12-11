@@ -147,8 +147,10 @@ Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist
 Library/LaunchAgents/com.carlosetejada.hurin-bridge.plist
 {{- end }}
 
+{{- /* The Hermes apply copies the bridge's plist into ~/Library/LaunchAgents
+       only once its install and tokens are in place. */}}
 {{ if not (and .isAgent .hermes.morwen.enabled .hermes.morwen.bridge.enabled) -}}
-Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist
+.local/share/dotfiles/hermes/morwen-bridge.plist
 {{- end }}
 
 {{ if ne .role "laptop" -}}

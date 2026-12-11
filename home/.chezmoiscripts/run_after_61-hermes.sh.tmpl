@@ -15,6 +15,7 @@ sync=$HOME/.local/bin/hermes-config-sync
 pin={{ .hermes.version | squote }}
 changed=
 bridge_changed=
+failed=
 {{- $bridge := and .hermes.morwen.enabled .hermes.morwen.bridge.enabled }}
 {{- if and $bridge (not (regexMatch "^[0-9a-f]{40}$" .hermes.morwen.bridge.commit)) }}
 {{-   fail "hermes.morwen.bridge.commit must be a full 40-character commit of ctejada10/morwen" }}
@@ -86,14 +87,15 @@ unset OP_SERVICE_ACCOUNT_TOKEN
 # Hermes keeps a ${VAR} it can't resolve as that text, and takes any text as a
 # route's secret, so a route whose secret has no value would be signed with a
 # key anyone can read in this repo. Until every reference in the config has a
-# value in .env, Hermes's config stays as it was. Only names are printed.
-unset_vars=
-for var in $(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "$data/config.json" | tr -d '${}' | sort -u); do
-  grep -q "^$var=." "$HOME/.hermes/.env" 2>/dev/null || unset_vars="$unset_vars $var"
-done
+# value in .env, read the way Hermes reads it, Hermes's config stays as it was
+# and the apply fails. Only names are printed.
 sync_status=0
-if [ -n "$unset_vars" ]; then
-  warn "Hermes's .env has no value for$unset_vars, so Hermes's config was left as it was; the next apply tries again"
+if ! unset_vars=$("$sync" unset "$data/config.json" "$HOME/.hermes/.env"); then
+  warn "couldn't read Hermes's .env, so Hermes's config was left as it was; the next apply tries again"
+  failed=1
+elif [ -n "$unset_vars" ]; then
+  warn "Hermes's .env has no value for $unset_vars, so Hermes's config was left as it was; the next apply tries again"
+  failed=1
 else
   out=$("$sync" config "$data/config.json" "$state/applied.json")
   sync_status=$?
@@ -140,19 +142,43 @@ fi
 if [ -d "$HOME/.hermes/skills/morwen" ]; then
   rm -rf "$HOME/.hermes/skills/morwen" && say "removed the morwen skill" && changed=1
 fi
+# A morwen-say subscription made by hand before tilde had the route, which the
+# config's route shadows while Morwen is on, would carry Morwen's messages
+# again with Morwen off. Hermes reloads its subscriptions without a restart.
+if grep -q '"morwen-say"' "$HOME/.hermes/webhook_subscriptions.json" 2>/dev/null; then
+  if "$hermes" webhook remove morwen-say >/dev/null 2>&1; then
+    say "removed the morwen-say webhook subscription made by hand"
+  else
+    warn "couldn't remove the morwen-say webhook subscription made by hand; the next apply tries again"
+    failed=1
+  fi
+fi
 {{ end -}}
 
 {{ if $bridge -}}
-{{ template "launch-agent.sh" . }}
 # The Mac bridge, from ctejada10/morwen at the pinned commit, into its own venv,
 # only when the pin changes. It has no dependencies (bridge/pyproject.toml), so
 # the install fetches only that commit. The venv is made once and kept, so the
 # Python that holds Full Disk Access stays the same. uv links a venv made for
 # 3.14 through a folder that moves to each new patch release, which would void
 # the grant, so the venv is made for the patch release uv finds, such as 3.14.9.
+# A venv made for the minor version, such as the one first made by hand, names
+# only 3.14 or that folder in its pyvenv.cfg and is made again. The old one is
+# kept aside until the new one holds the bridge, and put back if it doesn't.
+bridge_label=com.carlosetejada.morwen-bridge
+bridge_job=gui/$(id -u)/$bridge_label
+bridge_plist=$HOME/Library/LaunchAgents/$bridge_label.plist
 bridge_venv=$HOME/.local/share/morwen-bridge/venv
 bridge_commit={{ .hermes.morwen.bridge.commit | squote }}
-if [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" != "$bridge_commit" ]; then
+bridge_remake=
+if [ -x "$bridge_venv/bin/python" ] && ! { grep -Eq '^version_info = [0-9]+\.[0-9]+\.[0-9]+' "$bridge_venv/pyvenv.cfg" \
+  && ! grep -Eq '^home = .*/cpython-[0-9]+\.[0-9]+-' "$bridge_venv/pyvenv.cfg"; } 2>/dev/null; then
+  bridge_remake=1
+fi
+if [ -n "$bridge_remake" ] || [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" != "$bridge_commit" ]; then
+  if [ -n "$bridge_remake" ]; then
+    rm -rf "$bridge_venv.old" && mv "$bridge_venv" "$bridge_venv.old" && say "making the Mac bridge's venv again for a patch release"
+  fi
   if [ ! -x "$bridge_venv/bin/python" ]; then
     bridge_version=$(timeout_run 60 uv python find --show-version 3.14) \
       && timeout_run 300 uv venv --quiet --python "$bridge_version" "$bridge_venv"
@@ -162,10 +188,14 @@ if [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" != "$bridge_commit" ]; t
       --reinstall-package morwen-bridge \
       "morwen-bridge @ git+https://github.com/ctejada10/morwen@$bridge_commit#subdirectory=bridge"; then
     printf '%s\n' "$bridge_commit" >"$state/morwen-bridge-commit"
+    rm -rf "$bridge_venv.old"
     say "installed the Mac bridge at ${bridge_commit:0:7}"
     bridge_changed=1
   else
-    warn "couldn't install the Mac bridge at ${bridge_commit:0:7}; the next apply tries again"
+    if [ -d "$bridge_venv.old" ]; then
+      rm -rf "$bridge_venv" && mv "$bridge_venv.old" "$bridge_venv"
+    fi
+    warn "couldn't install the Mac bridge at ${bridge_commit:0:7}, so its venv was left as it was; the next apply tries again"
   fi
 fi
 # A new install or new tokens need a restart, which stays pending until
@@ -183,45 +213,93 @@ if [ -n "$bridge_python" ] && [ "$bridge_python" != "$(cat "$state/morwen-bridge
   printf '%s\n' "$bridge_python" >"$state/morwen-bridge-python"
 fi
 
+# bridge_swap: replaces the plist in place, and the job running from it, with
+# tilde's. The old plist is kept until the new one loads, and put back and
+# loaded again if it doesn't. The first plist replaced, such as the one made by
+# hand, stays in the state folder as morwen-bridge.plist.before-tilde.
+bridge_swap() {
+  local prev=$state/morwen-bridge.plist.prev tries=0
+  rm -f "$prev"
+  if [ -e "$bridge_plist" ] && ! cp -p "$bridge_plist" "$prev"; then
+    warn "couldn't keep a copy of $bridge_plist, so the Mac bridge was left as it was; the next apply tries again"
+    return 1
+  fi
+  if launchctl print "$bridge_job" >/dev/null 2>&1; then
+    launchctl bootout "$bridge_job" 2>/dev/null
+    # Bootout returns before launchd has let go of a job that is running, and
+    # bootstrap fails while the label is still loaded. launchd kills the job
+    # 20 seconds after asking it to stop, so 30 seconds is enough.
+    while launchctl print "$bridge_job" >/dev/null 2>&1 && [ "$tries" -lt 30 ]; do
+      sleep 1
+      tries=$((tries + 1))
+    done
+    if launchctl print "$bridge_job" >/dev/null 2>&1; then
+      rm -f "$prev"
+      warn "couldn't stop the Mac bridge already running, so it was left as it was; the next apply tries again"
+      return 1
+    fi
+  fi
+  if cp "$data/morwen-bridge.plist" "$bridge_plist.tilde" && mv -f "$bridge_plist.tilde" "$bridge_plist" \
+    && launchctl bootstrap "$domain" "$bridge_plist"; then
+    if [ -e "$prev" ] && [ ! -e "$state/morwen-bridge.plist.before-tilde" ]; then
+      mv -f "$prev" "$state/morwen-bridge.plist.before-tilde"
+    fi
+    rm -f "$prev" "$state/morwen-bridge-restart"
+    touch "$state/morwen-bridge-loaded"
+    say "loaded the Morwen Mac bridge (always on)"
+    return 0
+  fi
+  rm -f "$bridge_plist.tilde"
+  if [ -e "$prev" ] && mv -f "$prev" "$bridge_plist" && launchctl bootstrap "$domain" "$bridge_plist"; then
+    warn "couldn't load the Mac bridge's new plist, so the one before it was put back and loaded; the next apply tries again"
+  else
+    [ -e "$prev" ] || rm -f "$bridge_plist"
+    warn "couldn't load the Mac bridge's new plist or put back the one before it, so the bridge isn't running and Morwen can't read this Mac's messages, contacts or photos; the next apply tries again"
+  fi
+  return 1
+}
+
 # This script loads the bridge, not the launch agents one, and only once the
-# install is at the pin and the token file holds both tokens: a failed install
-# or render leaves the bridge already running alone, such as the one first
-# made by hand under the same label. A load replaces a running job whose
-# plist changed.
+# install is at the pin and the token file holds both tokens, the bridge's own
+# at least the 32 characters the bridge asks for: until then the bridge
+# already running and its plist, such as the ones first made by hand under the
+# same label, are left alone.
 domain="gui/$(id -u)"
 if [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" = "$bridge_commit" ] \
-  && grep -q '^MORWEN_BRIDGE_TOKEN=.' "$state/morwen-bridge.env" 2>/dev/null \
+  && grep -Eq '^MORWEN_BRIDGE_TOKEN=.{32,}$' "$state/morwen-bridge.env" 2>/dev/null \
   && grep -q '^MORWEN_BRIDGE_BEEPER_TOKEN=.' "$state/morwen-bridge.env" 2>/dev/null; then
   if ! launchctl print "$domain" >/dev/null 2>&1; then
     warn "no login session to load the Mac bridge into; the next apply at the mini's own session loads it"
-  else
-    load morwen-bridge "Morwen Mac bridge" "always on" "Morwen can't read this Mac's messages, contacts or photos"
-    case $? in
-      0) rm -f "$state/morwen-bridge-restart" ;;
-      2)
-        if [ -e "$state/morwen-bridge-restart" ]; then
-          if launchctl kickstart -k "$domain/com.carlosetejada.morwen-bridge" >/dev/null 2>&1; then
-            rm -f "$state/morwen-bridge-restart"
-            say "restarted the Mac bridge"
-          else
-            warn "couldn't restart the Mac bridge; the next apply tries again"
-          fi
-        fi
-        ;;
-    esac
+  elif ! cmp -s "$data/morwen-bridge.plist" "$bridge_plist" || ! launchctl print "$bridge_job" >/dev/null 2>&1; then
+    bridge_swap
+  elif [ -e "$state/morwen-bridge-restart" ]; then
+    if launchctl kickstart -k "$bridge_job" >/dev/null 2>&1; then
+      rm -f "$state/morwen-bridge-restart"
+      say "restarted the Mac bridge"
+    else
+      warn "couldn't restart the Mac bridge; the next apply tries again"
+    fi
   fi
 else
-  warn "the Mac bridge's install at ${bridge_commit:0:7} or its two tokens aren't in place, so the bridge already running was left alone; the next apply tries again"
+  warn "the Mac bridge's install at ${bridge_commit:0:7} or its two tokens, the bridge's own at least 32 characters, aren't in place, so the bridge already running and its plist were left alone; the next apply tries again"
 fi
 {{ else -}}
-# With the bridge off, the bridge is stopped and its plist and tokens removed.
-# Its venv stays.
+# With the bridge off, a bridge tilde loaded is stopped and its plist and
+# tokens removed. A failed stop keeps them, so the next apply tries again. Its
+# venv, and a bridge tilde never loaded, stay.
 bridge_job="gui/$(id -u)/com.carlosetejada.morwen-bridge"
-if launchctl print "$bridge_job" >/dev/null 2>&1; then
-  launchctl bootout "$bridge_job" 2>/dev/null && say "stopped the Mac bridge" || warn "couldn't stop the Mac bridge; the next apply tries again"
+bridge_kept=
+if [ -e "$state/morwen-bridge-loaded" ]; then
+  if launchctl print "$bridge_job" >/dev/null 2>&1 && ! launchctl bootout "$bridge_job" 2>/dev/null; then
+    warn "couldn't stop the Mac bridge, so its plist and tokens were kept; the next apply tries again"
+    bridge_kept=1
+    failed=1
+  else
+    rm -f "$HOME/Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist" "$state/morwen-bridge-loaded"
+    say "stopped the Mac bridge and removed its plist and tokens"
+  fi
 fi
-rm -f "$HOME/Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist" "$HOME/Library/Logs/morwen-bridge/.loaded" \
-  "$state/morwen-bridge.env" "$state/morwen-bridge-restart"
+[ -n "$bridge_kept" ] || rm -f "$state/morwen-bridge.env" "$state/morwen-bridge-restart"
 {{ end -}}
 
 # replace SOURCE TARGET WHAT: TARGET becomes a copy of SOURCE through a temp
@@ -246,11 +324,19 @@ mkdir -p "$HOME/.hermes/scripts" "$HOME/.hermes/skills/mini/storage-watch"
 replace "$data/storage-watch.sh" "$HOME/.hermes/scripts/storage-watch.sh" "storage script"
 replace "$data/storage-watch/SKILL.md" "$HOME/.hermes/skills/mini/storage-watch/SKILL.md" "storage skill" && changed=1
 
+# A restart the gateway refuses stays pending, so the next apply tries again
+# even when it changes nothing.
+[ ! -e "$state/gateway-restart" ] || changed=1
 if [ -n "$changed" ]; then
-  if launchctl print "gui/$(id -u)/ai.hermes.gateway" >/dev/null 2>&1; then
-    "$hermes" gateway restart >/dev/null 2>&1 && say "restarted the Hermes gateway" || warn "couldn't restart the Hermes gateway"
-  else
+  if ! launchctl print "gui/$(id -u)/ai.hermes.gateway" >/dev/null 2>&1; then
+    rm -f "$state/gateway-restart"
     warn "the Hermes gateway isn't loaded, so the changes wait for it to start"
+  elif "$hermes" gateway restart >/dev/null 2>&1; then
+    rm -f "$state/gateway-restart"
+    say "restarted the Hermes gateway"
+  else
+    touch "$state/gateway-restart"
+    warn "couldn't restart the Hermes gateway; the next apply tries again"
   fi
 fi
 
@@ -303,6 +389,6 @@ if [ -n "$checklist" ]; then
   say "still to do by hand:"
   printf '%s\n' "$checklist"
 fi
-[ -z "$unset_vars" ] || exit 1
+[ -z "$failed" ] || exit 1
 exit 0
 {{ end -}}
