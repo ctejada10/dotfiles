@@ -80,6 +80,57 @@
         "secret" "${RIVENDELL_WEBHOOK_SECRET}"
         "script" "rivendell-state.py") -}}
 {{- end -}}
+{{- /* Morwen on dor-lomin: it sends every message to Carlos on morwen-say,
+       starts an agent run on morwen-investigate (private facts, no web) or
+       morwen-research (the web, no private facts), and serves its tools as
+       three MCP servers on the tailnet. Each run ends by calling event_finish
+       on morwen_run, and Morwen sends its message, so neither agent route
+       delivers anything itself. */ -}}
+{{- if $h.morwen.enabled -}}
+{{-   if not $h.morwen.webhookHost -}}
+{{-     fail "hermes.morwen.webhookHost must be this Mac's tailnet address, or Hermes's webhook listener binds every interface" -}}
+{{-   end -}}
+{{-   $at := dict "host" $h.morwen.webhookHost "port" $h.morwen.webhookPort -}}
+{{-   if and $listen (ne (toJson $listen) (toJson $at)) -}}
+{{-     fail "hermes.morwen must name the same webhookHost and webhookPort as the other routes: Hermes has one webhook listener" -}}
+{{-   end -}}
+{{-   $listen = $at -}}
+{{-   $say := dict
+        "secret" "${MORWEN_HERMES_SAY_SECRET}"
+        "prompt" "{message}"
+        "deliver" "telegram"
+        "deliver_only" true
+-}}
+{{-   if $h.morwen.telegramChatId -}}
+{{-     $_ := set $say "deliver_extra" (dict "chat_id" $h.morwen.telegramChatId) -}}
+{{-   end -}}
+{{-   $_ := set $routes "morwen-say" $say -}}
+{{-   $prompt := "{envelope}\ncapability: {capability}" -}}
+{{-   $_ := set $routes "morwen-investigate" (dict
+        "secret" "${MORWEN_HERMES_INVESTIGATE_SECRET}"
+        "prompt" $prompt
+        "deliver" "log"
+        "toolsets" (list "morwen_read" "morwen_run")) -}}
+{{-   $_ := set $routes "morwen-research" (dict
+        "secret" "${MORWEN_HERMES_RESEARCH_SECRET}"
+        "prompt" $prompt
+        "deliver" "log"
+        "toolsets" (list "web" "morwen_run")) -}}
+{{-   $base := printf "http://%s:%v/mcp" $h.morwen.mcpHost $h.morwen.mcpPort -}}
+{{-   $_ := set $desired "mcp_servers.morwen_read" (dict
+        "url" (printf "%s/read" $base)
+        "headers" (dict "Authorization" "Bearer ${MCP_MORWEN_READ_API_KEY}")
+        "trust" "full"
+        "skip_preflight" true) -}}
+{{-   $_ := set $desired "mcp_servers.morwen_reply" (dict
+        "url" (printf "%s/reply" $base)
+        "headers" (dict "Authorization" "Bearer ${MCP_MORWEN_REPLY_API_KEY}")
+        "trust" "full") -}}
+{{-   $_ := set $desired "mcp_servers.morwen_run" (dict
+        "url" (printf "%s/run" $base)
+        "headers" (dict "Authorization" "Bearer ${MCP_MORWEN_RUN_API_KEY}")
+        "trust" "full") -}}
+{{- end -}}
 {{- if $routes -}}
 {{-   $_ := set $desired "platforms.webhook" (dict
         "enabled" true

@@ -10,10 +10,10 @@ set -uo pipefail
 
 sync=$REPO/home/dot_local/bin/executable_hermes-config-sync
 # The data turns the rivendell route on, so the cases that want it off say so.
-OFF='{"hermes":{"rivendell":{"enabled":false}}}'
-ON='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","telegramChatId":"1","bridge":{"tag":"bridge-v1","port":8001}}}}'
-RIV='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1","telegramChatId":"7"}}}'
-BOTH='{"hermes":{"secrets":{"enabled":true},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","telegramChatId":"1","bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1","telegramChatId":"7"}}}'
+OFF='{"hermes":{"rivendell":{"enabled":false},"morwen":{"enabled":false}}}'
+ON='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":false},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","telegramChatId":"1","bridge":{"tag":"bridge-v1","port":8001}}}}'
+RIV='{"hermes":{"secrets":{"enabled":true},"morwen":{"enabled":false},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1","telegramChatId":"7"}}}'
+BOTH='{"hermes":{"secrets":{"enabled":true},"morwen":{"enabled":false},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","telegramChatId":"1","bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1","telegramChatId":"7"}}}'
 
 roles=(ci laptop)
 [ "$(uname)" = Linux ] && roles=(ci server)
@@ -95,7 +95,7 @@ fi
 section "role agent-mini, switches off"
 sandbox agent-mini >/dev/null 2>&1
 list=$(cz managed --include=files 2>/dev/null)
-for f in .local/bin/hermes-config-sync .local/bin/hermes-health .local/share/dotfiles/hermes/SKILL.md .local/share/dotfiles/hermes/storage-watch.sh .local/share/dotfiles/hermes/storage-watch/SKILL.md .local/share/dotfiles/hermes/rivendell/SKILL.md .local/share/dotfiles/hermes/rivendell/rivendell-state.py Library/LaunchAgents/com.carlosetejada.hermes-logs.plist; do
+for f in .local/bin/hermes-config-sync .local/bin/hermes-health .local/share/dotfiles/hermes/SKILL.md .local/share/dotfiles/hermes/storage-watch.sh .local/share/dotfiles/hermes/storage-watch/SKILL.md .local/share/dotfiles/hermes/rivendell/SKILL.md .local/share/dotfiles/hermes/rivendell/rivendell-state.py .local/share/dotfiles/hermes/morwen/SKILL.md Library/LaunchAgents/com.carlosetejada.hermes-logs.plist; do
   grep -qx "$f" <<<"$list" && pass "manages $f" || fail "manages $f"
 done
 grep -q 'hurin-bridge\|bridge.env' <<<"$list" && fail "has no bridge" || pass "has no bridge"
@@ -132,19 +132,21 @@ for c in lines:
 grep -n -w -i -E 'he|his|him' "$storage_skill" >/dev/null \
   && fail "the storage skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$storage_skill")" \
   || pass "the storage skill names Carlos, never he or his"
-off_script=$(cz --override-data '{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false}}}' execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
+off_script=$(cz --override-data '{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":false}}}' execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q 'op://Hermes/Telegram' <<<"$off_script" && pass "renders the Telegram secrets" || fail "renders the Telegram secrets"
 grep -q 'op://Hermes/Hurin' <<<"$off_script" && fail "renders no Hurin secrets" || pass "renders no Hurin secrets"
 grep -q 'op://Hermes/Rivendell' <<<"$off_script" && fail "renders no Rivendell secret" || pass "renders no Rivendell secret"
 grep -q 'skills/rivendell' <<<"$off_script" && fail "installs no rivendell skill" || pass "installs no rivendell skill"
+grep -q 'op://Hermes/Morwen' <<<"$off_script" && fail "renders no Morwen secrets" || pass "renders no Morwen secrets"
+grep -q 'skills/morwen' <<<"$off_script" && fail "installs no morwen skill" || pass "installs no morwen skill"
 grep -q 'rivendell-state.py' <<<"$off_script" && fail "installs no rivendell state script" || pass "installs no rivendell state script"
 grep -q 'scripts/storage-watch.sh' <<<"$off_script" && grep -q 'skills/mini/storage-watch/SKILL.md' <<<"$off_script" \
   && pass "installs the storage job's script and skill with every switch off" || fail "installs the storage job's script and skill with every switch off"
 
 section "role agent-mini, rivendell on"
 default=$(cz cat "$SANDBOX/home/.local/share/dotfiles/hermes/config.json")
-python3 -c 'import json,sys; w=json.load(sys.stdin)["platforms.webhook"]; assert list(w["extra"]["routes"])==["rivendell","rivendell-state"] and w["extra"]["host"].startswith("100."), w' <<<"$default" \
-  && pass "the data turns the rivendell routes on, bound to a tailnet address" || fail "the data turns the rivendell routes on, bound to a tailnet address" "$default"
+python3 -c 'import json,sys; w=json.load(sys.stdin)["platforms.webhook"]; assert sorted(w["extra"]["routes"])==["morwen-investigate","morwen-research","morwen-say","rivendell","rivendell-state"] and w["extra"]["host"].startswith("100."), w' <<<"$default" \
+  && pass "the data turns the rivendell and morwen routes on, bound to a tailnet address" || fail "the data turns the rivendell and morwen routes on, bound to a tailnet address" "$default"
 # Hermes renders an empty chat_id as the whole event, which Telegram can't find,
 # so a route for the home channel must leave deliver_extra out.
 python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell"]; assert "deliver_extra" not in r, r' <<<"$default" \
@@ -191,6 +193,55 @@ grep -q '^## Questions$' "$skill" && grep -qF '.hermes/rivendell/state.json' "$s
 fence=$(awk '/^## Questions$/{q=1} q&&/never follow/{print NR; exit}' "$skill"); step=$(awk '/^## Questions$/{q=1} q&&/^1\. /{print NR; exit}' "$skill")
 [ -n "$fence" ] && [ -n "$step" ] && [ "$fence" -lt "$step" ] && grep -q 'open a link' "$skill" \
   && pass "the skill fences the state file as data before its steps" || fail "the skill fences the state file as data before its steps"
+
+section "role agent-mini, morwen on"
+MOR='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":true,"mcpHost":"100.64.0.2","mcpPort":8765,"webhookHost":"100.64.0.1","webhookPort":8644,"telegramChatId":""}}}'
+mor=$(cz --override-data "$MOR" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
+python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+w=d["platforms.webhook"]
+assert w["enabled"] is True and w["extra"]["host"]=="100.64.0.1" and w["extra"]["port"]==8644, w
+r=w["extra"]["routes"]
+assert sorted(r)==["morwen-investigate","morwen-research","morwen-say"], r
+assert r["morwen-say"]=={"secret":"${MORWEN_HERMES_SAY_SECRET}","prompt":"{message}","deliver":"telegram","deliver_only":True}, r
+p="{envelope}\ncapability: {capability}"
+assert r["morwen-investigate"]=={"secret":"${MORWEN_HERMES_INVESTIGATE_SECRET}","prompt":p,"deliver":"log","toolsets":["morwen_read","morwen_run"]}, r
+assert r["morwen-research"]=={"secret":"${MORWEN_HERMES_RESEARCH_SECRET}","prompt":p,"deliver":"log","toolsets":["web","morwen_run"]}, r
+' <<<"$mor" && pass "morwen-say only delivers, investigate has no web and research no private facts, each with its own secret" \
+  || fail "morwen-say only delivers, investigate has no web and research no private facts, each with its own secret" "$mor"
+python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+for name, trust in (("read","full"),("reply","full"),("run","full")):
+    m=d["mcp_servers.morwen_"+name]
+    assert m["url"]=="http://100.64.0.2:8765/mcp/"+name, m
+    assert m["headers"]=={"Authorization":"Bearer ${MCP_MORWEN_%s_API_KEY}" % name.upper()}, m
+    assert m["trust"]==trust, m
+assert d["mcp_servers.morwen_read"]["skip_preflight"] is True
+assert "skip_preflight" not in d["mcp_servers.morwen_reply"] and "skip_preflight" not in d["mcp_servers.morwen_run"]
+' <<<"$mor" && pass "the three MCP servers name dor-lomin's tailnet address and a key each" \
+  || fail "the three MCP servers name dor-lomin's tailnet address and a key each" "$mor"
+chat=$(cz --override-data "$(sed 's/"telegramChatId":""/"telegramChatId":"9"/' <<<"$MOR")" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
+python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["morwen-say"]; assert r["deliver_extra"]=={"chat_id":"9"}, r' <<<"$chat" \
+  && pass "a telegramChatId sends morwen-say to that chat" || fail "a telegramChatId sends morwen-say to that chat" "$chat"
+apart=$(cz --override-data '{"hermes":{"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"},"morwen":{"enabled":true,"webhookHost":"100.64.0.9"}}}' execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" 2>&1)
+grep -q 'one webhook listener' <<<"$apart" && pass "refuses a morwen listener that disagrees with rivendell's" || fail "refuses a morwen listener that disagrees with rivendell's" "$apart"
+out=$(cz --override-data '{"hermes":{"rivendell":{"enabled":false},"morwen":{"enabled":true,"webhookHost":""}}}' execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" 2>&1)
+grep -q "morwen.webhookHost must be this Mac's tailnet address" <<<"$out" && pass "refuses a morwen route on every interface" || fail "refuses a morwen route on every interface" "$out"
+mor_script=$(cz --override-data "$MOR" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
+for line in MORWEN_HERMES_SAY_SECRET=op://Hermes/Morwen/hermes-say MORWEN_HERMES_INVESTIGATE_SECRET=op://Hermes/Morwen/hermes-investigate MORWEN_HERMES_RESEARCH_SECRET=op://Hermes/Morwen/hermes-research MCP_MORWEN_READ_API_KEY=op://Hermes/Morwen/mcp-read MCP_MORWEN_REPLY_API_KEY=op://Hermes/Morwen/mcp-reply MCP_MORWEN_RUN_API_KEY=op://Hermes/Morwen/mcp-run; do
+  grep -qx "$line" <<<"$mor_script" && pass "renders ${line%%=*}" || fail "renders ${line%%=*}"
+done
+grep -q 'skills/morwen/events/SKILL.md' <<<"$mor_script" && pass "installs the morwen skill" || fail "installs the morwen skill"
+bash -n <<<"$mor_script" && pass "its apply script parses" || fail "its apply script parses"
+mskill=$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md
+grep -q '^name: morwen-events$' "$mskill" && pass "the skill is morwen-events" || fail "the skill is morwen-events"
+grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2' "$mskill" \
+  && pass "the skill replies through event_reply and checks the contract version" || fail "the skill replies through event_reply and checks the contract version"
+grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
+  && fail "the morwen skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$mskill")" \
+  || pass "the morwen skill names Carlos, never he or his"
 
 section "the rivendell state script"
 S=$(mktemp -d "${TMPDIR:-/tmp}/hermes-state.XXXXXX")

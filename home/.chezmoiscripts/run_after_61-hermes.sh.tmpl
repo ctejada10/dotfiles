@@ -107,6 +107,13 @@ if ! cmp -s "$data/rivendell/rivendell-state.py" "$HOME/.hermes/scripts/rivendel
 fi
 {{ end -}}
 
+{{ if .hermes.morwen.enabled -}}
+mkdir -p "$HOME/.hermes/skills/morwen/events"
+if ! cmp -s "$data/morwen/SKILL.md" "$HOME/.hermes/skills/morwen/events/SKILL.md"; then
+  cp "$data/morwen/SKILL.md" "$HOME/.hermes/skills/morwen/events/SKILL.md" && say "updated the morwen skill" && changed=1
+fi
+{{ end -}}
+
 # replace SOURCE TARGET WHAT: TARGET becomes a copy of SOURCE through a temp
 # file and mv, never cp over it: bash reads a script as it runs, and a run of
 # the old one, which can last an hour, keeps reading the old file. True only
@@ -170,6 +177,10 @@ checklist=$(
   todo beeper "Confirm Beeper Desktop's local API is on and read-only"
   todo tailscale "Log in to Tailscale and tag this Mac tag:agent (the ACL grants are in the Hurin repo)"
   todo approvals "Confirm in a Hermes chat that the five pre-approved hurin_act tools run without a prompt and any other act tool prompts"
+{{- end }}
+{{- if .hermes.morwen.enabled }}
+  todo morwen-keys "Make Morwen's three MCP keys and copy the six Morwen values into the Hermes vault, as section 8 of docs/setup-mini.md says"
+  todo morwen-grant "Let dor-lomin reach this Mac on tcp:{{ .hermes.morwen.webhookPort }} and this Mac reach dor-lomin on tcp:{{ .hermes.morwen.mcpPort }} in the Tailscale policy"
 {{- end }}
 {{- if .hermes.rivendell.enabled }}
   todo rivendell-grant "Let rivendell reach this Mac on tcp:{{ .hermes.rivendell.webhookPort }} in the Tailscale policy, as docs/setup-mini.md says"

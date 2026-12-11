@@ -1086,7 +1086,7 @@ The gateway is Hermes's own LaunchAgent, which starts at login, so it needs
 auto-login on and FileVault off; turning FileVault on leaves the mini with no
 network after a reboot until someone unlocks it.
 
-`hermes.yaml` has three switches:
+`hermes.yaml` has four switches:
 
 - **`secrets.enabled`, on:** each apply renders the items named in
   `home/.chezmoitemplates/hermes-secrets.op` from the Hermes vault into a
@@ -1140,6 +1140,48 @@ network after a reboot until someone unlocks it.
      `HERMES_STATE_URL` to the same address with `/webhooks/rivendell-state`,
      and deploy. Until then the relay keeps every alert queued and sends no
      state.
+
+- **`morwen.enabled`, on:** Morwen, on dor-lomin, reaches Carlos and its agent
+  runs through Hermes (`docs/tilde-handoff.md` and `docs/hermes.md` in
+  ctejada10/morwen). Three webhook routes, each with its own secret:
+  `morwen-say` delivers Morwen's text to Telegram with no agent run;
+  `morwen-investigate` starts a run with `morwen_read` and `morwen_run` and no
+  web; `morwen-research` starts one with the web and `morwen_run` and no
+  private facts. Neither agent route delivers anything: each run ends by
+  calling `event_finish` on `morwen_run`, and Morwen sends the message. Three
+  MCP servers on dor-lomin's tailnet address, each with its own key:
+  `morwen_read`, `morwen_reply` and `morwen_run`. The `morwen-events` skill
+  carries Carlos's replies to Morwen's messages to `event_reply`. Before the
+  first apply:
+
+  1. On the laptop, from a checkout of ctejada10/morwen, make the three MCP
+     keys (Touch ID asks for each):
+
+     ```sh
+     clients/macos/morwen-keys rotate hermes-read --scope mcp-read
+     clients/macos/morwen-keys rotate hermes --scope mcp-reply
+     clients/macos/morwen-keys rotate hermes --scope mcp-run
+     ```
+
+  2. Copy the six values into the Hermes vault, which is all the mini's
+     service account reads, as item `Morwen`, outside any named section:
+
+     ```sh
+     op item create --vault Hermes --category password --title Morwen \
+       "hermes-say[password]=$(op read 'op://Morwen/hermes-say/credential')" \
+       "hermes-investigate[password]=$(op read 'op://Morwen/hermes-investigate/credential')" \
+       "hermes-research[password]=$(op read 'op://Morwen/hermes-research/credential')" \
+       "mcp-read[password]=$(op read 'op://Morwen/Sign-In - Morwen hermes-read mcp-read/password')" \
+       "mcp-reply[password]=$(op read 'op://Morwen/Sign-In - Morwen hermes mcp-reply/password')" \
+       "mcp-run[password]=$(op read 'op://Morwen/Sign-In - Morwen hermes mcp-run/password')" >/dev/null
+     ```
+
+     After a key is rotated again, edit that field to match.
+  3. In the Tailscale policy, let dor-lomin reach the mini on the webhook port
+     and the mini reach dor-lomin on the MCP port only.
+  4. Apply on the mini. A `morwen-say` subscription made by hand earlier is
+     shadowed by the config route of the same name; remove it with
+     `hermes webhook remove morwen-say`.
 
 To upgrade: run `hermes update`, change the pin, apply, re-check every key
 against the new version's docs, then create a paused canary cron job, run it
