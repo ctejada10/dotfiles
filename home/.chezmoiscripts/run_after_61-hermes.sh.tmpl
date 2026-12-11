@@ -14,6 +14,11 @@ state=$HOME/.local/state/dotfiles/hermes
 sync=$HOME/.local/bin/hermes-config-sync
 pin={{ .hermes.version | squote }}
 changed=
+bridge_changed=
+{{- $bridge := and .hermes.morwen.enabled .hermes.morwen.bridge.enabled }}
+{{- if and $bridge (not (regexMatch "^[0-9a-f]{40}$" .hermes.morwen.bridge.commit)) }}
+{{-   fail "hermes.morwen.bridge.commit must be a full 40-character commit of ctejada10/morwen" }}
+{{- end }}
 
 have=$("$hermes" --version 2>/dev/null | sed -n 's/^Hermes Agent v\([0-9.]*\).*/\1/p')
 if [ -z "$have" ]; then
@@ -41,15 +46,16 @@ if [ ! -e "$state/backed-up" ]; then
 fi
 
 {{ if .hermes.secrets.enabled -}}
-# render TARGET: op inject of the template on stdin into a private temporary
-# file, then the marked block in TARGET. Values go through files, never the log;
-# op's errors name no values. The cat makes stdin a pipe, which op inject needs:
+# render TARGET [FLAG]: op inject of the template on stdin into a private
+# temporary file, then the marked block in TARGET, setting FLAG (changed by
+# default) when TARGET changed. Values go through files, never the log; op's
+# errors name no values. The cat makes stdin a pipe, which op inject needs:
 # bash 3.2 hands a heredoc over as a file.
 render() {
   local tmp out err
   tmp=$(mktemp "$state/render.XXXXXX") || return 1
   if err=$(cat | timeout_run 60 op inject --force -o "$tmp" 2>&1 >/dev/null); then
-    out=$("$sync" env "$tmp" "$1") && [ -z "$out" ] || changed=1
+    out=$("$sync" env "$tmp" "$1") && [ -z "$out" ] || printf -v "${2:-changed}" 1
   else
     warn "op inject couldn't render, so $1 was left as it was: ${err:-no error message}"
   fi
@@ -64,6 +70,11 @@ TEMPLATE
 {{- if .hermes.hurin.enabled }}
   render "$state/bridge.env" <<'TEMPLATE'
 {{ template "hermes-bridge.op" . }}
+TEMPLATE
+{{- end }}
+{{- if $bridge }}
+  render "$state/morwen-bridge.env" bridge_changed <<'TEMPLATE'
+{{ template "morwen-bridge.op" . }}
 TEMPLATE
 {{- end }}
 else
@@ -111,6 +122,33 @@ fi
 mkdir -p "$HOME/.hermes/skills/morwen/events"
 if ! cmp -s "$data/morwen/SKILL.md" "$HOME/.hermes/skills/morwen/events/SKILL.md"; then
   cp "$data/morwen/SKILL.md" "$HOME/.hermes/skills/morwen/events/SKILL.md" && say "updated the morwen skill" && changed=1
+fi
+{{ end -}}
+
+{{ if $bridge -}}
+# The Mac bridge, from ctejada10/morwen at the pinned commit, into its own venv,
+# only when the pin changes. It has no dependencies (bridge/pyproject.toml), so
+# the install fetches only that commit. The venv is made once and kept, so the
+# Python that holds Full Disk Access stays the same.
+bridge_venv=$HOME/.local/share/morwen-bridge/venv
+bridge_commit={{ .hermes.morwen.bridge.commit | squote }}
+if [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" != "$bridge_commit" ]; then
+  if { [ -x "$bridge_venv/bin/python" ] || timeout_run 300 uv venv --quiet --python 3.14 "$bridge_venv"; } \
+    && GIT_TERMINAL_PROMPT=0 timeout_run 300 uv pip install --quiet --python "$bridge_venv/bin/python" \
+      --reinstall-package morwen-bridge \
+      "morwen-bridge @ git+https://github.com/ctejada10/morwen@$bridge_commit#subdirectory=bridge"; then
+    printf '%s\n' "$bridge_commit" >"$state/morwen-bridge-commit"
+    say "installed the Mac bridge at ${bridge_commit:0:7}"
+    bridge_changed=1
+  else
+    warn "couldn't install the Mac bridge at ${bridge_commit:0:7}; the next apply tries again"
+  fi
+fi
+# The launch agents script loads the bridge and reloads it when its plist
+# changes; a new install or new tokens need only a restart.
+bridge_job="gui/$(id -u)/com.carlosetejada.morwen-bridge"
+if [ -n "$bridge_changed" ] && launchctl print "$bridge_job" >/dev/null 2>&1; then
+  launchctl kickstart -k "$bridge_job" >/dev/null 2>&1 && say "restarted the Mac bridge" || warn "couldn't restart the Mac bridge"
 fi
 {{ end -}}
 
@@ -180,7 +218,11 @@ checklist=$(
 {{- end }}
 {{- if .hermes.morwen.enabled }}
   todo morwen-keys "Make Morwen's three MCP keys and copy the six Morwen values into the Hermes vault, as section 8 of docs/setup-mini.md says"
-  todo morwen-grant "Let dor-lomin reach this Mac on tcp:{{ .hermes.morwen.webhookPort }} and this Mac reach dor-lomin on tcp:{{ .hermes.morwen.mcpPort }} in the Tailscale policy"
+  todo morwen-grant "Let dor-lomin reach this Mac on tcp:{{ .hermes.morwen.webhookPort }}{{ if $bridge }} and tcp:{{ .hermes.morwen.bridge.port }}{{ end }} and this Mac reach dor-lomin on tcp:{{ .hermes.morwen.mcpPort }} in the Tailscale policy"
+{{- end }}
+{{- if $bridge }}
+  todo morwen-bridge-vault "Add bridge-token and beeper-token to the Hermes vault's Morwen item, as section 8 of docs/setup-mini.md says"
+  todo morwen-bridge-fda "Grant Full Disk Access to the Mac bridge's Python, $(realpath "$bridge_venv/bin/python" 2>/dev/null || echo "$bridge_venv/bin/python"), then check the bridge's /health from dor-lomin"
 {{- end }}
 {{- if .hermes.rivendell.enabled }}
   todo rivendell-grant "Let rivendell reach this Mac on tcp:{{ .hermes.rivendell.webhookPort }} in the Tailscale policy, as docs/setup-mini.md says"

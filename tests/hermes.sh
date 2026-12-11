@@ -20,10 +20,10 @@ roles=(ci laptop)
 for role in "${roles[@]}"; do
   section "role $role gets nothing Hermes-related"
   sandbox "$role" >/dev/null 2>&1
-  bad=$(cz managed --include=files 2>/dev/null | grep -i -E 'hermes|hurin' || true)
+  bad=$(cz managed --include=files 2>/dev/null | grep -i -E 'hermes|hurin|morwen' || true)
   script=$(cz execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
   cleanup_sandbox
-  [ -z "$bad" ] && pass "manages no Hermes or Hurin file" || fail "manages no Hermes or Hurin file" "$bad"
+  [ -z "$bad" ] && pass "manages no Hermes, Hurin or Morwen file" || fail "manages no Hermes, Hurin or Morwen file" "$bad"
   [ -z "$script" ] && pass "its apply script renders empty, so it never runs" || fail "its apply script renders empty, so it never runs"
 done
 
@@ -243,6 +243,74 @@ grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
   && fail "the morwen skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$mskill")" \
   || pass "the morwen skill names Carlos, never he or his"
 
+section "role agent-mini, the Morwen bridge"
+bplist=Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist
+grep -qx "$bplist" <<<"$list" && pass "the data manages the bridge's LaunchAgent" || fail "the data manages the bridge's LaunchAgent"
+NOBRIDGE='{"hermes":{"morwen":{"bridge":{"enabled":false}}}}'
+for data in "$OFF" "$NOBRIDGE"; do
+  what=$([ "$data" = "$OFF" ] && echo "morwen off" || echo "the bridge off")
+  managed=$(cz --override-data "$data" managed --include=files 2>/dev/null)
+  grep -q 'morwen-bridge' <<<"$managed" && fail "$what manages no bridge file" "$(grep morwen-bridge <<<"$managed")" || pass "$what manages no bridge file"
+  s61=$(cz --override-data "$data" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
+  grep -q 'bridge-token\|beeper-token\|morwen-bridge' <<<"$s61" && fail "$what renders no bridge token and installs no bridge" || pass "$what renders no bridge token and installs no bridge"
+  s59=$(cz --override-data "$data" execute-template <"$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl")
+  grep -q 'morwen-bridge' <<<"$s59" && fail "$what loads no bridge" || pass "$what loads no bridge"
+done
+s61=$(cz --override-data "$NOBRIDGE" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
+grep -q 'op://Hermes/Morwen/mcp-run' <<<"$s61" && grep -q 'skills/morwen/events' <<<"$s61" \
+  && pass "the bridge off keeps Morwen's routes, servers and skill" || fail "the bridge off keeps Morwen's routes, servers and skill"
+BRIDGE='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":true,"webhookHost":"100.64.0.1","bridge":{"enabled":true,"commit":"0123456789abcdef0123456789abcdef01234567","port":8790}}}}'
+bxml=$(cz --override-data "$BRIDGE" execute-template <"$REPO/home/private_Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist.tmpl")
+plutil -lint - <<<"$bxml" >/dev/null && pass "the bridge plist is valid" || fail "the bridge plist is valid" "$bxml"
+bjson=$(plutil -convert json -o - - <<<"$bxml")
+python3 -c '
+import json,sys
+p=json.load(sys.stdin); home=sys.argv[1]
+assert p["Label"]=="com.carlosetejada.morwen-bridge", p
+a=p["ProgramArguments"]
+assert a[:2]==["/bin/sh","-c"] and a[2].endswith("exec \"$1\" serve"), a
+assert a[3:]==[home+"/.local/state/dotfiles/hermes/morwen-bridge.env", home+"/.local/share/morwen-bridge/venv/bin/morwen-bridge"], a
+assert p["EnvironmentVariables"]=={"MORWEN_BRIDGE_BIND":"100.64.0.1:8790"}, p
+assert p["RunAtLoad"] is True and p["KeepAlive"] is True, p
+assert p["StandardOutPath"]==p["StandardErrorPath"]==home+"/Library/Logs/morwen-bridge.log", p
+' "$(cz execute-template '{{ .chezmoi.homeDir }}')" <<<"$bjson" \
+  && pass "it runs the venv's morwen-bridge serve under the same label, on the tailnet address, with only the bind in the plist" \
+  || fail "it runs the venv's morwen-bridge serve under the same label, on the tailnet address, with only the bind in the plist" "$bjson"
+# The plist's own shell, run against a token file and a stand-in bridge that
+# prints what it got: each MORWEN_BRIDGE_ line arrives exactly as written.
+B=$(mktemp -d "${TMPDIR:-/tmp}/morwen-bridge.XXXXXX")
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" "$MORWEN_BRIDGE_TOKEN" "$MORWEN_BRIDGE_BEEPER_TOKEN" "${OTHER:-unset}"\n' >"$B/bridge"; chmod +x "$B/bridge"
+printf '# >>> tilde\nMORWEN_BRIDGE_TOKEN=a b$HOME"q\x27\nMORWEN_BRIDGE_BEEPER_TOKEN=x=y;z\nOTHER=leak\n# <<< tilde\n' >"$B/env"
+got=$(python3 -c 'import json,subprocess,sys; a=json.load(sys.stdin)["ProgramArguments"]; a[3:]=sys.argv[1:]; print(subprocess.run(a,capture_output=True,text=True).stdout,end="")' "$B/env" "$B/bridge" <<<"$bjson")
+want=$(printf 'serve\na b$HOME"q\x27\nx=y;z\nunset')
+[ "$got" = "$want" ] && pass "its shell passes serve and both tokens as written, and nothing else from the file" || fail "its shell passes serve and both tokens as written, and nothing else from the file" "$got"
+rm -rf "$B"
+bscript=$(cz --override-data "$BRIDGE" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
+grep -q '^  render "$state/morwen-bridge.env" bridge_changed' <<<"$bscript" \
+  && grep -qx 'MORWEN_BRIDGE_TOKEN=op://Hermes/Morwen/bridge-token' <<<"$bscript" \
+  && grep -qx 'MORWEN_BRIDGE_BEEPER_TOKEN=op://Hermes/Morwen/beeper-token' <<<"$bscript" \
+  && pass "renders both tokens from the Hermes vault into the state folder" || fail "renders both tokens from the Hermes vault into the state folder"
+grep -qF 'git+https://github.com/ctejada10/morwen@$bridge_commit#subdirectory=bridge' <<<"$bscript" \
+  && grep -qx "bridge_commit='0123456789abcdef0123456789abcdef01234567'" <<<"$bscript" \
+  && pass "installs the bridge from ctejada10/morwen at the pinned commit" || fail "installs the bridge from ctejada10/morwen at the pinned commit"
+grep -q 'and tcp:8790 and this Mac' <<<"$bscript" && grep -q 'Full Disk Access to the Mac bridge' <<<"$bscript" \
+  && pass "the checklist names the bridge's port and its Full Disk Access" || fail "the checklist names the bridge's port and its Full Disk Access"
+bash -n <<<"$bscript" && pass "its apply script parses" || fail "its apply script parses"
+out=$(cz --override-data '{"hermes":{"morwen":{"bridge":{"commit":"2c45af9"}}}}' execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl" 2>&1)
+grep -q 'full 40-character commit' <<<"$out" && pass "refuses a short commit pin" || fail "refuses a short commit pin" "$out"
+grep -q 'load morwen-bridge' <<<"$(cz --override-data "$BRIDGE" execute-template <"$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl")" \
+  && pass "the launch agents script loads it, and reloads it when its plist changes" || fail "the launch agents script loads it, and reloads it when its plist changes"
+grep -q 'bridge-token\|beeper-token' "$REPO/home/.chezmoitemplates/hermes-secrets.op" \
+  && fail "the bridge's tokens stay out of Hermes's .env" || pass "the bridge's tokens stay out of Hermes's .env"
+# No token reaches a file chezmoi manages: only the apply script names the
+# vault fields, and nothing else sets a bridge token.
+leak=
+while IFS= read -r f; do
+  body=$(cz cat "$SANDBOX/home/$f" 2>/dev/null)
+  grep -q -E 'MORWEN_BRIDGE_(BEEPER_)?TOKEN(=|</key>)' <<<"$body" && leak="$leak $f"
+done < <(grep -i -E 'morwen|hermes|LaunchAgents' <<<"$list")
+[ -z "$leak" ] && pass "no managed file sets a bridge token" || fail "no managed file sets a bridge token" "$leak"
+
 section "the rivendell state script"
 S=$(mktemp -d "${TMPDIR:-/tmp}/hermes-state.XXXXXX")
 mkdir -p "$S/.hermes/scripts"
@@ -349,7 +417,10 @@ chmod +x "$F/home/.local/bin/hermes"
 # heredoc in macOS's bash 3.2 is a file.
 printf '#!/bin/sh\n[ -p /dev/stdin ] || { echo "expected data on stdin but none found" >&2; exit 1; }\nprintf "TOKEN=s3cret\\n" >"$4"\n' >"$F/stub/op"
 printf '#!/bin/sh\necho token\n' >"$F/stub/security"
-printf '#!/bin/sh\nexit 0\n' >"$F/stub/launchctl"
+printf '#!/bin/sh\necho "$*" >>"%s/launchctl"\n' "$F" >"$F/stub/launchctl"
+# A stand-in uv: records each call, makes a venv's python, and fails while
+# $F/uv-fails exists.
+printf '#!/bin/sh\necho "$*" >>"%s/uv"\n[ -e "%s/uv-fails" ] && exit 1\nif [ "$1" = venv ]; then for a; do d=$a; done; mkdir -p "$d/bin" && touch "$d/bin/python" && chmod +x "$d/bin/python"; fi\nexit 0\n' "$F" "$F" >"$F/stub/uv"
 printf '#!/bin/sh\nprintf " sleep 0 (sleep prevented by sharingd, powerd)\\n disksleep 0\\n womp 1\\n autorestart 1\\n powernap 1\\n"\n' >"$F/stub/pmset"
 printf '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = true ] && exit 0\necho "$*" >>"%s/root"\n' "$F" >"$F/stub/sudo"
 chmod +x "$F"/stub/*
@@ -381,12 +452,38 @@ cmp -s "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch/SKILL.md" "$F/h
 grep -q 'updated the storage script' <<<"$out" && grep -q 'updated the storage skill' <<<"$out" \
   && pass "and says so" || fail "and says so" "$out"
 
+# The data turns the bridge on, so the first apply installed it.
+pin=$(sed -n 's/^      commit: "\(.*\)"$/\1/p' "$REPO/home/.chezmoidata/hermes.yaml")
+grep -q '^venv --quiet --python 3.14 '"$F/home/.local/share/morwen-bridge/venv"'$' "$F/uv" \
+  && grep -qF "pip install --quiet --python $F/home/.local/share/morwen-bridge/venv/bin/python --reinstall-package morwen-bridge morwen-bridge @ git+https://github.com/ctejada10/morwen@$pin#subdirectory=bridge" "$F/uv" \
+  && pass "the bridge goes into its own venv from the pinned commit" || fail "the bridge goes into its own venv from the pinned commit" "$(cat "$F/uv" 2>/dev/null)"
+[ "$(cat "$state/morwen-bridge-commit")" = "$pin" ] && pass "and the pin is recorded" || fail "and the pin is recorded"
+grep -q '^TOKEN=s3cret$' "$state/morwen-bridge.env" && pass "its tokens are rendered into the state folder" || fail "its tokens are rendered into the state folder"
+perm=$(stat -c %a "$state/morwen-bridge.env" 2>/dev/null || stat -f %Lp "$state/morwen-bridge.env")
+[ "$perm" = 600 ] && pass "in a 600 file" || fail "in a 600 file" "$perm"
+grep -q '^kickstart -k gui/.*/com.carlosetejada.morwen-bridge$' "$F/launchctl" && pass "and the bridge is restarted" || fail "and the bridge is restarted" "$(cat "$F/launchctl")"
+grep -q 'Full Disk Access to the Mac bridge.s Python, .*morwen-bridge/venv/bin/python' <<<"$out" \
+  && pass "the checklist asks for Full Disk Access for the venv's Python" || fail "the checklist asks for Full Disk Access for the venv's Python" "$out"
+
 before=$(cd "$F/home/.hermes" && cat .env config.yaml | cksum)
 backups=$(ls -d "$state"/backup-* | wc -l)
 apply >/dev/null
 [ "$(grep -c restart "$F/restarts")" = 1 ] && pass "a second run doesn't restart the gateway" || fail "a second run doesn't restart the gateway"
 [ "$before" = "$(cd "$F/home/.hermes" && cat .env config.yaml | cksum)" ] && pass "a second run changes nothing" || fail "a second run changes nothing"
 [ "$backups" = "$(ls -d "$state"/backup-* | wc -l)" ] && pass "backs up only once" || fail "backs up only once"
+[ "$(grep -c 'pip install' "$F/uv")" = 1 ] && [ "$(grep -c kickstart "$F/launchctl")" = 1 ] \
+  && pass "a second run neither reinstalls nor restarts the bridge" || fail "a second run neither reinstalls nor restarts the bridge"
+printf 'old\n' >"$state/morwen-bridge-commit"
+touch "$F/uv-fails"
+out=$(apply)
+grep -q "couldn't install the Mac bridge" <<<"$out" && [ "$(cat "$state/morwen-bridge-commit")" = old ] \
+  && [ "$(grep -c kickstart "$F/launchctl")" = 1 ] \
+  && pass "a failed install warns, keeps the old pin and doesn't restart the bridge" || fail "a failed install warns, keeps the old pin and doesn't restart the bridge" "$out"
+rm -f "$F/uv-fails"
+apply >/dev/null
+[ "$(cat "$state/morwen-bridge-commit")" = "$pin" ] && [ "$(grep -c 'pip install' "$F/uv")" = 3 ] \
+  && [ "$(grep -c '^venv' "$F/uv")" = 1 ] && [ "$(grep -c kickstart "$F/launchctl")" = 2 ] \
+  && pass "a new pin reinstalls into the same venv and restarts the bridge" || fail "a new pin reinstalls into the same venv and restarts the bridge" "$(cat "$F/uv")"
 ls "$state"/render.* >/dev/null 2>&1 && fail "leaves no rendered temp file" || pass "leaves no rendered temp file"
 # A cron script is read on every run, so only a new skill needs the gateway.
 echo edited >>"$F/home/.hermes/scripts/storage-watch.sh"

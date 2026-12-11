@@ -1,12 +1,11 @@
 {{- if or .isAgent (eq .role "laptop") -}}
 #!/bin/bash
-# Keeps this Mac's LaunchAgents loaded: on the mini, the worktree cleanup job
-# and the repos' snapshot job; on the laptop, the personal backup; on both,
-# node_exporter. Each is
-# reloaded when its own plist changes, judged against its own marker, so a
-# change to one never reloads another. Over SSH, with no one logged in at the
-# Mac, launchd has no GUI session to load them into; the next apply from the
-# Mac's own session does.
+# Keeps this Mac's LaunchAgents loaded: on the mini, the worktree cleanup job,
+# the repos' snapshot job and Morwen's Mac bridge; on the laptop, the personal
+# backup; on both, node_exporter. Each is reloaded when its own plist changes,
+# judged against its own marker, so a change to one never reloads another. Over
+# SSH, with no one logged in at the Mac, launchd has no GUI session to load them
+# into; the next apply from the Mac's own session does.
 
 set -uo pipefail
 SCRIPT=launch-agents
@@ -46,7 +45,7 @@ load() {
 
 plists=0
 {{- if .isAgent }}
-jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }} node-exporter"
+jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if and .hermes.morwen.enabled .hermes.morwen.bridge.enabled }} morwen-bridge{{ end }} node-exporter"
 {{- else }}
 jobs="personal-backup node-exporter"
 {{- end }}
@@ -68,6 +67,9 @@ load repo-snapshots "snapshot job" "Sundays at 03:47" "no snapshot is taken"
 load hermes-logs "Hermes log rotation" "daily at 04:37" "the gateway's logs keep growing"
 {{- if .hermes.hurin.enabled }}
 load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
+{{- end }}
+{{- if and .hermes.morwen.enabled .hermes.morwen.bridge.enabled }}
+load morwen-bridge "Morwen Mac bridge" "always on" "Morwen can't read this Mac's messages, contacts or photos"
 {{- end }}
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"

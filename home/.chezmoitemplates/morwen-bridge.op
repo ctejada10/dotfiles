@@ -1,0 +1,3 @@
+# Only the secrets live here; the bridge's other settings are in its plist.
+MORWEN_BRIDGE_TOKEN=op://Hermes/Morwen/bridge-token
+MORWEN_BRIDGE_BEEPER_TOKEN=op://Hermes/Morwen/beeper-token

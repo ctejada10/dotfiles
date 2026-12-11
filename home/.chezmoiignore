@@ -147,6 +147,10 @@ Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist
 Library/LaunchAgents/com.carlosetejada.hurin-bridge.plist
 {{- end }}
 
+{{ if not (and .isAgent .hermes.morwen.enabled .hermes.morwen.bridge.enabled) -}}
+Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist
+{{- end }}
+
 {{ if ne .role "laptop" -}}
 .claude/rules/memory.md
 {{- end }}

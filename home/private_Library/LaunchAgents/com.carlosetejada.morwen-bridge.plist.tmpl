@@ -1,0 +1,37 @@
+{{- if and .isAgent .hermes.morwen.enabled .hermes.morwen.bridge.enabled -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.carlosetejada.morwen-bridge</string>
+	<!-- The two tokens stay out of this file: the shell exports each
+	     MORWEN_BRIDGE_ line of the file the Hermes apply renders, as written,
+	     with no expansion, then execs the bridge, so no shell stays in front
+	     of the Python that Full Disk Access is granted to. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>while IFS= read -r line; do case $line in MORWEN_BRIDGE_*=*) export "$line" ;; esac; done &lt;"$0"; exec "$1" serve</string>
+		<string>{{ .chezmoi.homeDir }}/.local/state/dotfiles/hermes/morwen-bridge.env</string>
+		<string>{{ .chezmoi.homeDir }}/.local/share/morwen-bridge/venv/bin/morwen-bridge</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>MORWEN_BRIDGE_BIND</key>
+		<string>{{ .hermes.morwen.webhookHost }}:{{ .hermes.morwen.bridge.port }}</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/morwen-bridge.log</string>
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/morwen-bridge.log</string>
+</dict>
+</plist>
+{{ end -}}

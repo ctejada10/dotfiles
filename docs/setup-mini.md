@@ -1151,8 +1151,24 @@ network after a reboot until someone unlocks it.
   calling `event_finish` on `morwen_run`, and Morwen sends the message. Three
   MCP servers on dor-lomin's tailnet address, each with its own key:
   `morwen_read`, `morwen_reply` and `morwen_run`. The `morwen-events` skill
-  carries Carlos's replies to Morwen's messages to `event_reply`. Before the
-  first apply:
+  carries Carlos's replies to Morwen's messages to `event_reply`.
+
+  `morwen.bridge`, on, adds the Mac bridge (`bridge/` in ctejada10/morwen),
+  through which Morwen reads this Mac's messages, contacts and photo
+  locations. The apply installs the `morwen-bridge` package from ctejada10/morwen
+  at `bridge.commit` into its own venv, `~/.local/share/morwen-bridge/venv`,
+  only when the pin changes; the package has no dependencies. Its LaunchAgent,
+  `com.carlosetejada.morwen-bridge`, runs `morwen-bridge serve` always, bound
+  to `webhookHost` on `bridge.port`, and logs to
+  `~/Library/Logs/morwen-bridge.log`. Its two tokens never go in the plist: the
+  apply renders them into `~/.local/state/dotfiles/hermes/morwen-bridge.env`,
+  mode 600, which the LaunchAgent reads at start, and restarts the bridge when
+  they or the install change. The LaunchAgent has the label of the one first
+  made by hand, so the first apply replaces that plist, which held both tokens,
+  and reloads it. With `bridge.enabled` or `morwen.enabled` off, no bridge
+  file, token or install reaches the mini.
+
+  Before the first apply:
 
   1. On the laptop, from a checkout of ctejada10/morwen, make the three MCP
      keys (Touch ID asks for each):
@@ -1177,11 +1193,34 @@ network after a reboot until someone unlocks it.
      ```
 
      After a key is rotated again, edit that field to match.
-  3. In the Tailscale policy, let dor-lomin reach the mini on the webhook port
-     and the mini reach dor-lomin on the MCP port only.
-  4. Apply on the mini. A `morwen-say` subscription made by hand earlier is
+  3. For the bridge, two more fields in the same item: `bridge-token`, the
+     Morwen vault's `mac-bridge/credential`, which Morwen sends, and
+     `beeper-token`, the token Beeper Desktop approved for the bridge (Settings,
+     Developers):
+
+     ```sh
+     read -rs 'beeper?Beeper token for the bridge: '; echo
+     op item edit --vault Hermes Morwen \
+       "bridge-token[password]=$(op read 'op://Morwen/mac-bridge/credential')" \
+       "beeper-token[password]=$beeper" >/dev/null; unset beeper
+     ```
+  4. In the Tailscale policy, let dor-lomin reach the mini on the webhook port
+     and the bridge port, and the mini reach dor-lomin on the MCP port only.
+  5. Apply on the mini. A `morwen-say` subscription made by hand earlier is
      shadowed by the config route of the same name; remove it with
      `hermes webhook remove morwen-say`.
+  6. Grant Full Disk Access to the Python the bridge's venv runs, which the
+     apply's checklist names: System Settings → Privacy & Security → Full Disk
+     Access, **+**, then ⇧⌘G and the path. It's the real file under
+     `~/.local/share/uv/python`, such as
+     `cpython-3.14.9-macos-aarch64-none/bin/python3.14`, not the venv's link,
+     so a new uv Python means granting it again. Then
+     `launchctl kickstart -k gui/$(id -u)/com.carlosetejada.morwen-bridge`, and
+     check the bridge's `/health` from dor-lomin as Morwen's
+     `docs/go-live.md`, step 10, says: each source should be `true`.
+
+  To move the bridge to a later Morwen, set `bridge.commit` to that full commit
+  and apply.
 
 To upgrade: run `hermes update`, change the pin, apply, re-check every key
 against the new version's docs, then create a paused canary cron job, run it
