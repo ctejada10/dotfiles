@@ -4,8 +4,9 @@ The servers are dor-lomin (Morwen), taniquetil (Manwë), Rivendell and
 esgaroth. cloud-init does a server's first boot, and the Ansible playbook in
 [`ansible/`](../ansible) does the rest, from the laptop only, never from GitHub
 or the mini. Ansible owns the system; its last step applies this repo as
-`server`, which owns the home folder. Nothing here has been run against a real
-server yet.
+`server`, which owns the home folder. Only the new dor-lomin has been set up
+with it so far (see [Snags from the new dor-lomin](#snags-from-the-new-dor-lomin));
+taniquetil, Rivendell and esgaroth haven't.
 
 The other guides: [the mini](setup-mini.md) and [personal Macs](setup-macs.md).
 Back to the [README](../README.md).
@@ -110,6 +111,85 @@ takes no password.
 
 Keep a second SSH session open to the server for the whole of any run. The run
 counts on it if the new port or a new sshd turns out not to take logins.
+
+## Snags from the new dor-lomin
+
+Setting up the new dor-lomin (OVH, Ubuntu 26.04) on 2026-12-10 hit each of
+these. [#113](https://github.com/ctejada10/dotfiles/issues/113) tracks taking
+the hand steps out of the setup.
+
+**Before the first run**
+
+- OVH takes no user-data and hands over `ubuntu` with a password. Use
+  `bootstrap.yml` as step 1 of [A new server](#a-new-server) says (#109).
+- Cloudflare's DNS record was proxied at first, so the name led to
+  Cloudflare's address, not the server's, and SSH by name never reached it.
+  A server's record is "DNS only".
+- Two 1Password items with the same title make `op read` refuse to choose.
+  Keep one item per title; archiving the extra isn't enough for a service
+  account (below).
+- In `op read ... | pbcopy`, a failed `op read` prints its error to the
+  terminal, the pipeline still exits 0, and the clipboard doesn't hold the
+  secret. A password prompt that refuses a pasted password right after is the
+  first thing to suspect. Check with `op read ... >/dev/null` first, and clear
+  the clipboard with `pbcopy < /dev/null` after a paste.
+
+**During the first run**
+
+- A first run that stops before the ssh role leaves sshd on 22. Run it again
+  with `-e first_port=22`; without it, the run tries 6969 and gets
+  "Connection refused".
+- The last step's `chpasswd` refused the admin user's sudo password as weak:
+  passwdqc enforced its rules on root too. Fixed by `enforce=users` in the os
+  role (#110).
+- The port scan wanted every declared port open, but nothing listens on 80
+  or 443 until the server's proxy runs, so it failed, and that skipped the
+  last play, which says where each repo's checkout stands and points back to
+  the read key printed earlier. Fixed so the scan fails only on
+  a port that answers undeclared (#111).
+- The scan took about 46 minutes. `--skip-tags scan` (or `lynis,scan`) leaves
+  it out of a run. Running it alone with `--tags scan` needs #112 (below).
+- Ubuntu 26.04 makes sudo-rs its `sudo`. sudo-rs wraps Ansible's password
+  prompt in its own text and Ansible doesn't recognise it, so once the first
+  run has removed passwordless sudo, a run with `-K` times out after 12
+  seconds at its first `become` task (fact gathering). Until #112 picks the
+  classic sudo on its own, add `-e ansible_become_exe=sudo.ws` to every run
+  that needs `-K` on such a server.
+- `--tags scan` alone scans nothing on main: the play that builds the
+  inventory isn't tagged, so the scan finds no servers. #112 fixes that.
+
+**After the run**
+
+- The checkout is cloned only once GitHub takes `deploy`'s read key, and a
+  run without it ends with no error and no checkout. Add the key the run
+  printed, run again, and check with
+  `ssh -t <server> 'sudo -u deploy ssh -T git@github-<repo>'`.
+- Tailscale was joined by hand (`sudo tailscale up` and a browser login), and
+  the tailnet policy's tags and grants were added in the admin console.
+- A check of `deploy`'s files run as the admin user fails, because `deploy`'s
+  home is mode 0750. Run it as `deploy`:
+  `ssh -t <server> 'sudo -u deploy sh -c "test -d ~/morwen && echo ok"'`.
+
+**Morwen's first deploy**
+
+- Morwen's `setup.sh` said "not signed in" while 1Password was signed in:
+  with the app integration, `op whoami` says so until `op signin` has run in
+  that shell. Run `op signin` first.
+- The server's service account reads items by title and sees only the vaults
+  it is granted. An item kept in Private wasn't found, and an archived item
+  with the same title as a live one made the read fail with "deleted or
+  archived". Copy each item into Morwen's vault, and rename archived
+  duplicates (to `archived-<id>`) so no title matches twice.
+- A deploy failed with "another deploy is running" long after the last one
+  ended: `op` left `op daemon` running, and it held `deploy.sh`'s lock.
+  `ssh -t dor-lomin 'sudo -u deploy pkill -x op'` clears it until
+  morwen#332 lands.
+- Every job that called out over HTTPS logged Unreachable: the image had no
+  CA bundle, so every TLS handshake failed certificate verification.
+  morwen#333 adds it; until it lands, Morwen's HTTPS calls fail.
+- `gh run watch` right after `gh workflow run` picked the previous run,
+  since the new one wasn't listed yet. Wait a few seconds, or pass the run's
+  id.
 
 ## Before the first run on taniquetil and Rivendell
 
