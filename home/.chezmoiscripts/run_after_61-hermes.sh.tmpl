@@ -93,7 +93,7 @@ for var in $(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "$data/config.json" | tr -d '$
 done
 sync_status=0
 if [ -n "$unset_vars" ]; then
-  warn "~/.hermes/.env has no value for$unset_vars, so Hermes's config was left as it was; the next apply tries again"
+  warn "Hermes's .env has no value for$unset_vars, so Hermes's config was left as it was; the next apply tries again"
 else
   out=$("$sync" config "$data/config.json" "$state/applied.json")
   sync_status=$?
