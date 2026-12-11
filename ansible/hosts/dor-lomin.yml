@@ -35,10 +35,17 @@ deploy_github_repo: ctejada10/morwen
 deploy_submodule_repos: []
 deploy_owned_dirs: []
 # The public half of the key GitHub Actions deploys with, which can only ask
-# the gate for a deploy. Empty until that key is made, in 1Password as
-# "SSH Key - Morwen Deploy" (docs/setup-servers.md, "Moving a repo's deploy to the
-# gate").
+# the gate for a deploy, read from 1Password on the laptop when the run starts.
 deploy_public_key: ""
+deploy_public_key_ref: "op://Private/SSH Key - Morwen Deploy/public key"
+# Morwen's deploy renders its secrets from the Morwen vault with this read-only
+# service account. The run reads the token on the laptop and writes it where
+# Morwen's deploy/render.sh looks: $MORWEN_DIR/op-token, with MORWEN_DIR set in
+# its deploy/production.conf. Deploy writes its releases and morwen.env in that
+# folder too, so the folder stays deploy's.
+deploy_op_token_ref: "op://Private/Service Account - Morwen Deploy/credential"
+deploy_op_token_file: /home/deploy/morwen-state/op-token
+deploy_op_token_dir_owner: deploy
 # Public halves of keys to take out of deploy's authorized_keys. A fresh
 # install has no other key there.
 deploy_retired_keys: []

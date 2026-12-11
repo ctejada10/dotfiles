@@ -105,6 +105,27 @@ for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/
   [ -z "$both" ] && pass "$name retires no repo name it still fetches" || fail "$name retires no repo name it still fetches" "$both"
 done
 
+# The deploy role makes the token's folder, owned by deploy_op_token_dir_owner
+# (root unless the host says). Under deploy's home that is a folder deploy also
+# writes in, as Morwen's state folder is, and a root-owned one locks it out.
+section "a deploy token's folder under deploy's home stays deploy's"
+for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
+  file=$(sed -n 's/^deploy_op_token_file: *//p' "$dir/hosts/$name.yml")
+  case $file in
+  /home/deploy/*)
+    grep -qx 'deploy_op_token_dir_owner: deploy' "$dir/hosts/$name.yml" \
+      && pass "$name leaves deploy its token's folder" || fail "$name leaves deploy its token's folder" "deploy_op_token_file is $file" ;;
+  esac
+done
+grep -qF 'owner: "{{ deploy_op_token_dir_owner }}"' "$dir/roles/deploy/tasks/main.yml" \
+  && pass "the deploy role makes the folder with deploy_op_token_dir_owner" || fail "the deploy role makes the folder with deploy_op_token_dir_owner"
+# Morwen's deploy/render.sh reads the token from $MORWEN_DIR/op-token, and its
+# deploy/production.conf sets MORWEN_DIR=/home/deploy/morwen-state.
+grep -qx 'deploy_op_token_file: /home/deploy/morwen-state/op-token' "$dir/hosts/dor-lomin.yml" \
+  && pass "dor-lomin writes the token where Morwen's render.sh reads it" || fail "dor-lomin writes the token where Morwen's render.sh reads it"
+grep -qx 'deploy_op_token_ref: "op://Private/Service Account - Morwen Deploy/credential"' "$dir/hosts/dor-lomin.yml" \
+  && pass "dor-lomin reads Morwen's service account token" || fail "dor-lomin reads Morwen's service account token"
+
 # The site deploys from arwen's image since rivendell#106, so Rivendell keeps
 # no read key or alias for the old arwen submodule.
 section "Rivendell has no submodule deploy keys"

@@ -214,9 +214,9 @@
       ansible.builtin.file:
         path: "{{ deploy_op_token_file | dirname }}"
         state: directory
-        owner: root
-        group: root
-        mode: "0755"
+        owner: "{{ deploy_op_token_dir_owner }}"
+        group: "{{ deploy_op_token_dir_owner }}"
+        mode: "{{ '0755' if deploy_op_token_dir_owner == 'root' else '0700' }}"
       register: deploy_op_token_dir
 
     # Not under --check while the folder is still to be made: copy fails on a

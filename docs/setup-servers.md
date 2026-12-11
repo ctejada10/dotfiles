@@ -448,14 +448,18 @@ takes the name. Once, by hand, in this order:
    key lines (`ssh-keygen -R dor-lomin.middlearth.io` and
    `ssh-keygen -R '[dor-lomin.middlearth.io]:6969'`), then `chezmoi apply` for
    the new SSH config.
-2. Set up the new dor-lomin as [A new server](#a-new-server), with
-   `-e first_port=22`. Its host file authorizes no deploy key yet: give
-   Morwen's repo one, and its `VPS_HOST_KEY`, as in
-   [Moving a repo's deploy to the gate](#moving-a-repos-deploy-to-the-gate).
-3. Stop Morwen on the old VPS (`docker compose down`, never with `-v`), move
-   its data to the new one and start it there. Stop anything else still running
-   in Docker on the old VPS too: Docker publishes past UFW, so the run there
-   fails while a container still holds 80 or 443.
+2. In 1Password's Private vault, make "SSH Key - Morwen Deploy" and "Service
+   Account - Morwen Deploy", the token of a service account that reads only
+   the Morwen vault, in its `credential` field. Then set up the new dor-lomin
+   as [A new server](#a-new-server), with `-e first_port=22`. The run reads
+   both on the laptop: it authorizes the key for the deploy gate and writes
+   the token to `/home/deploy/morwen-state/op-token`, where Morwen's deploy
+   renders its secrets from. Morwen's `deploy/setup.sh` then gives its repo
+   `VPS_HOST_KEY` and the other deploy settings.
+3. Morwen never ran on the old VPS, so it has no data to move. Before
+   taniquetil's first run, stop anything still running in Docker there:
+   Docker publishes past UFW, so the run fails while a container still holds
+   80 or 443.
 4. In 1Password's Private vault, make "SSH Key - Manwe Deploy" (as in
    [step 2](#moving-a-repos-deploy-to-the-gate) of moving a deploy) and
    "Service Account - Manwe Deploy", the token of a read-only service account
