@@ -100,10 +100,12 @@ import yaml
 play = next(p for p in yaml.safe_load(open("site.yml")) if "scan" in p.get("tags", []))
 task = next(t for t in play["tasks"] if "ansible.builtin.assert" in t)
 print(task["ansible.builtin.assert"]["that"])')
-scan() { (cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.assert -a "that='$scan_that'" -e "{\"open\": $1, \"expected\": $2}" >/dev/null 2>&1); }
-scan '[6969]' '[80, 443, 6969]' && pass "passes with a declared port closed" || fail "passes with a declared port closed"
-scan '[80, 443, 6969]' '[80, 443, 6969]' && pass "passes with every declared port open" || fail "passes with every declared port open"
-scan '[6969, 8080]' '[80, 443, 6969]' && fail "fails on an undeclared port that answers" || pass "fails on an undeclared port that answers"
+scan() { (cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.assert -a "that='$scan_that'" -e "{\"open\": $1, \"expected\": $2}" 2>&1); }
+out=$(scan '[6969]' '[80, 443, 6969]') && pass "passes with a declared port closed" || fail "passes with a declared port closed" "$out"
+out=$(scan '[80, 443, 6969]' '[80, 443, 6969]') && pass "passes with every declared port open" || fail "passes with every declared port open" "$out"
+# A false assertion, not an error evaluating it.
+out=$(scan '[6969, 8080]' '[80, 443, 6969]')
+grep -qF '"evaluated_to": false' <<< "$out" && pass "fails on an undeclared port that answers" || fail "fails on an undeclared port that answers" "$out"
 
 section "every server has its settings"
 for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
