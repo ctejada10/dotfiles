@@ -117,8 +117,18 @@ for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/
       && pass "$name leaves deploy its token's folder" || fail "$name leaves deploy its token's folder" "deploy_op_token_file is $file" ;;
   esac
 done
+# The role unpacks 1Password's CLI from a zip, which needs unzip on the server.
+for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
+  ref=$(sed -n 's/^deploy_op_token_ref: *//p' "$dir/hosts/$name.yml")
+  [ -n "$ref" ] && [ "$ref" != '""' ] || continue
+  awk -v n="  $name:" '$0 == n { s = 1; next } s && /^  [a-z0-9-]+:/ { s = 0 } s && $0 == "    - unzip" { f = 1 } END { exit !f }' "$dir/packages.yml" \
+    && pass "$name installs unzip for 1Password's CLI" || fail "$name installs unzip for 1Password's CLI"
+done
 grep -qF 'owner: "{{ deploy_op_token_dir_owner }}"' "$dir/roles/deploy/tasks/main.yml" \
   && pass "the deploy role makes the folder with deploy_op_token_dir_owner" || fail "the deploy role makes the folder with deploy_op_token_dir_owner"
+# deploy writes deploy.lock, releases/ and morwen.env there, so its folder is 0700.
+grep -qF "mode: \"{{ '0755' if deploy_op_token_dir_owner == 'root' else '0700' }}\"" "$dir/roles/deploy/tasks/main.yml" \
+  && pass "a deploy-owned token folder is 0700, root's 0755" || fail "a deploy-owned token folder is 0700, root's 0755"
 # Morwen's deploy/render.sh reads the token from $MORWEN_DIR/op-token, and its
 # deploy/production.conf sets MORWEN_DIR=/home/deploy/morwen-state.
 grep -qx 'deploy_op_token_file: /home/deploy/morwen-state/op-token' "$dir/hosts/dor-lomin.yml" \

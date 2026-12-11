@@ -26,7 +26,9 @@ shared:
   - zsh
 
 per_host:
-  dor-lomin: []
+  # unzip unpacks 1Password's CLI, which Morwen's deploy reads secrets with.
+  dor-lomin:
+    - unzip
   # unzip unpacks 1Password's CLI, which Manwë's deploy reads secrets with.
   taniquetil:
     - unzip
