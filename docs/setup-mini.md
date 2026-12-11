@@ -1153,6 +1153,23 @@ network after a reboot until someone unlocks it.
   `morwen_read`, `morwen_reply` and `morwen_run`. The `morwen-events` skill
   carries Carlos's replies to Morwen's messages to `event_reply`.
 
+  Hermes gives a route with no `toolsets` every enabled MCP server, so the
+  `rivendell` route names its own: `clarify`, `vision`, `web` and the
+  `todoist`, `monarch`, `trello` and `beeper` servers, what it had before
+  Morwen's servers existed. A new MCP server reaches it only when added to
+  that list in `config.json.tmpl`. The Telegram chat still holds Morwen's
+  servers, as Morwen's design expects.
+
+  Until every `${VAR}` in Hermes's config has a value in `~/.hermes/.env`, the
+  apply leaves Hermes's config as it was, names the variables with no value
+  and fails: Hermes would take an unset reference's own text, public in this
+  repo, as a route's secret. So the routes and servers arrive with the first
+  apply after the vault item exists.
+
+  Hermes logs `platform 'webhook' has no valid toolsets configured (unknown
+  name(s): morwen_read, morwen_run)` for `morwen-investigate`, whose list
+  names only MCP servers. It's harmless: the run still holds both servers.
+
   `morwen.bridge`, on, adds the Mac bridge (`bridge/` in ctejada10/morwen),
   through which Morwen reads this Mac's messages, contacts and photo
   locations. The apply installs the `morwen-bridge` package from ctejada10/morwen
@@ -1162,11 +1179,19 @@ network after a reboot until someone unlocks it.
   to `webhookHost` on `bridge.port`, and logs to
   `~/Library/Logs/morwen-bridge.log`. Its two tokens never go in the plist: the
   apply renders them into `~/.local/state/dotfiles/hermes/morwen-bridge.env`,
-  mode 600, which the LaunchAgent reads at start, and restarts the bridge when
-  they or the install change. The LaunchAgent has the label of the one first
-  made by hand, so the first apply replaces that plist, which held both tokens,
-  and reloads it. With `bridge.enabled` or `morwen.enabled` off, no bridge
-  file, token or install reaches the mini.
+  mode 600, which the LaunchAgent reads at start. The Hermes apply, not the
+  launch agents one, loads the bridge, and only once the install is at the pin
+  and that file holds both tokens; until then the bridge already running is
+  left alone. The LaunchAgent has the label of the one first made by hand, so
+  the first apply that gets that far replaces it. After that, a new install or
+  new tokens restart the bridge, and a restart launchd refuses is tried again
+  on the next apply.
+
+  Turning `morwen.enabled` off and applying undoes it: the three
+  `mcp_servers.morwen_*` keys are unset, the routes leave the webhook block,
+  the skill is removed, and the bridge is stopped and its plist and token file
+  deleted. The bridge's venv and the vault item stay. `bridge.enabled` off
+  does the bridge part alone.
 
   Before the first apply:
 
@@ -1179,42 +1204,79 @@ network after a reboot until someone unlocks it.
      clients/macos/morwen-keys rotate hermes --scope mcp-run
      ```
 
-  2. Copy the six values into the Hermes vault, which is all the mini's
-     service account reads, as item `Morwen`, outside any named section:
+  2. Create the item `Morwen` in the Hermes vault, which is all the mini's
+     service account reads, with eight fields outside any named section: the
+     three route secrets and three MCP keys from the Morwen vault,
+     `bridge-token`, the Morwen vault's `mac-bridge/credential`, which Morwen
+     sends, and `beeper-token`, the token Beeper Desktop approved for the
+     bridge (Settings, Developers). No value goes in a command's arguments,
+     where other processes could read it: each is read into a shell variable
+     and written with zsh's own `printf` into a mode-600 file that
+     `op item create --template` reads. On the laptop, save this as
+     `hermes-vault-item.zsh` and run `zsh hermes-vault-item.zsh`:
 
-     ```sh
-     op item create --vault Hermes --category password --title Morwen \
-       "hermes-say[password]=$(op read 'op://Morwen/hermes-say/credential')" \
-       "hermes-investigate[password]=$(op read 'op://Morwen/hermes-investigate/credential')" \
-       "hermes-research[password]=$(op read 'op://Morwen/hermes-research/credential')" \
-       "mcp-read[password]=$(op read 'op://Morwen/Sign-In - Morwen hermes-read mcp-read/password')" \
-       "mcp-reply[password]=$(op read 'op://Morwen/Sign-In - Morwen hermes mcp-reply/password')" \
-       "mcp-run[password]=$(op read 'op://Morwen/Sign-In - Morwen hermes mcp-run/password')" >/dev/null
+     ```zsh
+     set -eu
+     umask 077
+
+     fields=(hermes-say hermes-investigate hermes-research mcp-read mcp-reply mcp-run bridge-token)
+     typeset -A refs=(
+       hermes-say         'op://Morwen/hermes-say/credential'
+       hermes-investigate 'op://Morwen/hermes-investigate/credential'
+       hermes-research    'op://Morwen/hermes-research/credential'
+       mcp-read           'op://Morwen/Sign-In - Morwen hermes-read mcp-read/password'
+       mcp-reply          'op://Morwen/Sign-In - Morwen hermes mcp-reply/password'
+       mcp-run            'op://Morwen/Sign-In - Morwen hermes mcp-run/password'
+       bridge-token       'op://Morwen/mac-bridge/credential'
+     )
+
+     item=$(mktemp)
+     trap 'rm -f "$item"' EXIT INT TERM
+
+     # field NAME VALUE: one concealed field, outside any section, as JSON.
+     field() {
+       local v=$2
+       if [[ -z $v || $v == *[[:cntrl:]]* ]]; then
+         print -u2 "$1 is empty or has a control character; nothing was created"
+         exit 1
+       fi
+       v=${v//\\/\\\\}
+       v=${v//\"/\\\"}
+       printf '{"id":"%s","type":"CONCEALED","label":"%s","value":"%s"}' "$1" "$1" "$v"
+     }
+
+     read -rs 'beeper?Beeper token for the bridge (Beeper Desktop, Settings, Developers): '; echo
+
+     {
+       printf '{"title":"Morwen","category":"PASSWORD","fields":['
+       for name in $fields; do
+         value=$(op read "${refs[$name]}")
+         field "$name" "$value"
+         printf ','
+       done
+       field beeper-token "$beeper"
+       printf ']}\n'
+     } >"$item"
+     unset value beeper
+
+     op item create --vault Hermes --template "$item" >/dev/null
+     echo "Created the Hermes vault's Morwen item with its eight fields."
      ```
 
      After a key is rotated again, edit that field to match.
-  3. For the bridge, two more fields in the same item: `bridge-token`, the
-     Morwen vault's `mac-bridge/credential`, which Morwen sends, and
-     `beeper-token`, the token Beeper Desktop approved for the bridge (Settings,
-     Developers):
-
-     ```sh
-     read -rs 'beeper?Beeper token for the bridge: '; echo
-     op item edit --vault Hermes Morwen \
-       "bridge-token[password]=$(op read 'op://Morwen/mac-bridge/credential')" \
-       "beeper-token[password]=$beeper" >/dev/null; unset beeper
-     ```
-  4. In the Tailscale policy, let dor-lomin reach the mini on the webhook port
+  3. In the Tailscale policy, let dor-lomin reach the mini on the webhook port
      and the bridge port, and the mini reach dor-lomin on the MCP port only.
-  5. Apply on the mini. A `morwen-say` subscription made by hand earlier is
-     shadowed by the config route of the same name; remove it with
-     `hermes webhook remove morwen-say`.
-  6. Grant Full Disk Access to the Python the bridge's venv runs, which the
+  4. Apply on the mini. A `morwen-say` subscription made by hand earlier is
+     shadowed by the config route of the same name, and Morwen no longer uses
+     a `morwen-event` one; remove both with `hermes webhook remove morwen-say`
+     and `hermes webhook remove morwen-event`.
+  5. Grant Full Disk Access to the Python the bridge's venv runs, which the
      apply's checklist names: System Settings → Privacy & Security → Full Disk
      Access, **+**, then ⇧⌘G and the path. It's the real file under
      `~/.local/share/uv/python`, such as
-     `cpython-3.14.9-macos-aarch64-none/bin/python3.14`, not the venv's link,
-     so a new uv Python means granting it again. Then
+     `cpython-3.14.9-macos-aarch64-none/bin/python3.14`. The venv is made for
+     that patch release, so a uv upgrade leaves it in place; if it moves, the
+     apply says so and the checklist asks for the grant again. Then
      `launchctl kickstart -k gui/$(id -u)/com.carlosetejada.morwen-bridge`, and
      check the bridge's `/health` from dor-lomin as Morwen's
      `docs/go-live.md`, step 10, says: each source should be `true`.
