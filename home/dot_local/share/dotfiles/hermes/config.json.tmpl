@@ -63,12 +63,17 @@
 {{-     fail "hermes.hurin and hermes.rivendell must name the same webhookHost and webhookPort: Hermes has one webhook listener" -}}
 {{-   end -}}
 {{-   $listen = $at -}}
+{{- /* A route with no toolsets gets every enabled MCP server, Morwen's
+         included. These are the tools Hermes's resolver gave this route
+         before Morwen's servers existed: the webhook platform's defaults left
+         by agent.disabled_toolsets, and the mini's four MCP servers then. */ -}}
 {{-   $route := dict
         "secret" "${RIVENDELL_WEBHOOK_SECRET}"
         "skills" (list "rivendell-events")
         "prompt" "{__raw__}"
         "deliver" "telegram"
         "mirror_to_session" true
+        "toolsets" (list "clarify" "vision" "web" "todoist" "monarch" "trello" "beeper")
 -}}
 {{-   if $h.rivendell.telegramChatId -}}
 {{-     $_ := set $route "deliver_extra" (dict "chat_id" $h.rivendell.telegramChatId) -}}

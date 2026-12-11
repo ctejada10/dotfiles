@@ -3,8 +3,9 @@
 
   hermes-config-sync config DESIRED.json STATE.json
       Sets each key in DESIRED that differs, through `hermes config set`, so
-      the comments in config.yaml survive. Prints the name of each key changed
-      and any allowlist entry removed.
+      the comments in config.yaml survive. Unsets each map it set before that
+      DESIRED no longer has. Prints the name of each key changed, each map
+      removed and any allowlist entry removed.
   hermes-config-sync env RENDERED FILE
       Puts RENDERED in a marked block in FILE, mode 600, leaving other lines
       alone. Prints "changed" if the file changed. Never prints a value.
@@ -82,6 +83,12 @@ def sync_config(desired_path, state_path):
             print(key)
             if isinstance(value, dict):
                 state[key] = [sent, digest(str(current(key)))]
+        # A block turned off takes its maps, such as its MCP servers, away.
+        for key in sorted(set(state) - set(desired)):
+            if current(key) is not None:
+                hermes("unset", key)
+                print(f"removed {key}")
+            del state[key]
     finally:
         if state != before:
             with open(state_path, "w") as f:
