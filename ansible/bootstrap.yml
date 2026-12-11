@@ -124,7 +124,7 @@
     - name: Turn password login off, as cloud-init would
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config.d/50-cloud-init.conf
-        regexp: '^\s*PasswordAuthentication\s'
+        regexp: '(?i)^\s*PasswordAuthentication\s'
         line: PasswordAuthentication no
         create: true
         owner: root
@@ -204,9 +204,10 @@
     - name: Log in afresh after the reload
       ansible.builtin.meta: reset_connection
 
+    # Retries while sshd restarts; its ping runs with sudo, so sudo is checked too.
     - name: Check the login key and sudo still work
-      ansible.builtin.command: "true"
-      changed_when: false
+      ansible.builtin.wait_for_connection:
+        timeout: 30
 
     # sshd -T reads the files, not the running sshd, so ask the live one from
     # the laptop which logins it offers, on a new connection to the host key
