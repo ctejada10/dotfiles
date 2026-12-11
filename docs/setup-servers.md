@@ -32,23 +32,25 @@ minutes from the laptop, most of it the `nmap` scan.
    A provider that takes no user-data and hands over a default user with a
    password instead, as OVH does with `ubuntu`: skip the paste, and after
    step 2, with 22 open in the provider's firewall if it has one, log in
-   once by hand with `ssh -p 22 ubuntu@<address> true`. Check the host key
-   it shows against the provider's console, and set a new password if the
-   provider asks for one: Ansible can do neither, since it refuses a
-   password login to a host key it doesn't know and has no terminal for a
-   password change. Then run `uv run ansible-playbook bootstrap.yml -e target=<name>
-   -e first_user=ubuntu -k -K` once. `-k` asks the default user's password
-   and `-K` its sudo password (Enter reuses the first). It leaves the server
-   as the user-data would: your admin user with the login key and
-   passwordless sudo, password login off, and no `ubuntu`. It turns
-   passwords off and removes `ubuntu` only after your admin user has logged
-   in with the login key, so a run that stops before then can be run again.
-   One that stops after `ubuntu` is gone has done its part: go on with
-   step 3. While the server's DNS name still points at another machine, give
-   this run and site.yml's `-e hosts_file=<a copy of hosts.yaml whose
-   address for it is its IP>`, and, since no `Host` block in the SSH config
-   matches the IP, `--private-key ~/.ssh/login.pub --ssh-extra-args='-o
-   IdentitiesOnly=yes'` so ssh offers the login key alone.
+   once by hand with `ssh -o PubkeyAuthentication=no -p 22 ubuntu@<address>`
+   and `exit`. Check the host key it shows against the provider's console,
+   and set a new password if the provider asks for one: Ansible can do
+   neither, since it refuses a password login to a host key it doesn't know
+   and has no terminal for a password change. Then run `uv run
+   ansible-playbook bootstrap.yml -e target=<name> -e first_user=ubuntu -k
+   -K` once. `-k` asks the default user's password and `-K` its sudo
+   password (Enter reuses the first). It leaves the server as the user-data
+   would: your admin user with the login key and passwordless sudo, password
+   login off, and no `ubuntu`. It removes `ubuntu` only after your admin user
+   has logged in with the login key, and turns passwords off only after
+   that, so a run that stops while `ubuntu` is still there can be run again.
+   One that stops after `ubuntu` is gone has done its part: go on with step
+   3, whose run turns password login off and removes the sudoers file. While
+   the server's DNS name still points at another machine, give this run and
+   site.yml's `-e hosts_file=<a copy of hosts.yaml whose address for it is
+   its IP>`, and, since no `Host` block in the SSH config matches the IP,
+   `--private-key ~/.ssh/login.pub --ssh-common-args='-o IdentitiesOnly=yes'`
+   so ssh offers the login key alone.
 2. Add the server to `home/.chezmoidata/hosts.yaml` and give it
    `ansible/hosts/<name>.yml` and a line in `ansible/packages.yml`
    (`tests/ansible.sh` fails until both exist). Make its DNS record (and any
