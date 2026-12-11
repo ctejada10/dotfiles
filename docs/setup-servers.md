@@ -101,8 +101,13 @@ uv run ansible-playbook site.yml -e target=<name> -K
 A second run changes nothing. `--check` shows what a run would change, without
 the checks and Lynis, which need a real run, and without asking GitHub about
 `deploy`'s read keys, so it shows no key, clone or switch to an alias;
-`--skip-tags lynis,scan` skips the slow parts. A run cut off during a port move
-finishes it the next time.
+`--skip-tags lynis,scan` skips the slow parts, and `--tags scan` runs only the
+scan, from the laptop, without logging in to the servers. A run cut off during a
+port move finishes it the next time. Where sudo is sudo-rs and `sudo.ws` is
+installed, as on Ubuntu 26.04, the run becomes root through `sudo.ws`, the
+original sudo Ubuntu keeps beside it, since Ansible can't read sudo-rs's
+password prompt. Without `sudo.ws`, a sudo-rs server works only while its sudo
+takes no password.
 
 Keep a second SSH session open to the server for the whole of any run. The run
 counts on it if the new port or a new sshd turns out not to take logins.

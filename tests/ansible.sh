@@ -107,6 +107,51 @@ out=$(scan '[80, 443, 6969]' '[80, 443, 6969]') && pass "passes with every decla
 out=$(scan '[6969, 8080]' '[80, 443, 6969]')
 grep -qF '"evaluated_to": false' <<< "$out" && pass "fails on an undeclared port that answers" || fail "fails on an undeclared port that answers" "$out"
 
+# A run with --tags still needs the servers, or the scan checks none and passes.
+section "a run with --tags still builds the inventory"
+for tag in scan sudo_password; do
+  out=$(ap site.yml -e target=all --tags "$tag" --list-tasks 2>&1)
+  grep -qE '^ +Add each server\s+TAGS: \[.*always' <<< "$out" \
+    && pass "--tags $tag adds the servers" || fail "--tags $tag adds the servers" "$out"
+  # sudo-rs's prompt times Ansible out, so every run picks its sudo first.
+  grep -qE '^ +Become through sudo.ws where sudo is sudo-rs\s+TAGS: \[.*always' <<< "$out" \
+    && pass "--tags $tag picks the server's sudo" || fail "--tags $tag picks the server's sudo" "$out"
+done
+
+# --tags scan runs from the laptop alone: it logs in to no server, reads each
+# server's ports from its host file, and skips a tailnet-only one. A fake nmap
+# stands in, and the addresses are TEST-NET ones nothing answers on.
+section "--tags scan scans from the laptop alone"
+mkdir -p "$work/bin"
+cat > "$work/bin/nmap" <<'NMAP'
+#!/bin/sh
+for a; do last=$a; done
+echo "$last" >> "$FAKE_NMAP_LOG"
+printf 'Host: %s ()\tPorts: %s\n' "$last" "$FAKE_OPEN"
+NMAP
+chmod +x "$work/bin/nmap"
+printf 'hosts:\n  dor-lomin:\n    display: D\n    address: 192.0.2.10\n    port: 6969\n    user: admin\n    deploy: true\n  esgaroth:\n    display: E\n    address: 192.0.2.11\n    port: 22\n    user: admin\n    deploy: false\n' > "$work/scan-hosts.yaml"
+scan_run() {
+  : > "$work/nmap.log"
+  (cd "$dir" && PATH="$work/bin:$PATH" FAKE_NMAP_LOG="$work/nmap.log" FAKE_OPEN="$1" \
+    uv run --quiet ansible-playbook site.yml --tags scan -e target=all -e "hosts_file=$work/scan-hosts.yaml" 2>&1)
+}
+if out=$(scan_run '6969/open/tcp//ssh///, 443/open/tcp//https///'); then
+  pass "passes when only declared ports answer"
+else
+  fail "passes when only declared ports answer" "$out"
+fi
+[ "$(cat "$work/nmap.log")" = 192.0.2.10 ] && pass "scans the public server and skips the tailnet-only one" \
+  || fail "scans the public server and skips the tailnet-only one" "$(cat "$work/nmap.log")"
+grep -qE '(ok|changed|fatal): \[(dor-lomin|esgaroth)\]|UNREACHABLE' <<< "$out" \
+  && fail "logs in to no server" "$out" || pass "logs in to no server"
+if out=$(scan_run '6969/open/tcp//ssh///, 8080/open/tcp//http///'); then
+  fail "fails when an undeclared port answers" "$out"
+else
+  grep -qF "answers on 8080" <<< "$out" && pass "fails when an undeclared port answers" \
+    || fail "fails when an undeclared port answers, at its own check" "$out"
+fi
+
 section "every server has its settings"
 for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
   [ -f "$dir/hosts/$name.yml" ] && pass "$name has ansible/hosts/$name.yml" || fail "$name has ansible/hosts/$name.yml"

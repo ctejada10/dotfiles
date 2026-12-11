@@ -1,8 +1,8 @@
 # dor-lomin: the VPS that runs Morwen. Its address, SSH port and user are in
 # home/.chezmoidata/hosts.yaml.
 
-# Open to the internet besides SSH. The scan after each run fails when what
-# answers differs from this.
+# Open to the internet besides SSH. The scan after each run fails when a port
+# answers that isn't SSH or in this list.
 public_ports:
   - { port: 80, proto: tcp, comment: caddy http }
   - { port: 443, proto: tcp, comment: caddy https }
