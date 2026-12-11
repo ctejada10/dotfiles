@@ -85,6 +85,13 @@ refuses "root as the default user" -e "target=$some" -e first_user=root
 printf 'ssh:\n  login:\n    public: ""\n' > "$work/keys.yaml"
 refuses "no login key" -e "target=$some" -e first_user=ubuntu -e "keys_file=$work/keys.yaml"
 
+# passwdqc's default, enforce=everyone, refuses a weak password even from root,
+# so the sudo_password role's chpasswd couldn't set the admin user's chosen
+# password. With enforce=users it warns root and still checks users' own changes.
+section "passwdqc lets root set the sudo password"
+grep -qE '^    os_auth_pam_passwdqc_options: "min=disabled,disabled,16,12,8 enforce=users"$' "$dir/roles/os/tasks/main.yml" \
+  && pass "the OS role passes enforce=users to passwdqc" || fail "the OS role passes enforce=users to passwdqc"
+
 section "every server has its settings"
 for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
   [ -f "$dir/hosts/$name.yml" ] && pass "$name has ansible/hosts/$name.yml" || fail "$name has ansible/hosts/$name.yml"

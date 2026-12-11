@@ -118,6 +118,11 @@
     # Ubuntu's own 022, not the role's 027: the deploy writes files that
     # containers running as other users read, as Húrin's do.
     os_env_umask: "022"
+    # The role's passwdqc minimums, but enforced only when users change their
+    # own password: passwdqc's default refuses a weak one from root too, which
+    # stopped sudo_password's chpasswd from setting the admin user's chosen
+    # password. Root gets a warning instead.
+    os_auth_pam_passwdqc_options: "min=disabled,disabled,16,12,8 enforce=users"
     # faillock locks an account after failed passwords, sudo included. With
     # password login open to the internet, anyone could keep it locked.
     os_auth_retries: "{{ 0 if password_login | bool else 5 }}"
