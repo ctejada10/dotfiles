@@ -53,22 +53,38 @@
     # its own ("[sudo: <prompt>] Password:"), which Ansible doesn't recognize,
     # so once sudo takes a password every task times out. Ubuntu keeps the
     # original sudo beside it as sudo.ws. The fact lasts for the later plays.
+    # Tagged always for every run that logs in; --tags scan alone doesn't.
     - name: Ask which sudo this server runs
       ansible.builtin.command: sudo --version
       become: false
       register: sudo_version
       changed_when: false
+      failed_when: false
       check_mode: false
+      when: ansible_run_tags | list != ['scan']
+      tags: [always]
+
+    - name: Look for sudo.ws
+      ansible.builtin.stat:
+        path: /usr/bin/sudo.ws
+      become: false
+      register: sudo_ws
+      when:
+        - ansible_run_tags | list != ['scan']
+        - sudo_version.stdout | default('') is match('sudo-rs ')
       tags: [always]
 
     - name: Become through sudo.ws where sudo is sudo-rs
       ansible.builtin.set_fact:
         ansible_become_exe: sudo.ws
-      when: sudo_version.stdout is match('sudo-rs ')
+      when:
+        - ansible_run_tags | list != ['scan']
+        - sudo_ws.stat.exists | default(false)
       tags: [always]
 
     - name: Gather facts, through that sudo
       ansible.builtin.setup:
+      when: ansible_run_tags | list != ['scan']
       tags: [always]
 
     - name: Load this server's settings
@@ -317,7 +333,7 @@
     - name: Scan every TCP port on each public address
       ansible.builtin.command: nmap -Pn -sT -p- --open -T4 -oG - {{ hostvars[item].ansible_host }}
       loop: "{{ groups.servers | default([]) }}"
-      when: not (hostvars[item].ssh_tailnet_only | default(false))
+      when: not ((lookup('ansible.builtin.file', playbook_dir ~ '/hosts/' ~ item ~ '.yml') | from_yaml).ssh_tailnet_only | default(false))
       register: scans
       changed_when: false
       check_mode: false
@@ -337,7 +353,7 @@
       when: item is not skipped
       vars:
         open: "{{ item.stdout | regex_findall('(\\d+)/open/tcp') | map('int') | sort }}"
-        expected: "{{ ([hostvars[item.item].ssh_port | int] + hostvars[item.item].public_ports | selectattr('proto', 'equalto', 'tcp') | map(attribute='port') | map('int') | list) | unique | sort }}"
+        expected: "{{ ([hostvars[item.item].ssh_port | int] + (lookup('ansible.builtin.file', playbook_dir ~ '/hosts/' ~ item.item ~ '.yml') | from_yaml).public_ports | selectattr('proto', 'equalto', 'tcp') | map(attribute='port') | map('int') | list) | unique | sort }}"
 
 # Last, after the scan too: Ansible stops the whole run once every host of a
 # play has failed, so a checkout that fetches around its alias would otherwise
