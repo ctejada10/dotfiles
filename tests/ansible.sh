@@ -22,7 +22,7 @@ else
 fi
 
 section "playbooks parse"
-for book in site.yml cloud-init.yml; do
+for book in site.yml cloud-init.yml bootstrap.yml; do
   if out=$(ap --syntax-check "$book" -e target=all 2>&1); then pass "$book"; else fail "$book" "$out"; fi
 done
 
@@ -61,6 +61,28 @@ else
   pass "refuses to render without the login key"
 fi
 [ ! -e "$work/empty" ] && pass "writes nothing when it refuses" || fail "writes nothing when it refuses"
+
+# bootstrap.yml's first play runs on the laptop, so a bad call stops there,
+# before it connects to anything.
+section "bootstrap.yml refuses a bad call"
+admin=$(sed -n '/^hosts:/,$s/^    user: *//p' "$REPO/home/.chezmoidata/hosts.yaml" | head -n 1)
+some=$(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml" | head -n 1)
+refuses() {
+  local what=$1; shift
+  if out=$(ap bootstrap.yml "$@" 2>&1); then
+    fail "refuses $what" "$out"
+  elif grep -q "Name one server from hosts.yaml" <<< "$out"; then
+    pass "refuses $what"
+  else
+    fail "refuses $what, at its own check" "$out"
+  fi
+}
+refuses "all servers at once" -e target=all -e first_user=ubuntu
+refuses "a server not in the list" -e target=no-such-server -e first_user=ubuntu
+refuses "no default user" -e "target=$some"
+refuses "the admin user as the default user" -e "target=$some" -e "first_user=$admin"
+printf 'ssh:\n  login:\n    public: ""\n' > "$work/keys.yaml"
+refuses "no login key" -e "target=$some" -e first_user=ubuntu -e "keys_file=$work/keys.yaml"
 
 section "every server has its settings"
 for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do

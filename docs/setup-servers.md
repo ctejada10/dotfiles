@@ -29,6 +29,17 @@ minutes from the laptop, most of it the `nmap` scan.
    user-data with the login key from `keys.yaml`: your admin user, key-only,
    no password, no `ubuntu` account. Check it with `cloud-init schema -c
    <file>` on any Ubuntu machine and paste it into the provider's user-data.
+   A provider that takes no user-data and hands over a default user with a
+   password instead, as OVH does with `ubuntu`: skip the paste, and after
+   step 2 run `uv run ansible-playbook bootstrap.yml -e target=<name>
+   -e first_user=ubuntu -k -K` once. `-k` asks the default user's password
+   and `-K` its sudo password (Enter reuses the first). It leaves the server
+   as the user-data would: your admin user with the login key and
+   passwordless sudo, and no `ubuntu`. It removes `ubuntu` only after your
+   admin user has logged in with the login key, so a run that stops can be
+   run again. Then go on with step 3. While the server's DNS name still
+   points at another machine, give this run and site.yml's
+   `-e hosts_file=<a copy of hosts.yaml whose address for it is its IP>`.
 2. Add the server to `home/.chezmoidata/hosts.yaml` and give it
    `ansible/hosts/<name>.yml` and a line in `ansible/packages.yml`
    (`tests/ansible.sh` fails until both exist). Make its DNS record (and any
