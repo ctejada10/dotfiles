@@ -107,6 +107,14 @@ out=$(scan '[80, 443, 6969]' '[80, 443, 6969]') && pass "passes with every decla
 out=$(scan '[6969, 8080]' '[80, 443, 6969]')
 grep -qF '"evaluated_to": false' <<< "$out" && pass "fails on an undeclared port that answers" || fail "fails on an undeclared port that answers" "$out"
 
+# A run with --tags still needs the servers, or the scan checks none and passes.
+section "a run with --tags still builds the inventory"
+for tag in scan sudo_password; do
+  out=$(ap site.yml -e target=all --tags "$tag" --list-tasks 2>&1)
+  grep -qE '^ +Add each server\s+TAGS: \[.*always' <<< "$out" \
+    && pass "--tags $tag adds the servers" || fail "--tags $tag adds the servers" "$out"
+done
+
 section "every server has its settings"
 for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
   [ -f "$dir/hosts/$name.yml" ] && pass "$name has ansible/hosts/$name.yml" || fail "$name has ansible/hosts/$name.yml"

@@ -11,6 +11,8 @@
   hosts: localhost
   connection: local
   gather_facts: false
+  # Every run needs the servers, --tags scan or --tags sudo_password included.
+  tags: [always]
   vars:
     # hosts_file is for tests/server-playbook.sh alone, which hardens the
     # throwaway machine it runs on as ci-runner, a server no list here names.
