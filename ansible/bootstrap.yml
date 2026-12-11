@@ -131,12 +131,24 @@
         group: root
         mode: "0600"
 
-    # -C applies any Match block as it would for the admin user's login.
+    # sshd sets SSH_CONNECTION to "client port server port" for this login;
+    # sudo would drop it, so read it as the admin user.
+    - name: Read the addresses the laptop reaches sshd on
+      ansible.builtin.shell: echo "$SSH_CONNECTION"
+      become: false
+      register: ssh_connection
+      changed_when: false
+      failed_when: ssh_connection.stdout.split() | length != 4
+
+    # -C applies any Match block as it would for the admin user's next login
+    # from this laptop.
     - name: Read what sshd will use for the admin user
       ansible.builtin.shell: |
         set -euo pipefail
         [ -d /run/sshd ] || install -d -m 0755 /run/sshd
-        sshd -T -C "user={{ admin_user }},host=bootstrap,addr=127.0.0.1"
+        sshd -T -C "user={{ admin_user }},host={{ conn[0] }},addr={{ conn[0] }},laddr={{ conn[2] }},lport={{ conn[3] }}"
+      vars:
+        conn: "{{ ssh_connection.stdout.split() }}"
       args:
         executable: /bin/bash
       register: sshd_now
@@ -197,9 +209,10 @@
       changed_when: false
 
     # sshd -T reads the files, not the running sshd, so ask the live one from
-    # the laptop which logins it offers. Offering none sends nothing secret,
-    # so the host key needn't be trusted for this. Containers in the tests have
-    # no systemd and reload sshd themselves.
+    # the laptop which logins it offers, on a new connection to the host key
+    # trusted at the first login. Containers in the tests have no systemd and
+    # reload sshd themselves. If only this fails, the admin user's login has
+    # just worked, so site.yml can still run and turns passwords off.
     - name: Check the running sshd offers keys alone
       ansible.builtin.command:
         argv:
@@ -209,9 +222,9 @@
           - -o
           - BatchMode=yes
           - -o
-          - StrictHostKeyChecking=no
+          - ControlPath=none
           - -o
-          - UserKnownHostsFile=/dev/null
+          - ConnectTimeout=10
           - -p
           - "{{ hostvars[inventory_hostname].ansible_port }}"
           - "{{ admin_user }}@{{ hostvars[inventory_hostname].ansible_host }}"

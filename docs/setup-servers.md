@@ -43,9 +43,13 @@ minutes from the laptop, most of it the `nmap` scan.
    would: your admin user with the login key and passwordless sudo, password
    login off, and no `ubuntu`. It removes `ubuntu` only after your admin user
    has logged in with the login key, and turns passwords off only after
-   that, so a run that stops while `ubuntu` is still there can be run again.
-   One that stops after `ubuntu` is gone has done its part: go on with step
-   3, whose run turns password login off and removes the sudoers file. While
+   that, so a run that stops while `ubuntu` is still there can be run again
+   (if the server restarted in between and `ubuntu` can't log in any more,
+   your admin user can: go on with step 3 and run `sudo userdel -r ubuntu`
+   there). One that stops after `ubuntu` is gone has done its part, unless it
+   stopped at your admin user's login after sshd's reload, which needs the
+   provider's console: go on with step 3, whose run turns password login off
+   and removes the sudoers file. While
    the server's DNS name still points at another machine, give this run and
    site.yml's `-e hosts_file=<a copy of hosts.yaml whose address for it is
    its IP>`, and, since no `Host` block in the SSH config matches the IP,
