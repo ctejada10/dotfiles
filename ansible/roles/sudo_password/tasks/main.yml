@@ -28,8 +28,8 @@
       register: second_entry
       no_log: true
 
-    # The OS role's passwdqc (min=disabled,disabled,16,12,8, max 40) would
-    # refuse anything else, so refuse it here, before anything changes.
+    # The playbook's own floor for a sudo password. The OS role's passwdqc
+    # only warns when root sets one, as chpasswd does here.
     - name: Refuse a mismatch, or a password passwdqc would reject
       ansible.builtin.assert:
         that:
