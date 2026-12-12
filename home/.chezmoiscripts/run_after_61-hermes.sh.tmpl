@@ -387,9 +387,11 @@ mkdir -p "$HOME/.hermes/scripts" "$HOME/.hermes/skills/mini/storage-watch"
 replace "$data/storage-watch.sh" "$HOME/.hermes/scripts/storage-watch.sh" "storage script"
 replace "$data/storage-watch/SKILL.md" "$HOME/.hermes/skills/mini/storage-watch/SKILL.md" "storage skill" && changed=1
 
-# A restart the gateway refuses stays pending, so the next apply tries again
-# even when it changes nothing. So does one while Hermes's config isn't synced,
-# since a restart would load a config held back or only partly replaced.
+# A restart the gateway refuses stays pending and fails the apply, so the next
+# apply tries again even when it changes nothing, and a route still served from
+# the old config never passes for the new one. So does one while Hermes's
+# config isn't synced, since a restart would load a config held back or only
+# partly replaced.
 [ ! -e "$state/gateway-restart" ] || changed=1
 if [ -n "$changed" ]; then
   if [ -z "$synced" ]; then
@@ -404,6 +406,7 @@ if [ -n "$changed" ]; then
   else
     touch "$state/gateway-restart"
     warn "couldn't restart the Hermes gateway; the next apply tries again"
+    failed=1
   fi
 fi
 

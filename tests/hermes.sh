@@ -806,13 +806,14 @@ cmp -s "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch/SKILL.md" "$F/h
 # though nothing changed.
 echo edited >>"$F/home/.hermes/skills/mini/storage-watch/SKILL.md"
 touch "$F/restart-fails"
-out=$(apply)
+out=$(apply); code=$?
 rm -f "$F/restart-fails"
-grep -q "couldn't restart the Hermes gateway; the next apply tries again" <<<"$out" && [ -e "$state/gateway-restart" ] \
-  && pass "a refused gateway restart warns and stays pending" || fail "a refused gateway restart warns and stays pending" "$out"
-apply >/dev/null
-[ "$(grep -c restart "$F/restarts")" = 3 ] && [ ! -e "$state/gateway-restart" ] \
-  && pass "the next apply restarts the gateway, though nothing changed" || fail "the next apply restarts the gateway, though nothing changed"
+[ "$code" = 1 ] && grep -q "couldn't restart the Hermes gateway; the next apply tries again" <<<"$out" && [ -e "$state/gateway-restart" ] \
+  && pass "a refused gateway restart warns, stays pending and fails the apply" \
+  || fail "a refused gateway restart warns, stays pending and fails the apply" "$code: $out"
+out=$(apply); code=$?
+[ "$code" = 0 ] && [ "$(grep -c restart "$F/restarts")" = 3 ] && [ ! -e "$state/gateway-restart" ] \
+  && pass "the next apply restarts the gateway, though nothing changed" || fail "the next apply restarts the gateway, though nothing changed" "$code: $out"
 apply >/dev/null
 [ "$(grep -c restart "$F/restarts")" = 3 ] && pass "and the one after doesn't" || fail "and the one after doesn't"
 # bash reads a script as it runs, so a run of the old one must keep the old

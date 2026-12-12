@@ -1313,7 +1313,13 @@ network after a reboot until someone unlocks it.
      config and exits 1 as above. Leave the webhook subscriptions made by hand
      in place for now: while this apply hasn't passed, the `morwen-say` one is
      what carries Morwen's messages.
-  5. Only once the apply passes, prove the config route: on dor-lomin, run
+  5. Only once the apply passes, check that it restarted the gateway onto the
+     new config: its output, or that of an earlier apply since the routes
+     changed, says `hermes: restarted the Hermes gateway`, and
+     `~/.local/state/dotfiles/hermes/gateway-restart` doesn't exist. A gateway
+     still on the old config delivers through the subscription made by hand,
+     which proves nothing about the config route. Then prove the config
+     route: on dor-lomin, run
      `morwen run alert-path`, as Morwen's `docs/go-live.md` says, and check
      that its test text reaches Telegram. A route in Hermes's config takes the
      place of a subscription of the same name (`gateway/platforms/webhook.py`),
