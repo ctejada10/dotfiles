@@ -1241,6 +1241,17 @@ network after a reboot until someone unlocks it.
   to `~/Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist` and run
   `launchctl bootstrap gui/$(id -u)` on it.
 
+  If step 5 below fails after an apply that passed, the config route is live
+  but its text doesn't arrive, usually because a vault value is wrong. Fix the
+  value in the Hermes vault's Morwen item and apply again; nothing else needs
+  undoing. If you turn Morwen off instead, that apply deletes the
+  `morwen-say` subscription made by hand too. To keep Morwen's messages
+  reaching Telegram afterwards, make it again on the mini once that apply
+  has run, with
+  `hermes webhook subscribe morwen-say --prompt '{message}' --deliver telegram --deliver-only`,
+  and put the secret it prints in the Morwen vault's `hermes-say` item, which
+  Morwen signs with.
+
   Before the first apply:
 
   1. On the laptop, from a checkout of ctejada10/morwen, make the three MCP
