@@ -4,9 +4,9 @@
 # the new version's docs.
 hermes:
   version: "0.22.5"
-  # The one small model. Notify and investigate both use it, so webhook routes
-  # need no model of their own, which Hermes doesn't offer anyway.
-  cronModel: gpt-6-luna
+  # The one model: cron jobs use it as cron.model, and chats and webhook
+  # routes as model.default, which Hermes's gateway falls back to.
+  cronModel: gpt-6.3-astra
   cronProvider: openai-codex
   # Renders .chezmoitemplates/hermes-secrets.op from the Hermes vault into a
   # marked block in ~/.hermes/.env, with the read-only service account token in

@@ -9,7 +9,7 @@ perf-issue: claudeAgent/claude-opus-5-5 effort=high
 hillclimb: claudeAgent/claude-opus-5-5 effort=high
 judgment and prose: claudeAgent/claude-opus-5-5 effort=high
 arena runners: claudeAgent/claude-opus-5-5 effort=high, claudeAgent/claude-fable-5-2 effort=high
-arena cross-judge pool: codex/gpt-6.2-sol reasoningEffort=medium, antigravity/gemini-4-neon thinking_level=high, claudeAgent/claude-opus-5-5 effort=high
+arena cross-judge pool: codex/gpt-6.3-astra reasoningEffort=medium, antigravity/gemini-4-neon thinking_level=high, claudeAgent/claude-opus-5-5 effort=high
 swarm workers: claudeAgent/claude-sonnet-5-5 effort=high
 interrogate reviewers: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thinking_level=high
 session hook: on

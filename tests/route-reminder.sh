@@ -111,7 +111,7 @@ expect nothing unattended "a Codex skill" "\$t3-pstack:poteto-mode tidy the hook
 section "children and crews"
 expect leaf unattended "T3's brief for a child" "Act as the reviewer sub-agent for this task. Review the diff."
 expect leaf attended "a child of an attended thread" "Act as the reviewer sub-agent for this task. Review the diff."
-expect leaf unattended "a brief in routing.md's format" $'BRIEF FOR: codex/gpt-6-luna reasoningEffort=medium\nROLE: research\nGOAL: Find every caller of parse_pins.'
+expect leaf unattended "a brief in routing.md's format" $'BRIEF FOR: codex/gpt-6.3-astra reasoningEffort=medium\nROLE: research\nGOAL: Find every caller of parse_pins.'
 expect leaf unattended "t3-pstack's worker.md pointer" "Read /Users/me/.claude/plugins/cache/t3-pstack/skills/poteto-mode/worker.md before anything else. Then build it."
 expect nothing unattended "a child's report to its parent" "Delegated task abc123 finished: 3 files changed."
 expect nothing firstmate "a FirstMate crew" "Add a --json flag to dotfiles doctor"

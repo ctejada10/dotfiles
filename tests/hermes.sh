@@ -250,6 +250,9 @@ grep -q 'scripts/storage-watch.sh' <<<"$off_script" && grep -q 'skills/mini/stor
 
 section "role agent-mini, rivendell on"
 default=$(cz cat "$SANDBOX/home/.local/share/dotfiles/hermes/config.json")
+want=$(sed -n 's/^  cronModel: //p' "$REPO/home/.chezmoidata/hermes.yaml")
+python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["cron.model"]==c["model.default"]==sys.argv[1], c' "$want" <<<"$default" \
+  && pass "cron, chat and webhook runs all use the data's model" || fail "cron, chat and webhook runs all use the data's model" "$default"
 python3 -c 'import json,sys; w=json.load(sys.stdin)["platforms.webhook"]; assert sorted(w["extra"]["routes"])==["morwen-investigate","morwen-research","morwen-say","rivendell","rivendell-state"] and w["extra"]["host"].startswith("100."), w' <<<"$default" \
   && pass "the data turns the rivendell and morwen routes on, bound to a tailnet address" || fail "the data turns the rivendell and morwen routes on, bound to a tailnet address" "$default"
 # Hermes renders an empty chat_id as the whole event, which Telegram can't find,
