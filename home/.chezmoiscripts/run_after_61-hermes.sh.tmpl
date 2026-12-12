@@ -17,6 +17,7 @@ changed=
 bridge_changed=
 failed=
 synced=
+env_held=
 {{- $bridge := and .hermes.morwen.enabled .hermes.morwen.bridge.enabled }}
 {{- if and $bridge (not (regexMatch "^[0-9a-f]{40}$" .hermes.morwen.bridge.commit)) }}
 {{-   fail "hermes.morwen.bridge.commit must be a full 40-character commit of ctejada10/morwen" }}
@@ -53,23 +54,32 @@ fi
 # (changed by default) when TARGET changed. Values go through files, never the
 # log; op's errors name no values. The cat makes stdin a pipe, which op inject
 # needs: bash 3.2 hands a heredoc over as a file. With keep, a value the
-# template no longer has stays until Hermes's config is synced.
+# template no longer has stays until Hermes's config is synced. A render that
+# gives a key no value, or only blanks, where TARGET has one, such as a vault
+# field left empty, leaves TARGET as it was, fails the apply and returns false.
 render() {
-  local tmp out err
+  local tmp out err status=0
   tmp=$(mktemp "$state/render.XXXXXX") || return 1
   if err=$(cat | timeout_run 60 op inject --force -o "$tmp" 2>&1 >/dev/null); then
-    out=$("$sync" env "$tmp" "$1" ${3:-}) && [ -z "$out" ] || printf -v "${2:-changed}" 1
+    if out=$("$sync" env "$tmp" "$1" ${3:-}); then
+      [ -z "$out" ] || printf -v "${2:-changed}" 1
+    else
+      warn "couldn't update $1; the next apply tries again"
+      failed=1
+      status=1
+    fi
   else
     warn "op inject couldn't render, so $1 was left as it was: ${err:-no error message}"
   fi
   rm -f "$tmp"
+  return "$status"
 }
 OP_SERVICE_ACCOUNT_TOKEN=$(security find-generic-password -a "$USER" -s hermes-op-service-account -w 2>/dev/null) || OP_SERVICE_ACCOUNT_TOKEN=
 export OP_SERVICE_ACCOUNT_TOKEN
 if [ -n "$OP_SERVICE_ACCOUNT_TOKEN" ]; then
   # The config Hermes runs may still name a secret a block turned off no longer
   # renders, so that secret stays until the sync below has replaced it.
-  render "$HOME/.hermes/.env" changed keep <<'TEMPLATE'
+  render "$HOME/.hermes/.env" changed keep <<'TEMPLATE' || env_held=1
 {{ template "hermes-secrets.op" . }}
 TEMPLATE
 {{- if .hermes.hurin.enabled }}
@@ -94,7 +104,9 @@ unset OP_SERVICE_ACCOUNT_TOKEN
 # value in .env, read the way Hermes reads it, Hermes's config stays as it was
 # and the apply fails. Only names are printed.
 sync_status=0
-if ! unset_vars=$("$sync" unset "$data/config.json" "$HOME/.hermes/.env"); then
+if [ -n "$env_held" ]; then
+  warn "Hermes's .env wasn't updated, so Hermes's config was left as it was; the next apply tries again"
+elif ! unset_vars=$("$sync" unset "$data/config.json" "$HOME/.hermes/.env"); then
   warn "couldn't read Hermes's .env, so Hermes's config was left as it was; the next apply tries again"
   failed=1
 elif [ -n "$unset_vars" ]; then

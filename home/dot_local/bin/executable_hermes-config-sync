@@ -10,7 +10,8 @@
       Puts RENDERED in a marked block in FILE, mode 600, leaving other lines
       alone. With keep, each line of the old block that RENDERED no longer
       has moves to a second marked block, kept until settle. Prints "changed"
-      if the file changed. Never prints a value.
+      if the file changed. Fails, changing nothing, when RENDERED gives a key
+      no value, or only blanks, where FILE has one. Never prints a value.
   hermes-config-sync settle FILE
       Removes the kept block from FILE. Prints "changed" if there was one.
   hermes-config-sync unset DESIRED.json ENV
@@ -146,6 +147,10 @@ def sync_env(rendered_path, env_path, mode=""):
         block = [line for line in f.read().splitlines() if line and not line.startswith("#")]
     keys = {line.split("=", 1)[0] for line in block}
     old, outside, blocks = read_env(env_path)
+    new_values, old_values = resolve(dotenv("\n".join(block))), resolve(dotenv(old))
+    blanked = sorted(k for k in keys if not (new_values.get(k) or "").strip() and (old_values.get(k) or "").strip())
+    if blanked:
+        raise SystemExit(f"the render gives no value for {' '.join(blanked)}, which {env_path} has, so it was left as it was")
     kept = [line for line in outside if line.split("=", 1)[0] not in keys]
     held = [line for line in blocks[BEGIN] + blocks[KEEP] if line.split("=", 1)[0] not in keys] if mode == "keep" else []
     new = "\n".join(kept + [BEGIN, *block, END] + ([KEEP, *held, END] if held else [])) + "\n"

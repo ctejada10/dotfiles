@@ -1168,14 +1168,18 @@ network after a reboot until someone unlocks it.
   repo, as a route's secret. It reads `.env` as Hermes does, with
   python-dotenv's grammar, and expands each `${VAR}` in it as Hermes does, so
   a `VAR=` line inside another value's quotes doesn't count, and neither does
-  a value of only blanks or one that names an unset variable. An apply that
-  fails this way exits 1, after its checklist,
+  a value of only blanks or one that names an unset variable. A vault field
+  left empty never replaces a value `.env` already has: when the render gives
+  a key no value, or only blanks, where `.env` has one, the apply leaves
+  `.env` and Hermes's config as they were, names the key and fails. An apply
+  that fails this way exits 1, after its checklist,
   and chezmoi then skips `run_after_62` to `run_after_65` until the next
   apply passes. So the Hermes vault's Morwen item must exist before the first
   apply with `morwen.enabled` on, and the routes and servers arrive with the
   first apply after it does. The apply restarts the gateway only once
   Hermes's config is synced; until then, and when Hermes refuses the restart,
-  the restart waits for the next apply, even one that changes nothing. A
+  the restart waits for the next apply, even one that changes nothing, and a
+  refused restart also fails the apply. A
   secret the vault templates no longer render, such as Morwen's with
   `morwen.enabled` off, stays in `.env` until the sync has replaced the routes
   that name it, so the config Hermes runs never names a secret `.env` lacks.

@@ -166,6 +166,23 @@ out=$(python3 -B "$sync" settle "$T/kept.env")
   && pass "settle removes that block and nothing else" || fail "settle removes that block and nothing else" "$(cat "$T/kept.env")"
 out=$(python3 -B "$sync" settle "$T/kept.env")
 [ -z "$out" ] && pass "and changes nothing when there is none" || fail "and changes nothing when there is none" "$out"
+# A vault field left empty renders its key with no value, which would replace
+# a working secret, such as Rivendell's, and unsign its route.
+printf 'OWN=mine\n# >>> tilde: rendered from 1Password, do not edit >>>\nRIVENDELL_WEBHOOK_SECRET=w0rking\nTOKEN=old\n# <<< tilde <<<\n' >"$T/blank.env"
+before=$(cat "$T/blank.env")
+for v in '' '   '; do
+  what=${v:+only blanks}
+  printf 'RIVENDELL_WEBHOOK_SECRET=%s\nTOKEN=n3w\n' "$v" >"$T/blank.rendered"
+  out=$(python3 -B "$sync" env "$T/blank.rendered" "$T/blank.env" keep 2>&1); code=$?
+  [ "$code" != 0 ] && [ "$before" = "$(cat "$T/blank.env")" ] && grep -q RIVENDELL_WEBHOOK_SECRET <<<"$out" && ! grep -q w0rking <<<"$out" \
+    && pass "env refuses a render of ${what:-no value} for a key the file has a value for, names it and changes nothing" \
+    || fail "env refuses a render of ${what:-no value} for a key the file has a value for, names it and changes nothing" "$code: $out: $(cat "$T/blank.env")"
+done
+printf 'NEW_KEY=\n' >"$T/blank.rendered"
+out=$(python3 -B "$sync" env "$T/blank.rendered" "$T/blank.env" 2>&1); code=$?
+[ "$code" = 0 ] && grep -q '^NEW_KEY=$' "$T/blank.env" \
+  && pass "but writes a key with no value the file had none for, which unset then names" \
+  || fail "but writes a key with no value the file had none for, which unset then names" "$code: $out"
 printf '#!/bin/bash\nexit 3\n' >"$T/bin/broken"; chmod +x "$T/bin/broken"
 HERMES_BIN=$T/bin/broken python3 -B "$sync" config "$T/want.json" "$T/state2.json" >/dev/null 2>&1 \
   && fail "fails when hermes fails" || pass "fails when hermes fails"
@@ -550,10 +567,11 @@ chmod +x "$F/home/.local/bin/hermes"
 # Like the real op: a template on stdin must come through a pipe, and a
 # heredoc in macOS's bash 3.2 is a file.
 # The bridge's template gets its two tokens, the bridge's own from
-# $F/bridge-token, 37 characters unless a case says; any other gets TOKEN, and
-# SAY_SECRET while $F/say-secret exists.
+# $F/bridge-token, 37 characters unless a case says; any other gets TOKEN,
+# SAY_SECRET while $F/say-secret exists, and RIVENDELL_WEBHOOK_SECRET, the
+# text of $F/riv-secret, while that exists.
 printf 's3cret-0123456789abcdef0123456789abcd' >"$F/bridge-token"
-printf '#!/bin/sh\n[ -p /dev/stdin ] || { echo "expected data on stdin but none found" >&2; exit 1; }\ncase $(cat) in\n  *bridge-token*) printf "MORWEN_BRIDGE_TOKEN=%%s\\nMORWEN_BRIDGE_BEEPER_TOKEN=s3cret\\n" "$(cat "%s/bridge-token")" >"$4" ;;\n  *) printf "TOKEN=s3cret\\n" >"$4"; [ ! -e "%s/say-secret" ] || printf "SAY_SECRET=s3cret-say\\n" >>"$4" ;;\nesac\n' "$F" "$F" >"$F/stub/op"
+printf '#!/bin/sh\n[ -p /dev/stdin ] || { echo "expected data on stdin but none found" >&2; exit 1; }\ncase $(cat) in\n  *bridge-token*) printf "MORWEN_BRIDGE_TOKEN=%%s\\nMORWEN_BRIDGE_BEEPER_TOKEN=s3cret\\n" "$(cat "%s/bridge-token")" >"$4" ;;\n  *) printf "TOKEN=s3cret\\n" >"$4"; [ ! -e "%s/say-secret" ] || printf "SAY_SECRET=s3cret-say\\n" >>"$4"\n    [ ! -e "%s/riv-secret" ] || printf "RIVENDELL_WEBHOOK_SECRET=%%s\\n" "$(cat "%s/riv-secret")" >>"$4" ;;\nesac\n' "$F" "$F" "$F" "$F" >"$F/stub/op"
 printf '#!/bin/sh\necho token\n' >"$F/stub/security"
 # A stand-in launchctl: records each call. The bridge is loaded while
 # $F/bridge-loaded exists, and there is a login session while $F/no-session
@@ -917,6 +935,27 @@ out=$(apply); code=$?
   && pass "the next apply replaces the route, then drops the secret and restarts the gateway" \
   || fail "the next apply replaces the route, then drops the secret and restarts the gateway" "$code: $out"
 cp "$F/config.saved" "$cfgjson"
+# A vault field emptied: the render gives Rivendell's working secret no value,
+# so .env keeps the old one and Hermes's config is held until it has one again.
+printf 'w0rking-riv' >"$F/riv-secret"
+printf '{"approvals.mode":"smart","riv.secret":"${RIVENDELL_WEBHOOK_SECRET}"}\n' >"$cfgjson"
+out=$(apply); code=$?
+[ "$code" = 0 ] && grep -q '^RIVENDELL_WEBHOOK_SECRET=w0rking-riv$' "$F/home/.hermes/.env" && [ -e "$F/cfg/riv.secret" ] \
+  || fail "Rivendell's secret is rendered and its route synced first" "$code: $out"
+printf '   ' >"$F/riv-secret"
+printf '{"approvals.mode":"smart","riv.secret":"${RIVENDELL_WEBHOOK_SECRET}","held.secret":"${RIVENDELL_WEBHOOK_SECRET}"}\n' >"$cfgjson"
+out=$(apply); code=$?
+[ "$code" = 1 ] && grep -q '^RIVENDELL_WEBHOOK_SECRET=w0rking-riv$' "$F/home/.hermes/.env" && [ ! -e "$F/cfg/held.secret" ] \
+  && grep -q "RIVENDELL_WEBHOOK_SECRET" <<<"$out" && grep -q "Hermes's config was left as it was" <<<"$out" && ! grep -q w0rking <<<"$out" \
+  && pass "a render that blanks a working secret leaves .env and Hermes's config as they were and fails the apply" \
+  || fail "a render that blanks a working secret leaves .env and Hermes's config as they were and fails the apply" "$code: $out"
+printf 'w0rking-riv' >"$F/riv-secret"
+out=$(apply); code=$?
+[ "$code" = 0 ] && [ -e "$F/cfg/held.secret" ] \
+  && pass "and the next apply with the value back syncs the config" || fail "and the next apply with the value back syncs the config" "$code: $out"
+rm -f "$F/riv-secret"
+cp "$F/config.saved" "$cfgjson"
+apply >/dev/null
 # Morwen off: the skill goes, a morwen-say subscription made by hand goes, and
 # the bridge is stopped, its plist and token file removed. Its venv stays. The
 # sync, above, takes the MCP servers away. A stop launchd refuses keeps the
