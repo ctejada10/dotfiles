@@ -262,7 +262,7 @@ bridge_stop() {
 # The first plist replaced, such as the one made by hand, is copied to the
 # state folder as morwen-bridge.plist.before-tilde before anything changes.
 bridge_swap() {
-  local prev=$state/morwen-bridge.plist.prev had_loaded= why
+  local prev=$state/morwen-bridge.plist.prev had_loaded='' why=''
   [ ! -e "$state/morwen-bridge-loaded" ] || had_loaded=1
   rm -f "$prev"
   if [ -e "$bridge_plist" ] && ! { cp -p "$bridge_plist" "$prev" \
