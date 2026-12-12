@@ -668,9 +668,9 @@ ls "$state"/render.* >/dev/null 2>&1 && fail "leaves no rendered temp file" || p
 # to install or render, still restarts the bridge.
 printf 'old\n' >"$state/morwen-bridge-commit"
 touch "$F/kickstart-fails"
-out=$(apply)
-grep -q "couldn't restart the Mac bridge" <<<"$out" && [ -e "$state/morwen-bridge-restart" ] \
-  && pass "a refused restart warns and stays pending" || fail "a refused restart warns and stays pending" "$out"
+out=$(apply); code=$?
+[ "$code" = 1 ] && grep -q "couldn't restart the Mac bridge" <<<"$out" && [ -e "$state/morwen-bridge-restart" ] \
+  && pass "a refused restart warns, stays pending and fails the apply" || fail "a refused restart warns, stays pending and fails the apply" "$code: $out"
 rm -f "$F/kickstart-fails"
 kicks=$(grep -c '^kickstart' "$F/launchctl")
 out=$(apply)
@@ -678,6 +678,22 @@ out=$(apply)
   && pass "the next apply restarts it, though nothing changed" || fail "the next apply restarts it, though nothing changed" "$out"
 apply >/dev/null
 [ "$(grep -c '^kickstart' "$F/launchctl")" = $((kicks + 1)) ] && pass "and the one after doesn't" || fail "and the one after doesn't"
+# A restarted bridge that never answers on /health keeps its restart pending
+# and fails the apply, so the next apply restarts it and asks again.
+printf 'old\n' >"$state/morwen-bridge-commit"
+touch "$F/serve-fails"
+kicks=$(grep -c '^kickstart' "$F/launchctl")
+out=$(apply); code=$?
+rm -f "$F/serve-fails"
+[ "$code" = 1 ] && [ -e "$state/morwen-bridge-restart" ] && [ "$(grep -c '^kickstart' "$F/launchctl")" = $((kicks + 1)) ] \
+  && grep -q "didn't answer on .* within 30 seconds of its restart" <<<"$out" \
+  && pass "a restarted bridge that never answers keeps the restart pending and fails the apply" \
+  || fail "a restarted bridge that never answers keeps the restart pending and fails the apply" "$code: $out"
+out=$(apply); code=$?
+[ "$code" = 0 ] && [ ! -e "$state/morwen-bridge-restart" ] && [ "$(grep -c '^kickstart' "$F/launchctl")" = $((kicks + 2)) ] \
+  && grep -q "restarted the Mac bridge, and it answers" <<<"$out" \
+  && pass "and the next apply restarts it again and clears it once it answers" \
+  || fail "and the next apply restarts it again and clears it once it answers" "$code: $out"
 # The first install, or the first render of its tokens, failing: the bridge
 # made by hand and its plist stay, since tilde's would start nothing.
 rm -f "$state/morwen-bridge-commit"
@@ -761,10 +777,11 @@ out=$(apply); code=$?
 # until the install: with no login session to load it in, it waits.
 printf 'home = %s\nversion_info = 3.14\n' "$F/py/cpython-3.14-macos-aarch64-none/bin" >"$bvenv/pyvenv.cfg"
 touch "$F/no-session"
-out=$(apply)
+out=$(apply); code=$?
 rm -f "$F/no-session"
-[ -d "$bvenv.old" ] && grep -q '^version_info = 3.14.9$' "$bvenv/pyvenv.cfg" && grep -q "no login session to load the Mac bridge" <<<"$out" \
-  && pass "an install with no bridge yet answering keeps the venv set aside" || fail "an install with no bridge yet answering keeps the venv set aside" "$out"
+[ "$code" = 1 ] && [ -d "$bvenv.old" ] && grep -q '^version_info = 3.14.9$' "$bvenv/pyvenv.cfg" && grep -q "no login session to load the Mac bridge" <<<"$out" \
+  && pass "an install with no session to load the bridge in keeps the venv set aside and fails the apply" \
+  || fail "an install with no session to load the bridge in keeps the venv set aside and fails the apply" "$code: $out"
 out=$(apply)
 [ ! -e "$bvenv.old" ] && grep -q "restarted the Mac bridge, and it answers" <<<"$out" \
   && pass "and removes it once the restarted bridge answers" || fail "and removes it once the restarted bridge answers" "$out"

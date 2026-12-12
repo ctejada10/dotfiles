@@ -1210,8 +1210,10 @@ network after a reboot until someone unlocks it.
   to `~/.local/state/dotfiles/hermes/morwen-bridge.plist.before-tilde`, and
   stays there; a plist put back that launchd refuses too stays in place.
   After that, a new install or new tokens restart the bridge, which must
-  answer the same way, and a restart launchd refuses is tried again on the
-  next apply. An install that fails, or tokens not in place, also fail the
+  answer the same way. A restart launchd refuses, or one after which the
+  bridge doesn't answer, fails the apply and stays pending until the bridge
+  answers, so the next apply restarts it and asks again. So does an apply
+  with no login session to load the bridge into. An install that fails, or tokens not in place, also fail the
   apply, with the bridge already running left alone.
 
   A venv made for the minor version, such as `uv venv --python 3.14`, names

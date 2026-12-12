@@ -318,12 +318,15 @@ if [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" = "$bridge_commit" ] \
   && grep -q '^MORWEN_BRIDGE_BEEPER_TOKEN=.' "$state/morwen-bridge.env" 2>/dev/null; then
   if ! launchctl print "$domain" >/dev/null 2>&1; then
     warn "no login session to load the Mac bridge into; the next apply at the mini's own session loads it"
+    failed=1
   elif ! cmp -s "$data/morwen-bridge.plist" "$bridge_plist" || ! launchctl print "$bridge_job" >/dev/null 2>&1; then
     bridge_swap || failed=1
   elif [ -e "$state/morwen-bridge-restart" ]; then
+    # The restart stays pending until the bridge answers, so the next apply
+    # restarts it and asks again.
     if launchctl kickstart -k "$bridge_job" >/dev/null 2>&1; then
-      rm -f "$state/morwen-bridge-restart"
       if bridge_serves; then
+        rm -f "$state/morwen-bridge-restart"
         rm -rf "$bridge_venv.old"
         say "restarted the Mac bridge, and it answers"
       elif [ -d "$bridge_venv.old" ] && bridge_venv_back && launchctl kickstart -k "$bridge_job" >/dev/null 2>&1; then
@@ -335,6 +338,7 @@ if [ "$(cat "$state/morwen-bridge-commit" 2>/dev/null)" = "$bridge_commit" ] \
       fi
     else
       warn "couldn't restart the Mac bridge; the next apply tries again"
+      failed=1
     fi
   fi
 else
