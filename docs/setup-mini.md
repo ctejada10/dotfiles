@@ -700,7 +700,7 @@ perf-issue: claudeAgent/claude-opus-5-5 effort=high
 hillclimb: claudeAgent/claude-opus-5-5 effort=high
 judgment and prose: claudeAgent/claude-opus-5-5 effort=high
 arena runners: claudeAgent/claude-opus-5-5 effort=high, claudeAgent/claude-fable-5-2 effort=high
-arena cross-judge pool: codex/gpt-6.2-sol reasoningEffort=medium, antigravity/gemini-4-neon thinking_level=high, claudeAgent/claude-opus-5-5 effort=high
+arena cross-judge pool: codex/gpt-6.3-astra reasoningEffort=medium, antigravity/gemini-4-neon thinking_level=high, claudeAgent/claude-opus-5-5 effort=high
 swarm workers: claudeAgent/claude-sonnet-5-5 effort=high
 interrogate reviewers: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thinking_level=high
 session hook: on
@@ -751,8 +751,8 @@ Model IDs are what T3 listed on 19 Nov; if one changes, use the ID
 **When a plan runs out mid-week,** change the repo's sheet in a PR, then
 apply:
 
-- Claude: writing roles on `codex/gpt-6.2-sol reasoningEffort=medium`, swarm
-  on `codex/gpt-6-luna reasoningEffort=high`, and panels Codex plus Neon.
+- Claude: writing roles on `codex/gpt-6.3-astra reasoningEffort=medium`, swarm
+  on `codex/gpt-6.3-astra reasoningEffort=high`, and panels Codex plus Neon.
 - ChatGPT: drop the Codex entry from the cross-judge pool. Neon judges.
 - Google: drop the Neon entries. Interrogate becomes Opus plus Codex at
   medium; the rules allow that as the one Codex review per PR.
@@ -762,7 +762,7 @@ apply:
 1. In the Húrin project, a new thread on **Claude**, Auto. Pick a small, real
    issue: a widget bug or a one-file change with a test.
 2. "Plan this change. Then use delegate_task to hand the implementation to
-   Codex (gpt-6.2-sol, medium, Auto mode, in a new worktree). When it reports back,
+   Codex (gpt-6.3-astra, medium, Auto mode, in a new worktree). When it reports back,
    review the diff against the plan, ask Codex to fix anything you find, and
    tell me when it's ready to merge."
 3. The thread's lineage view shows the child on Codex. If it shows Claude,
@@ -1018,8 +1018,8 @@ appends a PATH line to `~/.zshrc` and `~/.zprofile`; let the next
   to import the Codex CLI's credentials, answer `n`, then approve the device
   code it shows with your ChatGPT account. The code is a password while it's
   on screen.
-- **Model:** gpt-6-luna, the small, fast tier, like the Haiku the old guide
-  planned. The `-900k` versions only add context. `hermes model` changes it.
+- **Model:** gpt-6.3-astra, the model every Codex seat on this Mac uses.
+  `hermes model` changes it.
 - **Reasoning effort:** medium.
 - **Terminal backend:** Local. The safety settings below assume it.
 - **Messaging platforms:** none yet.

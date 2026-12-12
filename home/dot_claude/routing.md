@@ -58,7 +58,7 @@ Answer in the thread, with no edits. Two kinds start children:
 DEEP step 8 runs one of two reviews on the final diff, never both. Each counts its rounds against the budget's 3.
 
 - **The loop**, the default: read `~/.claude/skills/sol-loop/SKILL.md` in full and follow it. One Sol child per round; a new round runs only while a blocker or should stays open, behavior code changed since the last round, or approval does not cover the current diff. Most diffs end after round 1.
-- **A council**, when the diff touches what the Fable triggers below name (concurrency, safety or money design), what `~/.claude/hooks/merge-wait.json` holds, auth, permissions, secrets, a schema or data migration, code that writes to a real account, or a design that is hard to undo; or when Carlos says "council". Read `~/.claude/skills/council/SKILL.md` in full and follow it, with three read-only `ROLE: review` children in parallel: `claudeAgent/claude-opus-5-5 effort=high` (a fresh child, never the builder), `codex/gpt-6.2-sol reasoningEffort=medium` and `antigravity/gemini-4-neon thinking_level=high`, each scoring the diff out of 10. A round repeats only while a delegate is not satisfied.
+- **A council**, when the diff touches what the Fable triggers below name (concurrency, safety or money design), what `~/.claude/hooks/merge-wait.json` holds, auth, permissions, secrets, a schema or data migration, code that writes to a real account, or a design that is hard to undo; or when Carlos says "council". Read `~/.claude/skills/council/SKILL.md` in full and follow it, with three read-only `ROLE: review` children in parallel: `claudeAgent/claude-opus-5-5 effort=high` (a fresh child, never the builder), `codex/gpt-6.3-astra reasoningEffort=medium` and `antigravity/gemini-4-neon thinking_level=high`, each scoring the diff out of 10. A round repeats only while a delegate is not satisfied.
 
 The security-sensitive cases also get the adversarial pass, below, whichever review runs.
 
@@ -146,9 +146,9 @@ Each job goes to one seat. The t3-pstack model sheet (`~/.config/t3-pstack/model
 | Bug-fix builders | `antigravity/gemini-4-neon thinking_level=high` (the sheet) | A child only. A bug in what makes a council starts on Opus instead. Escalation, above, moves one to Opus, and a failed Neon run is redone on Sonnet. |
 | Swarm workers, verification | `claudeAgent/claude-sonnet-5-5 effort=high` | Verification runs the verify skill's commands and records them with `proof`. |
 | The adversarial pass | `antigravity/gemini-4-neon thinking_level=high` | When a Neon builder wrote part of the diff, `claudeAgent/claude-sonnet-5-5 effort=high` instead. |
-| Chores: read-only lookups, CI and log triage, summaries, mechanical edits in the child's own worktree | `codex/gpt-6-luna reasoningEffort=medium` | Up to 4 per DEEP task. Never a review verdict, security work or a design choice. |
-| Fast spec work: a first spec or research draft, returned in the reply | `codex/gpt-6.2-sol reasoningEffort=medium` | One per DEEP task. You check it against the code and write it to `~/agent-drafts/<repo>/<branch>/`. |
-| Cross-family review of the final diff | `codex/gpt-6.2-sol reasoningEffort=medium` | The loop, or its council seat: up to 3 rounds per PR (DEEP step 8). |
+| Chores: read-only lookups, CI and log triage, summaries, mechanical edits in the child's own worktree | `codex/gpt-6.3-astra reasoningEffort=medium` | Up to 4 per DEEP task. Never a review verdict, security work or a design choice. |
+| Fast spec work: a first spec or research draft, returned in the reply | `codex/gpt-6.3-astra reasoningEffort=medium` | One per DEEP task. You check it against the code and write it to `~/agent-drafts/<repo>/<branch>/`. |
+| Cross-family review of the final diff | `codex/gpt-6.3-astra reasoningEffort=medium` | The loop, or its council seat: up to 3 rounds per PR (DEEP step 8). |
 | A council's Claude seat | `claudeAgent/claude-opus-5-5 effort=high` | A fresh review child, never the builder. |
 | Second opinion: the plan check, interrogate, arena judging, a council seat | `antigravity/gemini-4-neon thinking_level=high` | As a child only. |
 | Deep thinker | `claudeAgent/claude-fable-5-2 effort=high` | See Fable below. |
@@ -160,16 +160,16 @@ The roster splits work across three families by what each does best on the publi
 - **Gemini 4 Neon** builds bug fixes and runs the adversarial pass. It leads Bug Hunt Bench and CursorBench 4.1 among these seats, Google reports it first on the Artificial Analysis Coding Agent Index and on secure-code benchmarks (SEC-bench Pro, CWE-bench), and it answers in about a fifth of Opus's time at lower prices, on Google's quota instead of Claude's or Codex's.
 - **Sonnet 5.5** builds features and refactors and runs verification: it scores within noise of Opus on Terminal-Bench 4.1, above Neon and Sol there, at half Opus's price, and the T3 and pstack tooling the builders lean on runs on Claude Code.
 - **Opus 5.5** conducts, judges and takes perf work and escalations: top of Terminal-Bench 4.1 with Fable, second on SWE-bench Pro.
-- **GPT-6.2 Sol** reviews: a third family that wrote none of the diff, cheap at medium effort. **GPT-6 Luna** stays on chores only: it scores far below the rest on agentic coding.
+- **GPT-6.3 Astra** takes every Codex seat: the review (still called Sol, after the sol-loop skill), the spec draft and the chores. It is a third family that wrote none of the diff, cheap at medium effort.
 - **Fable 5.2** stays the limited deep thinker below: best on SWE-bench Pro, but the costliest.
 
 The benchmark gaps between the top seats are mostly within their margins, so a seat moves only when the ledger shows it on at least five runs.
 
-Codex shares one 5-hour ChatGPT Plus window with every Codex session on this Mac. Per DEEP task, Codex gets at most one Sol spec draft, Sol in the review (up to 3 rounds, loop or council), and four Luna chores, plus the arena judge and why investigator that claude-rules.md allows. If Codex reports a usage limit, move that work to Claude (Sonnet for chores, Opus for a spec) and a review to Neon, as Review says, never wait for the window to reset, and say so in the PR body.
+Codex shares one 5-hour ChatGPT Plus window with every Codex session on this Mac. Per DEEP task, Codex gets at most one Sol spec draft, Sol in the review (up to 3 rounds, loop or council), and four Codex chores, plus the arena judge and why investigator that claude-rules.md allows. If Codex reports a usage limit, move that work to Claude (Sonnet for chores, Opus for a spec) and a review to Neon, as Review says, never wait for the window to reset, and say so in the PR body.
 
 A seat Carlos names in his message with T3's `@` mention (`@sol`, `@neon`, `@fable`, `@opus`) takes the job he names it for, within the limits above; `@fable` counts as Carlos typing more Fable.
 
-Take every model ID from `orchestrator_capabilities`. If one listed here is missing, use the ID it lists for the same model and say so in the PR body; if Luna is missing, chores go to Sonnet.
+Take every model ID from `orchestrator_capabilities`. If one listed here is missing, use the ID it lists for the same model and say so in the PR body; if Astra is missing, chores go to Sonnet.
 
 ### Fable
 

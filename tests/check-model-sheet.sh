@@ -47,7 +47,7 @@ catches() {
 catches "an xhigh effort" 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high' 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=xhigh'
 catches "a Neon builder at xhigh" 'bug-fix: antigravity/gemini-4-neon thinking_level=high' 'bug-fix: antigravity/gemini-4-neon thinking_level=xhigh'
 catches "a max effort" 'hillclimb: claudeAgent/claude-opus-5-5 effort=high' 'hillclimb: claudeAgent/claude-opus-5-5 effort=max'
-catches "Codex above medium" 'codex/gpt-6.2-sol reasoningEffort=medium' 'codex/gpt-6.2-sol reasoningEffort=high'
+catches "Codex above medium" 'codex/gpt-6.3-astra reasoningEffort=medium' 'codex/gpt-6.3-astra reasoningEffort=high'
 catches "fastMode" 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high' 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high fastMode=true'
 catches "Fable on a single-model role" 'perf-issue: claudeAgent/claude-opus-5-5' 'perf-issue: claudeAgent/claude-fable-5-2'
 catches "Neon at xhigh" 'interrogate reviewers: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thinking_level=high' 'interrogate reviewers: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thinking_level=xhigh'
@@ -66,7 +66,7 @@ grep -q 'redo its step on Sonnet' "$rules" && pass "routing.md redoes a failed N
 
 section "routing.md's roster"
 for seat in 'claudeAgent/claude-opus-5-5 effort=high' 'claudeAgent/claude-sonnet-5-5 effort=high' \
-            'codex/gpt-6-luna reasoningEffort=medium' 'codex/gpt-6.2-sol reasoningEffort=medium' \
+            'codex/gpt-6.3-astra reasoningEffort=medium' \
             'antigravity/gemini-4-neon thinking_level=high' 'claudeAgent/claude-fable-5-2 effort=high'; do
   grep -qF "\`$seat\`" "$rules" && pass "seats $seat" || fail "seats $seat"
 done
