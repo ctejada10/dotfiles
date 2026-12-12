@@ -1307,7 +1307,7 @@ network after a reboot until someone unlocks it.
      read -rs 'beeper?Beeper token for the bridge (Beeper Desktop, Settings, Developers): '; echo
 
      {
-       printf '{"title":"Morwen","category":"PASSWORD","fields":['
+       printf '{"title":"Morwen","category":"SECURE_NOTE","fields":['
        for name in $fields; do
          value=$(op read "${refs[$name]}")
          field "$name" "$value"
