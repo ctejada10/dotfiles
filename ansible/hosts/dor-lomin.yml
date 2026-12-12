@@ -18,6 +18,9 @@ docker_loopback_default: true
 # On the tailnet so Prometheus on taniquetil can scrape node_exporter.
 tailscale: true
 samba: false
+# Morwen's kernel runs Chromium with its sandbox, which needs user namespaces,
+# under its own AppArmor profile morwen-kernel (Morwen's docs/go-live.md).
+unprivileged_userns: true
 
 # Unattended upgrades reboot for a new kernel at this time, server time.
 reboot_time: "04:00"

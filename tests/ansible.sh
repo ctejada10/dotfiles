@@ -92,6 +92,27 @@ section "passwdqc lets root set the sudo password"
 grep -qE '^    os_auth_pam_passwdqc_options: "min=disabled,disabled,16,12,8 enforce=users"$' "$dir/roles/os/tasks/main.yml" \
   && pass "the OS role passes enforce=users to passwdqc" || fail "the OS role passes enforce=users to passwdqc"
 
+# devsec's OS role turns unprivileged user namespaces off in 90-dev-sec.conf,
+# which sorts after any other sysctl file, so a host that needs them for a
+# sandboxed Chromium (Morwen on dor-lomin) gets them through sysctl_overwrite.
+section "only a host that sets unprivileged_userns keeps user namespaces"
+overwrite=$(cd "$dir" && uv run --quiet python -c '
+import yaml
+for task in yaml.safe_load(open("roles/os/tasks/main.yml")):
+    if task.get("ansible.builtin.include_role", {}).get("name") == "devsec.hardening.os_hardening":
+        print(task["vars"]["sysctl_overwrite"])
+')
+for host in "$dir"/hosts/*.yml; do
+  name=$(basename "$host" .yml)
+  out=$(cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.debug -a "msg=$overwrite" -e "@$host" 2>&1)
+  grep -q 'localhost | SUCCESS =>' <<< "$out" || { fail "$name renders its sysctls" "$out"; continue; }
+  if grep -q "^unprivileged_userns: true$" "$host"; then
+    grep -qF '"kernel.unprivileged_userns_clone": 1' <<< "$out" && pass "$name keeps user namespaces" || fail "$name keeps user namespaces" "$out"
+  else
+    grep -q 'unprivileged_userns_clone' <<< "$out" && fail "$name leaves them to devsec" "$out" || pass "$name leaves them to devsec"
+  fi
+done
+
 # A declared port with nothing behind it yet, such as 443 before a server's
 # proxy runs, is closed, not exposed. Only a port that answers undeclared is.
 section "the scan fails only on a port that answers undeclared"
