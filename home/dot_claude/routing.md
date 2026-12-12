@@ -169,7 +169,7 @@ Codex shares one 5-hour ChatGPT Plus window with every Codex session on this Mac
 
 A seat Carlos names in his message with T3's `@` mention (`@sol`, `@neon`, `@fable`, `@opus`) takes the job he names it for, within the limits above; `@fable` counts as Carlos typing more Fable.
 
-Take every model ID from `orchestrator_capabilities`. If one listed here is missing, use the ID it lists for the same model and say so in the PR body; if Astra is missing, chores go to Sonnet.
+Take every model ID from `orchestrator_capabilities`. If one listed here is missing, use the ID it lists for the same model and say so in the PR body; if Astra is missing, its seats move to Claude as on a Codex usage limit, above.
 
 ### Fable
 

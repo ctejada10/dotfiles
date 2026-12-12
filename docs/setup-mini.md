@@ -386,8 +386,7 @@ The apply installs it.
   `~/.local/bin`, which is already first on PATH, so it leaves the shell alone.
   If an installer ever adds lines to `~/.zshrc`, see
   [When an installer changes the shell](../README.md#when-an-installer-changes-the-shell).
-- `codex --version` is 0.166 or later, the first that lists GPT-6.2 Sol and
-  Astra. On an older one, run the install line again.
+- `codex --version` is 0.177 or later; 0.177.1 lists GPT-6.3 Astra. On an older one, run the install line again.
 - `codex login` → **Sign in with ChatGPT**.
 - On chatgpt.com: Settings → Data Controls → turn off **Improve the model for
   everyone**.
@@ -741,7 +740,7 @@ Why each line:
   aren't there.
 - No `fastMode` anywhere (on T3 it's a priced mode), and nothing above high.
 - **Seats the sheet has no role for** are in `routing.md`'s roster: Codex
-  Luna for chores, a Codex Sol spec draft and cross-family review, Neon's
+  Astra for chores, a spec draft and the cross-family review (the Sol seat), Neon's
   check of the plan, and Fable as the deep thinker ([Routing](#routing)).
 
 Model IDs are what T3 listed on 19 Nov; if one changes, use the ID
@@ -752,7 +751,7 @@ Model IDs are what T3 listed on 19 Nov; if one changes, use the ID
 apply:
 
 - Claude: writing roles on `codex/gpt-6.3-astra reasoningEffort=medium`, swarm
-  on `codex/gpt-6.3-astra reasoningEffort=high`, and panels Codex plus Neon.
+  on `codex/gpt-6.3-astra reasoningEffort=medium`, and panels Codex plus Neon.
 - ChatGPT: drop the Codex entry from the cross-judge pool. Neon judges.
 - Google: drop the Neon entries. Interrogate becomes Opus plus Codex at
   medium; the rules allow that as the one Codex review per PR.
@@ -885,9 +884,9 @@ a different model family checking the result.
 | Bug-fix builders | Gemini 4 Neon, high (the model sheet), as a child only, redone on Sonnet if it fails and escalating to Opus |
 | Swarm workers, verification | Sonnet 5.5, high |
 | The adversarial pass | Gemini 4 Neon, high, or Sonnet when Neon built part of the diff |
-| Chores: lookups, CI and log triage, summaries, mechanical edits | Codex Luna, medium, up to 4 per DEEP task |
-| A first spec or research draft | Codex Sol, medium, one per DEEP task |
-| Cross-family review of the final diff | Codex Sol, medium: the loop or its council seat, up to 3 rounds per PR |
+| Chores: lookups, CI and log triage, summaries, mechanical edits | Codex Astra, medium, up to 4 per DEEP task |
+| A first spec or research draft | Codex Astra, medium, one per DEEP task |
+| Cross-family review of the final diff | Codex Astra (the Sol seat), medium: the loop or its council seat, up to 3 rounds per PR |
 | A council's Claude seat | Opus 5.5, high, a fresh review child |
 | Second opinion: the plan check, interrogate, arena judging, a council seat | Gemini 4 Neon, high, as a child only |
 | Deep thinker | Fable 5.2, high, as a child only |
@@ -906,7 +905,7 @@ the run, and its step is redone on Opus.
 
 Codex's 5-hour Plus window is shared by every Codex session here, so per
 DEEP task it gets at most one Sol draft, Sol in the review (up to 3 rounds)
-and four Luna chores. On a Codex limit the work moves to Claude and the PR says so. Recheck
+and four Codex chores. On a Codex limit the work moves to Claude and the PR says so. Recheck
 these limits when ChatGPT and Codex move to one shared allowance in December.
 
 **The budget.** At most 4 children at once, every child a leaf, 3 review
@@ -967,8 +966,8 @@ throwaway branch:
 - Before an agent's first push, its thread shows `rules: mini <date>` on a
   line of its own, which says the rules file loaded.
 - **Each seat answers.** After a t3-pstack update or a change to the model
-  sheet, open one thread per seat (Claude, Claude (attended), Codex Sol,
-  Codex Luna, Antigravity Neon, Fable) and send only: `Reply with exactly:
+  sheet, open one thread per seat (Claude, Claude (attended), Codex Astra,
+  Antigravity Neon, Fable) and send only: `Reply with exactly:
   "ok from <model name>". Do not read, run or edit anything.` Check each reply
   against `orchestrator_capabilities`. An Antigravity seat that fails is
   usually one of T3's open bugs (#38123, #28658, #22876, #38312).

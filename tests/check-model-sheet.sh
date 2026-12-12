@@ -73,6 +73,9 @@ done
 grep -Eq '(effort|reasoningEffort|thinking_level)=(xhigh|max)|fastMode=true' "$rules" \
   && fail "names nothing above high" "$(grep -En '(effort|reasoningEffort|thinking_level)=(xhigh|max)|fastMode=true' "$rules")" \
   || pass "names nothing above high"
+codex=$( { grep -Eoh 'codex/[a-z0-9.-]+' "$sheet" "$rules" | sed 's|codex/||'; sed -n 's/^  cronModel: //p' "$REPO/home/.chezmoidata/hermes.yaml"; } | sort -u)
+[ "$(wc -l <<< "$codex")" -eq 1 ] && pass "every Codex seat and Hermes use one OpenAI model" \
+  || fail "every Codex seat and Hermes use one OpenAI model" "$codex"
 grep -q 'At most one Fable child per DEEP task' "$rules" && pass "caps Fable at one child per DEEP task" || fail "caps Fable at one child per DEEP task"
 grep -q 'usage credits' "$rules" && pass "stops Fable before usage credits" || fail "stops Fable before usage credits"
 
