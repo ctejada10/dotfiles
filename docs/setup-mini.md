@@ -1086,7 +1086,7 @@ The gateway is Hermes's own LaunchAgent, which starts at login, so it needs
 auto-login on and FileVault off; turning FileVault on leaves the mini with no
 network after a reboot until someone unlocks it.
 
-`hermes.yaml` has three switches:
+`hermes.yaml` has four switches:
 
 - **`secrets.enabled`, on:** each apply renders the items named in
   `home/.chezmoitemplates/hermes-secrets.op` from the Hermes vault into a
@@ -1140,6 +1140,225 @@ network after a reboot until someone unlocks it.
      `HERMES_STATE_URL` to the same address with `/webhooks/rivendell-state`,
      and deploy. Until then the relay keeps every alert queued and sends no
      state.
+
+- **`morwen.enabled`, on:** Morwen, on dor-lomin, reaches Carlos and its agent
+  runs through Hermes (`docs/tilde-handoff.md` and `docs/hermes.md` in
+  ctejada10/morwen). Three webhook routes, each with its own secret:
+  `morwen-say` delivers Morwen's text to Telegram with no agent run;
+  `morwen-investigate` starts a run with `morwen_read` and `morwen_run` and no
+  web; `morwen-research` starts one with the web and `morwen_run` and no
+  private facts. Neither agent route delivers anything: each run ends by
+  calling `event_finish` on `morwen_run`, and Morwen sends the message. Three
+  MCP servers on dor-lomin's tailnet address, each with its own key:
+  `morwen_read`, `morwen_reply` and `morwen_run`. The `morwen-events` skill
+  carries Carlos's replies to Morwen's messages to `event_reply`.
+
+  Hermes gives a route with no `toolsets` every enabled MCP server, so each
+  route that starts an agent run names its own. `rivendell` has `clarify`,
+  `vision`, `web` and the `todoist`, `monarch`, `trello` and `beeper` servers,
+  what it had before Morwen's servers existed, and `hurin` has the same plus
+  `hurin_read` and `hurin_act`. A new MCP server reaches them only when added
+  to that list in `config.json.tmpl`, and with Morwen on the template fails
+  on an agent route that names none. The Telegram chat still holds Morwen's
+  servers, as Morwen's design expects.
+
+  Until every `${VAR}` in Hermes's config has a value in `~/.hermes/.env`, the
+  apply leaves Hermes's config as it was, names the variables with no value
+  and fails: Hermes would take an unset reference's own text, public in this
+  repo, as a route's secret. It reads `.env` as Hermes does, with
+  python-dotenv's grammar, and expands each `${VAR}` in it as Hermes does, so
+  a `VAR=` line inside another value's quotes doesn't count, and neither does
+  a value of only blanks or one that names an unset variable. A vault field
+  left empty never replaces a value `.env` already has: when the render gives
+  a key no value, or only blanks, where `.env` has one, the apply leaves
+  `.env` and Hermes's config as they were, names the key and fails. An apply
+  that fails this way exits 1, after its checklist,
+  and chezmoi then skips `run_after_62` to `run_after_65` until the next
+  apply passes. So the Hermes vault's Morwen item must exist before the first
+  apply with `morwen.enabled` on, and the routes and servers arrive with the
+  first apply after it does. The apply restarts the gateway only once
+  Hermes's config is synced; until then, and when Hermes refuses the restart,
+  the restart waits for the next apply, even one that changes nothing, and a
+  refused restart also fails the apply. A
+  secret the vault templates no longer render, such as Morwen's with
+  `morwen.enabled` off, stays in `.env` until the sync has replaced the routes
+  that name it, so the config Hermes runs never names a secret `.env` lacks.
+
+  Hermes logs `platform 'webhook' has no valid toolsets configured (unknown
+  name(s): morwen_read, morwen_run)` for `morwen-investigate`, whose list
+  names only MCP servers. It's harmless: the run still holds both servers.
+
+  `morwen.bridge`, on, adds the Mac bridge (`bridge/` in ctejada10/morwen),
+  through which Morwen reads this Mac's messages, contacts and photo
+  locations. The apply installs the `morwen-bridge` package from ctejada10/morwen
+  at `bridge.commit` into its own venv, `~/.local/share/morwen-bridge/venv`,
+  only when the pin changes; the package has no dependencies. Its LaunchAgent,
+  `com.carlosetejada.morwen-bridge`, runs `morwen-bridge serve` always, bound
+  to `webhookHost` on `bridge.port`, and logs to
+  `~/Library/Logs/morwen-bridge.log`. Its two tokens never go in the plist: the
+  apply renders them into `~/.local/state/dotfiles/hermes/morwen-bridge.env`,
+  mode 600, which the LaunchAgent reads at start. chezmoi never writes in
+  `~/Library/LaunchAgents` for the bridge: it stages the plist as
+  `~/.local/share/dotfiles/hermes/morwen-bridge.plist`, and the Hermes apply
+  copies it into place and loads it only once the install is at the pin and
+  that file holds both tokens, `bridge-token` at least the 32 characters the
+  bridge asks for. Until then the bridge already running and its plist are
+  left alone. The LaunchAgent has the label and path of the one first made by
+  hand, so the first apply that gets that far replaces it: it copies the old
+  plist, stops the old job, puts its own plist in place, loads it and asks the
+  bridge's `/health` on `webhookHost` and `bridge.port` for 30 seconds, where
+  any answer, such as the 401 it gives a request with no token, counts. If
+  launchd refuses the plist or the bridge never answers, it puts the old plist
+  and the old venv back, loads them again and fails the apply. The plist it
+  first replaced, with any tokens it held, is copied before anything changes
+  to `~/.local/state/dotfiles/hermes/morwen-bridge.plist.before-tilde`, and
+  stays there; a plist put back that launchd refuses too stays in place.
+  After that, a new install or new tokens restart the bridge, which must
+  answer the same way. A restart launchd refuses, or one after which the
+  bridge doesn't answer, fails the apply and stays pending until the bridge
+  answers, so the next apply restarts it and asks again. So does an apply
+  with no login session to load the bridge into. An install that fails, or tokens not in place, also fail the
+  apply, with the bridge already running left alone.
+
+  A venv made for the minor version, such as `uv venv --python 3.14`, names
+  only `3.14` or uv's `cpython-3.14-…` folder in its `pyvenv.cfg`, and runs
+  a Python that moves with each patch release. The apply makes such a venv
+  again for the patch release; the old one stays aside as `venv.old` until
+  the bridge in the new one has answered on `/health`, and goes back if the
+  install fails or the bridge never answers.
+
+  Turning `morwen.enabled` off and applying undoes it: the three
+  `mcp_servers.morwen_*` keys are unset, the routes leave the webhook block,
+  the skill is removed, a `morwen-say` webhook subscription made by hand is
+  removed, and a bridge the apply loaded is stopped and its plist and token
+  file deleted. Morwen's six secrets leave `.env` only after the sync has
+  taken the routes out. If launchd refuses to stop the bridge, or there is no
+  login session to stop it in, the plist and token file stay and the apply
+  fails, and the next apply tries again. A bridge the apply never loaded is
+  left alone. The bridge's venv, the `.before-tilde` plist and
+  the vault item stay. `bridge.enabled` off does the bridge part alone. To go
+  back to the bridge made by hand afterwards, copy the `.before-tilde` plist
+  to `~/Library/LaunchAgents/com.carlosetejada.morwen-bridge.plist` and run
+  `launchctl bootstrap gui/$(id -u)` on it.
+
+  If step 5 below fails after an apply that passed, the config route is live
+  but its text doesn't arrive, usually because a vault value is wrong. Fix the
+  value in the Hermes vault's Morwen item and apply again; nothing else needs
+  undoing. If you turn Morwen off instead, that apply deletes the
+  `morwen-say` subscription made by hand too. To keep Morwen's messages
+  reaching Telegram afterwards, make it again on the mini once that apply
+  has run, with
+  `hermes webhook subscribe morwen-say --prompt '{message}' --deliver telegram --deliver-only`,
+  and put the secret it prints in the Morwen vault's `hermes-say` item, which
+  Morwen signs with.
+
+  Before the first apply:
+
+  1. On the laptop, from a checkout of ctejada10/morwen, make the three MCP
+     keys (Touch ID asks for each):
+
+     ```sh
+     clients/macos/morwen-keys rotate hermes-read --scope mcp-read
+     clients/macos/morwen-keys rotate hermes --scope mcp-reply
+     clients/macos/morwen-keys rotate hermes --scope mcp-run
+     ```
+
+  2. Create the item `Morwen` in the Hermes vault, which is all the mini's
+     service account reads, with eight fields outside any named section: the
+     three route secrets and three MCP keys from the Morwen vault,
+     `bridge-token`, the Morwen vault's `mac-bridge/credential`, which Morwen
+     sends, and `beeper-token`, the token Beeper Desktop approved for the
+     bridge (Settings, Developers). No value goes in a command's arguments,
+     where other processes could read it: each is read into a shell variable
+     and written with zsh's own `printf` into a mode-600 file that
+     `op item create --template` reads. On the laptop, save this as
+     `hermes-vault-item.zsh` and run `zsh hermes-vault-item.zsh`:
+
+     ```zsh
+     set -eu
+     umask 077
+
+     fields=(hermes-say hermes-investigate hermes-research mcp-read mcp-reply mcp-run bridge-token)
+     typeset -A refs=(
+       hermes-say         'op://Morwen/hermes-say/credential'
+       hermes-investigate 'op://Morwen/hermes-investigate/credential'
+       hermes-research    'op://Morwen/hermes-research/credential'
+       mcp-read           'op://Morwen/Sign-In - Morwen hermes-read mcp-read/password'
+       mcp-reply          'op://Morwen/Sign-In - Morwen hermes mcp-reply/password'
+       mcp-run            'op://Morwen/Sign-In - Morwen hermes mcp-run/password'
+       bridge-token       'op://Morwen/mac-bridge/credential'
+     )
+
+     item=$(mktemp)
+     trap 'rm -f "$item"' EXIT INT TERM
+
+     # field NAME VALUE: one concealed field, outside any section, as JSON.
+     field() {
+       local v=$2
+       if [[ -z $v || $v == *[[:cntrl:]]* ]]; then
+         print -u2 "$1 is empty or has a control character; nothing was created"
+         exit 1
+       fi
+       v=${v//\\/\\\\}
+       v=${v//\"/\\\"}
+       printf '{"id":"%s","type":"CONCEALED","label":"%s","value":"%s"}' "$1" "$1" "$v"
+     }
+
+     read -rs 'beeper?Beeper token for the bridge (Beeper Desktop, Settings, Developers): '; echo
+
+     {
+       printf '{"title":"Morwen","category":"SECURE_NOTE","fields":['
+       for name in $fields; do
+         value=$(op read "${refs[$name]}")
+         field "$name" "$value"
+         printf ','
+       done
+       field beeper-token "$beeper"
+       printf ']}\n'
+     } >"$item"
+     unset value beeper
+
+     op item create --vault Hermes --template "$item" >/dev/null
+     echo "Created the Hermes vault's Morwen item with its eight fields."
+     ```
+
+     After a key is rotated again, edit that field to match.
+  3. In the Tailscale policy, let dor-lomin reach the mini on the webhook port
+     and the bridge port, and the mini reach dor-lomin on the MCP port only.
+  4. Apply on the mini, from its own login session so the bridge can load.
+     The vault item from step 2 must exist first, or the apply holds Hermes's
+     config and exits 1 as above. Leave the webhook subscriptions made by hand
+     in place for now: while this apply hasn't passed, the `morwen-say` one is
+     what carries Morwen's messages.
+  5. Only once the apply passes, check that it restarted the gateway onto the
+     new config: its output, or that of an earlier apply since the routes
+     changed, says `hermes: restarted the Hermes gateway`, and
+     `~/.local/state/dotfiles/hermes/gateway-restart` doesn't exist. A gateway
+     still on the old config delivers through the subscription made by hand,
+     which proves nothing about the config route. Then prove the config
+     route: on dor-lomin, run
+     `morwen run alert-path`, as Morwen's `docs/go-live.md` says, and check
+     that its test text reaches Telegram. A route in Hermes's config takes the
+     place of a subscription of the same name (`gateway/platforms/webhook.py`),
+     so the text arriving proves the config route and its secret. Then remove
+     the subscriptions made by hand, the `morwen-say` one and a `morwen-event`
+     one Morwen no longer uses. `hermes webhook list` names them; remove each
+     with `hermes webhook remove morwen-say` and
+     `hermes webhook remove morwen-event`, and run the list again to check
+     they're gone.
+  6. Grant Full Disk Access to the Python the bridge's venv runs, which the
+     apply's checklist names: System Settings → Privacy & Security → Full Disk
+     Access, **+**, then ⇧⌘G and the path. It's the real file under
+     `~/.local/share/uv/python`, such as
+     `cpython-3.14.9-macos-aarch64-none/bin/python3.14`. The venv is made for
+     that patch release, so a uv upgrade leaves it in place; if it moves, the
+     apply says so and the checklist asks for the grant again. Then
+     `launchctl kickstart -k gui/$(id -u)/com.carlosetejada.morwen-bridge`, and
+     check the bridge's `/health` from dor-lomin as Morwen's
+     `docs/go-live.md`, step 10, says: each source should be `true`.
+
+  To move the bridge to a later Morwen, set `bridge.commit` to that full commit
+  and apply.
 
 To upgrade: run `hermes update`, change the pin, apply, re-check every key
 against the new version's docs, then create a paused canary cron job, run it

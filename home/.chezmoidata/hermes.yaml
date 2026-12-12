@@ -46,3 +46,32 @@ hermes:
     webhookPort: 8644
     # Empty delivers to Telegram's home channel, Carlos's own chat.
     telegramChatId: ""
+  # Morwen on dor-lomin (ctejada10/morwen, docs/tilde-handoff.md): the
+  # morwen-say, morwen-investigate and morwen-research routes, the morwen_read,
+  # morwen_reply and morwen_run MCP servers, and the morwen-events skill. Its
+  # six secrets come from the Hermes vault's Morwen item (docs/setup-mini.md).
+  # While off, none of it reaches this Mac.
+  morwen:
+    enabled: true
+    # dor-lomin's tailnet address, where Morwen's MCP service listens.
+    mcpHost: "100.82.212.67"
+    mcpPort: 8765
+    # This Mac's tailnet address and Hermes's one webhook listener, the same
+    # host and port as Rivendell's.
+    webhookHost: "100.114.36.11"
+    webhookPort: 8644
+    # Empty delivers to Telegram's home channel, Carlos's own chat.
+    telegramChatId: ""
+    # The Mac bridge (ctejada10/morwen's bridge/, package morwen-bridge):
+    # Morwen reads this Mac's messages, contacts and photo locations through it.
+    # It runs from its own venv in ~/.local/share/morwen-bridge under the
+    # LaunchAgent com.carlosetejada.morwen-bridge, binds webhookHost on port, and
+    # reads its two tokens, the Hermes vault's Morwen bridge-token and
+    # beeper-token, from a 600 file in tilde's Hermes state folder. Off, or with
+    # morwen off, no bridge file, token or install reaches this Mac.
+    bridge:
+      enabled: true
+      # The full commit of ctejada10/morwen whose bridge/ is installed. The
+      # apply reinstalls only when this changes.
+      commit: "2c45af9d79366878d3a7d54aaa89705320a45f76"
+      port: 8790

@@ -3,21 +3,34 @@
 
   hermes-config-sync config DESIRED.json STATE.json
       Sets each key in DESIRED that differs, through `hermes config set`, so
-      the comments in config.yaml survive. Prints the name of each key changed
-      and any allowlist entry removed.
-  hermes-config-sync env RENDERED FILE
+      the comments in config.yaml survive. Unsets each map it set before that
+      DESIRED no longer has. Prints the name of each key changed, each map
+      removed and any allowlist entry removed.
+  hermes-config-sync env RENDERED FILE [keep]
       Puts RENDERED in a marked block in FILE, mode 600, leaving other lines
-      alone. Prints "changed" if the file changed. Never prints a value.
+      alone. With keep, each line of the old block that RENDERED no longer
+      has moves to a second marked block, kept until settle. Prints "changed"
+      if the file changed. Fails, changing nothing, when RENDERED gives a key
+      no value, or only blanks, where FILE has one. Never prints a value.
+  hermes-config-sync settle FILE
+      Removes the kept block from FILE. Prints "changed" if there was one.
+  hermes-config-sync unset DESIRED.json ENV
+      Prints, on one line, each ${VAR} in DESIRED that ENV gives no value, or
+      only blanks, reading and expanding ENV as Hermes does. The kept block
+      doesn't count, since settle removes it. Never prints a value.
 """
+import codecs
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
 
 HERMES = os.path.expanduser(os.environ.get("HERMES_BIN", "~/.local/bin/hermes"))
 BEGIN = "# >>> tilde: rendered from 1Password, do not edit >>>"
+KEEP = "# >>> tilde: kept until Hermes's config no longer names them >>>"
 END = "# <<< tilde <<<"
 
 
@@ -82,30 +95,19 @@ def sync_config(desired_path, state_path):
             print(key)
             if isinstance(value, dict):
                 state[key] = [sent, digest(str(current(key)))]
+        # A block turned off takes its maps, such as its MCP servers, away.
+        for key in sorted(set(state) - set(desired)):
+            if current(key) is not None:
+                hermes("unset", key)
+                print(f"removed {key}")
+            del state[key]
     finally:
         if state != before:
             with open(state_path, "w") as f:
                 json.dump(state, f, indent=2)
 
 
-def sync_env(rendered_path, env_path):
-    with open(rendered_path) as f:
-        block = [line for line in f.read().splitlines() if line and not line.startswith("#")]
-    keys = {line.split("=", 1)[0] for line in block}
-    try:
-        with open(env_path) as f:
-            old = f.read()
-    except FileNotFoundError:
-        old = ""
-    kept, inside = [], False
-    for line in old.splitlines():
-        if line == BEGIN:
-            inside = True
-        elif line == END:
-            inside = False
-        elif not inside and line.split("=", 1)[0] not in keys:
-            kept.append(line)
-    new = "\n".join(kept + [BEGIN, *block, END]) + "\n"
+def write_env(env_path, old, new):
     if new == old:
         if stat.S_IMODE(os.stat(env_path).st_mode) != 0o600:
             os.chmod(env_path, 0o600)
@@ -120,5 +122,127 @@ def sync_env(rendered_path, env_path):
     print("changed")
 
 
+def read_env(env_path):
+    """FILE's text, its lines outside the marked blocks, and the lines of each."""
+    try:
+        with open(env_path) as f:
+            old = f.read()
+    except FileNotFoundError:
+        old = ""
+    outside, blocks, inside = [], {BEGIN: [], KEEP: []}, None
+    for line in old.splitlines():
+        if line in blocks:
+            inside = line
+        elif line == END:
+            inside = None
+        elif inside:
+            blocks[inside].append(line)
+        else:
+            outside.append(line)
+    return old, outside, blocks
+
+
+def sync_env(rendered_path, env_path, mode=""):
+    with open(rendered_path) as f:
+        block = [line for line in f.read().splitlines() if line and not line.startswith("#")]
+    keys = {line.split("=", 1)[0] for line in block}
+    old, outside, blocks = read_env(env_path)
+    new_values, old_values = resolve(dotenv("\n".join(block))), resolve(dotenv(old))
+    blanked = sorted(k for k in keys if not (new_values.get(k) or "").strip() and (old_values.get(k) or "").strip())
+    if blanked:
+        raise SystemExit(f"the render gives no value for {' '.join(blanked)}, which {env_path} has, so it was left as it was")
+    kept = [line for line in outside if line.split("=", 1)[0] not in keys]
+    held = [line for line in blocks[BEGIN] + blocks[KEEP] if line.split("=", 1)[0] not in keys] if mode == "keep" else []
+    new = "\n".join(kept + [BEGIN, *block, END] + ([KEEP, *held, END] if held else [])) + "\n"
+    write_env(env_path, old, new)
+
+
+def settle_env(env_path):
+    old, outside, blocks = read_env(env_path)
+    if blocks[KEEP]:
+        write_env(env_path, old, "\n".join(outside + [BEGIN, *blocks[BEGIN], END]) + "\n")
+
+
+def dotenv(text):
+    """Each (name, value) python-dotenv 1.2's parser binds in TEXT, in order,
+    with a quoted value's escapes decoded, or None for a name with no "=",
+    which Hermes leaves unset. Hermes (hermes_cli/env_loader.py) strips each
+    line, then parses with it, so a line inside a quoted value is part of that
+    value, never a binding of its own."""
+    text = "".join((line.strip() if line.strip() and not line.strip().startswith("#") else line.rstrip("\r\n")) + "\n"
+                   for line in re.split(r"\r\n|\r|\n", text))
+    gap = r"[^\S\r\n]*"
+    values, pos = [], 0
+
+    def take(pattern):
+        nonlocal pos
+        m = re.compile(pattern).match(text, pos)
+        if m is None:
+            raise ValueError
+        pos = m.end()
+        return m.group(m.lastindex or 0)
+
+    while pos < len(text):
+        try:
+            take(r"\s*")
+            if pos == len(text):
+                break
+            take(r"(?:export[^\S\r\n]+)?")
+            key = None if text.startswith("#", pos) else take(r"'([^']+)'" if text.startswith("'", pos) else r"([^=#\s]+)")
+            take(gap)
+            value = None
+            if text.startswith("=", pos):
+                take("=" + gap)
+                quote = text[pos:pos + 1]
+                if quote == "'":
+                    value = re.sub(r"\\[\\']", unescape, take(r"'((?:\\'|[^'])*)'"))
+                elif quote == '"':
+                    value = re.sub(r"\\[\\'\"abfnrtv]", unescape, take(r'"((?:\\"|[^"])*)"'))
+                elif quote in ("", "\n", "\r"):
+                    value = ""
+                else:
+                    value = re.sub(r"\s+#.*", "", take(r"[^\r\n]*")).rstrip()
+            take(gap + r"(?:#[^\r\n]*)?")
+            take(gap + r"(?:\r\n|\n|\r|$)")
+            if key is not None:
+                values.append((key, value))
+        except ValueError:
+            take(r"[^\r\n]*(?:\r|\n|\r\n)?")
+    return values
+
+
+def unescape(match):
+    return codecs.decode(match.group(0), "unicode-escape")
+
+
+def resolve(pairs):
+    """Each name's value as Hermes publishes it from PAIRS: each ${VAR} and
+    ${VAR:-default} expanded against the lines before it, as python-dotenv's
+    resolve_variables does, then non-ASCII dropped from a credential, as
+    Hermes's _sanitize_loaded_credentials does. Hermes also expands against its
+    own environment, which this can't see, so a name only that would give
+    counts as unset here."""
+    values = {}
+    for name, value in pairs:
+        if value is not None:
+            value = re.sub(r"\$\{([^}:]*)(?::-([^}]*))?\}",
+                           lambda m: (values[m[1]] if m[1] in values else m[2]) or "", value)
+        values[name] = value
+    return {name: value.encode("ascii", "ignore").decode() if value and name.endswith(("_API_KEY", "_TOKEN", "_SECRET", "_KEY")) else value
+            for name, value in values.items()}
+
+
+def unset_vars(desired_path, env_path):
+    with open(desired_path) as f:
+        names = sorted(set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", f.read())))
+    try:
+        with open(env_path, encoding="utf-8-sig") as f:
+            text = re.sub(rf"(?ms)^{re.escape(KEEP)}\n.*?^{re.escape(END)}$\n?", "", f.read())
+        values = resolve(dotenv(text))
+    except FileNotFoundError:
+        values = {}
+    print(" ".join(name for name in names if not (values.get(name) or "").strip()))
+
+
 if __name__ == "__main__":
-    {"config": sync_config, "env": sync_env}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    {"config": sync_config, "env": sync_env, "settle": settle_env, "unset": unset_vars}[sys.argv[1]](*sys.argv[2:])
