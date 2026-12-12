@@ -614,6 +614,12 @@ rendered=$F/apply.sh
 cz --override-data '{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false}}}' execute-template <"$script" >"$rendered"
 apply() { HOME="$F/home" PATH="$F/stub:$PATH" bash "$rendered" </dev/null 2>&1; }
 state=$F/home/.local/state/dotfiles/hermes
+# The bridge's address is the mini's real one, so a curl that isn't the
+# stand-in would reach the real bridge: no apply runs unless each stand-in wins
+# in a new bash, as the apply runs.
+for c in curl launchctl op security uv sleep pmset sudo; do
+  [ "$(PATH="$F/stub:$PATH" bash -c 'command -v "$1"' _ "$c")" = "$F/stub/$c" ] || { fail "the stand-in $c comes first on the apply's PATH"; rm -rf "$F"; cleanup_sandbox; summary; exit 1; }
+done
 
 printf '0.0.1' >"$F/version"
 out=$(apply); code=$?
@@ -986,6 +992,19 @@ apply >/dev/null
 [ "$(grep -c restart "$F/restarts")" = $((restarts + 1)) ] && ! tail -n +"$((calls + 1))" "$F/launchctl" | grep -q bootout \
   && [ "$(grep -c . "$F/webhook-removes")" = 1 ] \
   && pass "and does nothing more on the next run" || fail "and does nothing more on the next run"
+# A morwen-say subscription Hermes refuses to remove stays and fails the apply,
+# and the next apply removes it.
+printf '{"morwen-say":{"secret":"x"},"other":{}}' >"$F/home/.hermes/webhook_subscriptions.json"
+touch "$F/remove-fails"
+out=$(apply); code=$?
+rm -f "$F/remove-fails"
+[ "$code" = 1 ] && [ "$(grep -c . "$F/webhook-removes")" = 2 ] && grep -q '"morwen-say"' "$F/home/.hermes/webhook_subscriptions.json" \
+  && grep -q "couldn't remove the morwen-say webhook subscription made by hand; the next apply tries again" <<<"$out" \
+  && pass "a morwen-say subscription Hermes won't remove stays and fails the apply" \
+  || fail "a morwen-say subscription Hermes won't remove stays and fails the apply" "$code: $out"
+out=$(apply); code=$?
+[ "$code" = 0 ] && python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))=={"other":{}}' "$F/home/.hermes/webhook_subscriptions.json" \
+  && pass "and the next apply removes it" || fail "and the next apply removes it" "$code: $out"
 # A bridge tilde never loaded, such as the one made by hand before any apply
 # with the bridge on, is never stopped.
 echo "hand-made plist" >"$bridge_plist"
