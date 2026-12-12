@@ -105,9 +105,14 @@
     # published on the Tailscale address, Docker can start it at boot before
     # tailscaled has given tailscale0 that address; it then can't bind the
     # port and never tries again. Nonlocal binding lets Docker bind it early.
+    # Where a host sets unprivileged_userns, unprivileged user namespaces stay
+    # on (the role turns them off), for a sandboxed Chromium in a container.
+    # Ubuntu's AppArmor restriction stays on, so only a profile that grants
+    # userns can make one.
     sysctl_overwrite: >-
       {{ ({'net.ipv4.ip_forward': 1} if docker else {})
-         | combine({'net.ipv4.ip_nonlocal_bind': 1} if samba | default(false) and tailscale | default(false) else {}) }}
+         | combine({'net.ipv4.ip_nonlocal_bind': 1} if samba | default(false) and tailscale | default(false) else {})
+         | combine({'kernel.unprivileged_userns_clone': 1} if unprivileged_userns | default(false) else {}) }}
     # The accounts log in with keys. A 60-day expiry on their passwords would
     # lock sudo, and the role would apply it to existing users too.
     os_auth_pw_max_age: 99999
