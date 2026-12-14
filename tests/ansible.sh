@@ -113,6 +113,58 @@ for host in "$dir"/hosts/*.yml; do
   fi
 done
 
+# The checks role's own read and assert, with systemd-analyze stubbed to print
+# what systemd-sysctl would load at boot.
+section "the checks fail when another sysctl file sets user namespaces"
+eval "$(cd "$dir" && uv run --quiet python -c '
+import json, shlex, yaml
+tasks = {t["name"]: t for t in yaml.safe_load(open("roles/checks/tasks/main.yml"))}
+read = tasks["Read which sysctl files set unprivileged user namespaces"]["ansible.builtin.shell"]
+check = tasks["Check that devsec alone sets unprivileged user namespaces, as the host wants"]["ansible.builtin.assert"]
+print("userns_read=" + shlex.quote(read))
+print("userns_that=" + shlex.quote(json.dumps({"that": check["that"]})))')"
+mkdir -p "$work/stub"
+printf '#!/bin/sh\ncat "%s/cat-config"\n' "$work" > "$work/stub/systemd-analyze"
+chmod +x "$work/stub/systemd-analyze"
+# userns_case <unprivileged_userns> <value in /proc now> <cat-config>: exits 0
+# when the checks pass.
+userns_case() {
+  printf '%s' "$3" > "$work/cat-config"
+  local lines
+  lines=$(PATH="$work/stub:$PATH" bash -c "$userns_read") || { echo "the read failed: $lines"; return 2; }
+  (cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.assert -a "$userns_that" -e "$(python3 -c '
+import json, sys
+print(json.dumps({"unprivileged_userns": sys.argv[1] == "true",
+  "userns_sysctl": {"stdout_lines": [l for l in sys.argv[2].splitlines() if l]},
+  "userns_now": {"rc": 0, "stdout": sys.argv[3]}}))' "$1" "$lines" "$2")" 2>&1)
+}
+# A false assertion, not an error evaluating it.
+refused() { grep -qF '"evaluated_to": false'; }
+devsec() { printf '# /etc/sysctl.d/90-dev-sec.conf\nkernel.kptr_restrict=2\nkernel.unprivileged_userns_clone=%s\n\n' "$1"; }
+ubuntu='# /usr/lib/sysctl.d/50-default.conf
+# kernel.unprivileged_userns_clone=0 in a comment sets nothing
+kernel.core_uses_pid = 1
+
+'
+out=$(userns_case true 1 "$ubuntu$(devsec 1)") && pass "devsec's 1 alone passes where the host wants them" || fail "devsec's 1 alone passes where the host wants them" "$out"
+out=$(userns_case true 1 "$ubuntu$(devsec 0)")
+refused <<< "$out" && pass "devsec's 0 fails where the host wants them" || fail "devsec's 0 fails where the host wants them" "$out"
+out=$(userns_case true 0 "$ubuntu$(devsec 1)")
+refused <<< "$out" && pass "a 0 in /proc fails where the host wants them" || fail "a 0 in /proc fails where the host wants them" "$out"
+out=$(userns_case true 1 "$ubuntu$(devsec 1)
+# /etc/sysctl.d/99-morwen.conf
+kernel.unprivileged_userns_clone = 1
+")
+refused <<< "$out" && pass "a second file fails, even with the same value" || fail "a second file fails, even with the same value" "$out"
+out=$(userns_case true 1 "# /etc/sysctl.d/80-userns.conf
+-kernel/unprivileged_userns_clone=1
+
+$(devsec 1)")
+refused <<< "$out" && pass "a second file fails in systemd's other spellings" || fail "a second file fails in systemd's other spellings" "$out"
+out=$(userns_case false 0 "$ubuntu$(devsec 0)") && pass "devsec's 0 alone passes where the host leaves them off" || fail "devsec's 0 alone passes where the host leaves them off" "$out"
+out=$(userns_case false 1 "$ubuntu$(devsec 0)")
+refused <<< "$out" && pass "a 1 in /proc fails where the host leaves them off" || fail "a 1 in /proc fails where the host leaves them off" "$out"
+
 # A declared port with nothing behind it yet, such as 443 before a server's
 # proxy runs, is closed, not exposed. Only a port that answers undeclared is.
 section "the scan fails only on a port that answers undeclared"

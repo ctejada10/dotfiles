@@ -34,6 +34,40 @@
     fail_msg: "systemctl is-enabled ssh ssh.socket printed {{ ssh_units.stdout_lines }}, not enabled and masked."
     quiet: true
 
+# The OS role sets unprivileged user namespaces in devsec's 90-dev-sec.conf,
+# off unless the host sets unprivileged_userns. systemd-sysctl loads every
+# sysctl.d file at boot and the last by name wins, so another file setting it
+# would change it at the next boot. devsec's file is its only owner. Each line
+# is a file and the value it sets; systemd also takes - and / in the key.
+- name: Read which sysctl files set unprivileged user namespaces
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    systemd-analyze cat-config sysctl.d | awk -F= '
+    /^# \// { file = substr($0, 3) }
+    /^[[:space:]]*-?kernel[.\/]unprivileged_userns_clone[[:space:]]*=/ { v = $2; gsub(/[[:space:]]/, "", v); print file " " v }'
+  args:
+    executable: /bin/bash
+  register: userns_sysctl
+  changed_when: false
+
+- name: Read whether unprivileged user namespaces are on now
+  ansible.builtin.command: cat /proc/sys/kernel/unprivileged_userns_clone
+  register: userns_now
+  changed_when: false
+  failed_when: false
+
+# A kernel without the setting has no file in /proc, and nothing to check there.
+- name: Check that devsec alone sets unprivileged user namespaces, as the host wants
+  ansible.builtin.assert:
+    that:
+      - userns_sysctl.stdout_lines == ["/etc/sysctl.d/90-dev-sec.conf " ~ (1 if unprivileged_userns | default(false) else 0)]
+      - userns_now.rc != 0 or userns_now.stdout == (1 if unprivileged_userns | default(false) else 0) | string
+    fail_msg: >-
+      kernel.unprivileged_userns_clone should be {{ 1 if unprivileged_userns | default(false) else 0 }},
+      set in /etc/sysctl.d/90-dev-sec.conf alone. The sysctl files set {{ userns_sysctl.stdout_lines }},
+      and /proc has {{ userns_now.stdout | default('nothing') }}.
+    quiet: true
+
 - name: Read where Samba listens
   ansible.builtin.command: ss -Hltn "( sport = :445 or sport = :139 )"
   register: samba_sockets
