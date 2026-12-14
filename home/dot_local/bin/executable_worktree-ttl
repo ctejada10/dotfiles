@@ -1181,7 +1181,7 @@ delete_branch() {
 # One project's threads, as TSV: id, project, created, settled, title.
 # Anything else than the shape the CLI promises is an error.
 THREADS_JQ='if length == 1 and (.[0] | type) == "array" then .[0][] else error("not one array") end
-  | if (.threadId | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$"))
+  | if (.threadId | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_:-]*$"))
       and (.projectId | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$"))
       and (.settled | type == "boolean") and (.title | type == "string")
     then [.threadId, .projectId, (.createdAt | sub("[.][0-9]+Z$"; "Z") | fromdateiso8601),
