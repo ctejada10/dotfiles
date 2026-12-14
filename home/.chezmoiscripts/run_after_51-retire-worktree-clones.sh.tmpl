@@ -17,7 +17,7 @@ for repo in morwen manwe; do
   old="$HOME/worktrees/$repo"
   [ -d "$old" ] || continue
   if [ ! -d "$HOME/src/$repo/.git" ]; then
-    warn "~/src/$repo isn't cloned yet, so the old copies in ~/worktrees/$repo stay"
+    warn "$HOME/src/$repo isn't cloned yet, so the old copies in $old stay"
     continue
   fi
   # Its own attention file: worktree-ttl rewrites the one it is given, and
