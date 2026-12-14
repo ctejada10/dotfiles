@@ -126,7 +126,7 @@ args = {k: v for k, v in check["ansible.builtin.assert"].items() if k != "quiet"
 print("userns_read=" + shlex.quote(read))
 print("userns_assert=" + shlex.quote(json.dumps({"args": args, "vars": check["vars"]})))')"
 mkdir -p "$work/stub"
-printf '#!/bin/sh\n[ "$*" = "--cat-config --tldr" ] || exit 2\ncat "%s/cat-config"\n' "$work" > "$work/stub/systemd-sysctl"
+printf '#!/bin/sh\ncase "$*" in "--cat-config --tldr") [ -e "%s/old-systemd" ] && exit 1 ;; --cat-config) ;; *) exit 2 ;; esac\ncat "%s/cat-config"\n' "$work" "$work" > "$work/stub/systemd-sysctl"
 chmod +x "$work/stub/systemd-sysctl"
 userns_read_stub=${userns_read//\/usr\/lib\/systemd\/systemd-sysctl/$work/stub/systemd-sysctl}
 [ "$userns_read_stub" != "$userns_read" ] && pass "the read calls systemd-sysctl, which the test stubs" || fail "the read calls systemd-sysctl, which the test stubs" "$userns_read"
@@ -201,6 +201,25 @@ expect_pass "a host that doesn't name the setting leaves them off" unset 0 1 "$u
 expect_pass "a kernel without the setting passes where the host leaves them off" unset absent absent "$ubuntu$(devsec 0)"
 expect_refused "an unreadable /proc fails where the host leaves them off" unset denied 1 "$ubuntu$(devsec 0)"
 expect_refused "a 1 in /proc fails where the host leaves them off" false 1 1 "$ubuntu$(devsec 0)"
+# systemd before 255, as on Debian 12, has no --tldr and prints the files'
+# comments, a path or the key among them.
+touch "$work/old-systemd"
+old_devsec='# /etc/sysctl.d/90-dev-sec.conf
+# /proc/sys/kernel/unprivileged_userns_clone, see devsec
+; kernel.unprivileged_userns_clone=0
+kernel.unprivileged_userns_clone=1
+
+'
+old_sysctl_conf='# /etc/sysctl.d/99-sysctl.conf
+# /etc/sysctl.conf - Configuration file for setting system variables
+#kernel.unprivileged_userns_clone=0
+
+'
+expect_pass "without --tldr, devsec's 1 alone passes past the comments" true 1 1 "$ubuntu$old_devsec$old_sysctl_conf"
+expect_refused "without --tldr, a second file still fails" true 1 1 "$ubuntu$old_devsec# /etc/sysctl.d/99 local.conf
+kernel.unprivileged_userns_clone=1
+"
+rm "$work/old-systemd"
 
 # A declared port with nothing behind it yet, such as 443 before a server's
 # proxy runs, is closed, not exposed. Only a port that answers undeclared is.

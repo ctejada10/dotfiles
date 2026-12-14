@@ -38,14 +38,16 @@
 # off unless the host sets unprivileged_userns. systemd-sysctl loads every
 # sysctl.d file at boot and the last by name wins, so another file setting it
 # would change it at the next boot. devsec's file is its only owner. --tldr
-# leaves out the files' comments, so a "# /" line is a file's path. Each line
-# is the key, the file and the value it sets; systemd also takes "-", "- " and
-# "/" in a key.
+# (systemd 255 and later) leaves out the files' comments; older systemd, as on
+# Debian 12, prints them, so only a line that is a sysctl file's path counts as
+# one. Each line is the key, the file and the value it sets; systemd also takes
+# "-", "- " and "/" in a key.
 - name: Read which sysctl files set unprivileged user namespaces
   ansible.builtin.shell: >-
     set -o pipefail;
-    /usr/lib/systemd/systemd-sysctl --cat-config --tldr | awk -F= '
-    /^# \// { file = substr($0, 3); next }
+    { /usr/lib/systemd/systemd-sysctl --cat-config --tldr 2>/dev/null || /usr/lib/systemd/systemd-sysctl --cat-config; } | awk -F= '
+    /^# \/(etc|run|usr\/local\/lib|usr\/lib|lib)\/sysctl\.(conf|d\/.+)$/ { file = substr($0, 3); next }
+    /^[[:space:]]*[#;]/ { next }
     { k = $1; gsub(/[[:space:]]/, "", k); sub(/^-/, "", k); gsub(/\//, ".", k); v = $2; gsub(/[[:space:]]/, "", v) }
     k == "kernel.unprivileged_userns_clone" { print "clone " file " " v }
     k == "kernel.apparmor_restrict_unprivileged_userns" { print "apparmor " file " " v }'
