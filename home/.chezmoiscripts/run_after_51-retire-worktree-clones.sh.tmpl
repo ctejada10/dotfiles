@@ -1,35 +1,47 @@
 {{- if .isAgent -}}
 #!/bin/bash
 # morwen and manwe began as clones in ~/worktrees/<repo>, one per piece of
-# work, before they joined the agent-mini repos. Now that each has its clone
-# in ~/src, this retires the old copies with worktree-ttl, the daily job's
-# own checks at a one-day TTL instead of fourteen: a worktree or clone goes
-# only when its work is on GitHub and no open T3 thread or pending cd step
-# holds it, and a clone goes to the Trash. What it keeps stays, and the daily
-# job looks at it again.
+# work, before they joined the agent-mini repos. Once each has its clone in
+# ~/src, this retires the old copies, once per repo, with worktree-ttl: the
+# daily job's checks and its --keep-branches, at a one-day TTL instead of
+# fourteen. A worktree or clone goes only when its work is on GitHub and no
+# open T3 thread or pending cd step holds it, and a clone goes to the Trash.
+# What it keeps stays for the daily job. The marker makes it run once, so the
+# worktrees agents later make in ~/worktrees/<repo> from the ~/src clone keep
+# the daily job's fourteen days.
 
 set -uo pipefail
 SCRIPT=retire-worktree-clones
 {{ template "script-lib.sh" . }}
 
+state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 logs="$HOME/Library/Logs/worktree-ttl"
 for repo in morwen manwe; do
+  marker="$state/worktree-clones-retired-$repo"
   old="$HOME/worktrees/$repo"
+  [ -e "$marker" ] && continue
   [ -d "$old" ] || continue
-  if [ ! -d "$HOME/src/$repo/.git" ]; then
-    warn "$HOME/src/$repo isn't cloned yet, so the old copies in $old stay"
+  # Only a working clone of the same repo stands in for the old copies.
+  if [ "$(git -C "$HOME/src/$repo" remote get-url origin 2>/dev/null)" != "https://github.com/ctejada10/$repo.git" ] ||
+    ! git -C "$HOME/src/$repo" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    warn "$HOME/src/$repo isn't a clone of ctejada10/$repo yet, so the old copies in $old stay; the next apply tries again"
     continue
   fi
-  # Its own attention file: worktree-ttl rewrites the one it is given, and
-  # the daily job's must keep what that run found.
-  attention="$logs/retire-$repo.txt"
-  "$HOME/.local/bin/worktree-ttl" --root "$old" --ttl-days 1 --attention-file "$attention" >/dev/null 2>&1
-  left=$(find "$old" -mindepth 1 -maxdepth 3 -name .git 2>/dev/null | wc -l | tr -d ' ')
-  if [ "$left" = 0 ]; then
-    say "retired the old copies in ~/worktrees/$repo"
-  else
-    warn "$left old copies in ~/worktrees/$repo still hold work or a thread; see $logs/worktree-ttl.log and $attention"
+  mkdir -p "$logs" "$state"
+  log="$logs/retire-$repo.log"
+  : >"$log"
+  # Its own attention file, since worktree-ttl rewrites the one it is given.
+  "$HOME/.local/bin/worktree-ttl" --root "$old" --ttl-days 1 --keep-branches \
+    --log "$log" --attention-file "$logs/retire-$repo.txt" >/dev/null 2>&1
+  status=$?
+  # No DONE line: it didn't finish, or the daily job held its lock.
+  done_line=$(grep ' DONE ' "$log" 2>/dev/null | tail -n 1)
+  if [ "$status" -ne 0 ] || [ -z "$done_line" ]; then
+    warn "the sweep of $old didn't finish (exit $status); see $log. The next apply tries again"
+    continue
   fi
+  touch "$marker"
+  say "swept the old copies in $old: ${done_line#* DONE    }. What it kept is in $log and $logs/retire-$repo.txt; the daily job looks at it again"
 done
 exit 0
 {{ end -}}

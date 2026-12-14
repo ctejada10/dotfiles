@@ -63,16 +63,17 @@ for link in "$home/projects"/*; do
   esac
 done
 
-# The registry, written once. FirstMate keeps it from then on; without it, its
-# first session would rebuild one from whatever is in projects.
+# The registry. FirstMate keeps it, so no line in it is changed: a listed repo
+# it lacks is added with this mode, and the rest stay as FirstMate left them.
+# Without it, its first session would rebuild one from whatever is in projects.
 registry="$home/data/projects.md"
-if [ ! -e "$registry" ]; then
-  {
+added=""
 {{- range $dir, $slug := $repos }}
-    printf '%s\n' {{ printf "- %s [%s] - %s" $dir $.firstmate.mode $slug | squote }}" (added $(date +%F))"
-{{- end }}
-  } > "$registry"
-  say "wrote FirstMate's project registry: {{ len $repos }} repos, {{ .firstmate.mode }}"
+if ! grep -q {{ printf "^- %s \\[" $dir | squote }} "$registry" 2>/dev/null; then
+  printf '%s\n' {{ printf "- %s [%s] - %s" $dir $.firstmate.mode $slug | squote }}" (added $(date +%F))" >>"$registry"
+  added="$added {{ $dir }}"
 fi
+{{- end }}
+[ -z "$added" ] || say "added to FirstMate's project registry:$added, {{ .firstmate.mode }}"
 exit 0
 {{ end -}}
