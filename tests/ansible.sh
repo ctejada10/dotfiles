@@ -113,6 +113,114 @@ for host in "$dir"/hosts/*.yml; do
   fi
 done
 
+# The checks role's own read and assert, with systemd-sysctl stubbed to print
+# what it would load at boot.
+section "the checks fail when another sysctl file sets user namespaces"
+userns_read="" userns_assert=""
+eval "$(cd "$dir" && uv run --quiet python -c '
+import json, shlex, yaml
+tasks = {t["name"]: t for t in yaml.safe_load(open("roles/checks/tasks/main.yml"))}
+read = tasks["Read which sysctl files set unprivileged user namespaces"]["ansible.builtin.shell"]
+check = tasks["Check that devsec alone sets unprivileged user namespaces, as the host wants"]
+args = {k: v for k, v in check["ansible.builtin.assert"].items() if k != "quiet"}
+print("userns_read=" + shlex.quote(read))
+print("userns_assert=" + shlex.quote(json.dumps({"args": args, "vars": check["vars"]})))')"
+mkdir -p "$work/stub"
+printf '#!/bin/sh\ncase "$*" in "--cat-config --tldr") [ -e "%s/old-systemd" ] && exit 1 ;; --cat-config) ;; *) exit 2 ;; esac\ncat "%s/cat-config"\n' "$work" "$work" > "$work/stub/systemd-sysctl"
+chmod +x "$work/stub/systemd-sysctl"
+userns_read_stub=${userns_read//\/usr\/lib\/systemd\/systemd-sysctl/$work/stub/systemd-sysctl}
+[ "$userns_read_stub" != "$userns_read" ] && pass "the read calls systemd-sysctl, which the test stubs" || fail "the read calls systemd-sysctl, which the test stubs" "$userns_read"
+# userns_case <unprivileged_userns: true, false or unset> <unprivileged_userns_clone
+# in /proc> <apparmor_restrict_unprivileged_userns in /proc> <cat-config>, with
+# "absent" for a /proc file the kernel lacks and "denied" for one it can't
+# read: exits 0 when the checks pass. The cat-config is --tldr's, with no
+# comments.
+userns_case() {
+  printf '%s' "$4" > "$work/cat-config"
+  local lines
+  lines=$(bash -c "$userns_read_stub") || { echo "the read failed: $lines"; return 2; }
+  local spec
+  spec=$(python3 -c '
+import json, sys
+spec = json.loads(sys.argv[1])
+def proc(v):
+    if v == "absent":
+        return {"rc": 1, "stdout": "", "stderr": "cat: /proc/sys/kernel/x: No such file or directory"}
+    if v == "denied":
+        return {"rc": 1, "stdout": "", "stderr": "cat: /proc/sys/kernel/x: Permission denied"}
+    return {"rc": 0, "stdout": v, "stderr": ""}
+extra = dict(spec["vars"], userns_sysctl={"stdout_lines": [l for l in sys.argv[2].splitlines() if l]},
+             userns_now=proc(sys.argv[3]), userns_apparmor=proc(sys.argv[4]))
+if sys.argv[5] != "unset":
+    extra["unprivileged_userns"] = sys.argv[5] == "true"
+print(json.dumps(spec["args"]) + "\n" + json.dumps(extra))' "$userns_assert" "$lines" "$2" "$3" "$1")
+  (cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.assert -a "$(head -1 <<< "$spec")" -e "$(tail -1 <<< "$spec")" 2>&1)
+}
+# A false assertion, with its message rendered, not an error evaluating it.
+refused() { local out; out=$(cat); grep -qF '"evaluated_to": false' <<< "$out" && grep -qF 'Remove the setting from any other file' <<< "$out"; }
+devsec() { printf '# /etc/sysctl.d/90-dev-sec.conf\nkernel.kptr_restrict=2\nkernel.unprivileged_userns_clone=%s\n\n' "$1"; }
+ubuntu='# /usr/lib/sysctl.d/10-apparmor.conf
+kernel.apparmor_restrict_unprivileged_userns = 1
+
+# /usr/lib/sysctl.d/50-default.conf
+kernel.core_uses_pid = 1
+
+'
+expect_pass() { local name=$1; shift; out=$(userns_case "$@") && pass "$name" || fail "$name" "$out"; }
+expect_refused() { local name=$1; shift; out=$(userns_case "$@"); refused <<< "$out" && pass "$name" || fail "$name" "$out"; }
+expect_pass "devsec's 1 alone passes where the host wants them" true 1 1 "$ubuntu$(devsec 1)"
+expect_refused "devsec's 0 fails where the host wants them" true 1 1 "$ubuntu$(devsec 0)"
+expect_refused "a 0 in /proc fails where the host wants them" true 0 1 "$ubuntu$(devsec 1)"
+expect_refused "a kernel without the setting fails where the host wants them" true absent 1 "$ubuntu$(devsec 1)"
+expect_refused "AppArmor's restriction off fails where the host wants them" true 1 0 "$ubuntu$(devsec 1)"
+expect_refused "AppArmor's restriction missing fails where the host wants them" true 1 absent "$ubuntu$(devsec 1)"
+expect_refused "AppArmor's restriction off at boot fails where the host wants them" true 1 1 "$ubuntu$(devsec 1)
+# /etc/sysctl.d/99-chrome.conf
+kernel.apparmor_restrict_unprivileged_userns=0
+"
+expect_pass "no file setting AppArmor's restriction passes where the host wants them" true 1 1 "$(devsec 1)"
+expect_refused "a second file in a path with a space fails" true 1 1 "$ubuntu$(devsec 1)
+# /etc/sysctl.d/99 local.conf
+kernel.unprivileged_userns_clone=1
+"
+expect_refused "a second file fails, even with the same value" true 1 1 "$ubuntu$(devsec 1)
+# /etc/sysctl.d/99-morwen.conf
+kernel.unprivileged_userns_clone = 1
+"
+expect_refused "a second file fails as -kernel/..." true 1 1 "# /etc/sysctl.d/80-userns.conf
+-kernel/unprivileged_userns_clone=1
+
+$(devsec 1)"
+expect_refused "a second file fails as - kernel...." true 1 1 "$(devsec 1)
+
+# /etc/sysctl.d/99-userns.conf
+- kernel.unprivileged_userns_clone=0
+"
+expect_pass "devsec's 0 alone passes where the host leaves them off" false 0 0 "$ubuntu$(devsec 0)"
+expect_pass "a host that doesn't name the setting leaves them off" unset 0 1 "$ubuntu$(devsec 0)"
+expect_pass "a kernel without the setting passes where the host leaves them off" unset absent absent "$ubuntu$(devsec 0)"
+expect_refused "an unreadable /proc fails where the host leaves them off" unset denied 1 "$ubuntu$(devsec 0)"
+expect_refused "a 1 in /proc fails where the host leaves them off" false 1 1 "$ubuntu$(devsec 0)"
+# systemd before 255, as on Debian 12, has no --tldr and prints the files'
+# comments, a path or the key among them.
+touch "$work/old-systemd"
+old_devsec='# /etc/sysctl.d/90-dev-sec.conf
+# /proc/sys/kernel/unprivileged_userns_clone, see devsec
+; kernel.unprivileged_userns_clone=0
+kernel.unprivileged_userns_clone=1
+
+'
+old_sysctl_conf='# /etc/sysctl.d/99-sysctl.conf
+# /etc/sysctl.conf - Configuration file for setting system variables
+#kernel.unprivileged_userns_clone=0
+
+'
+expect_pass "without --tldr, devsec's 1 alone passes past the comments" true 1 1 "$ubuntu$old_devsec$old_sysctl_conf"
+expect_refused "without --tldr, a second file still fails" true 1 1 "$ubuntu$old_devsec# /etc/sysctl.d/99 local.conf
+kernel.unprivileged_userns_clone=1
+"
+rm "$work/old-systemd"
+
 # A declared port with nothing behind it yet, such as 443 before a server's
 # proxy runs, is closed, not exposed. Only a port that answers undeclared is.
 section "the scan fails only on a port that answers undeclared"

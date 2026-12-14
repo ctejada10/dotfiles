@@ -34,6 +34,63 @@
     fail_msg: "systemctl is-enabled ssh ssh.socket printed {{ ssh_units.stdout_lines }}, not enabled and masked."
     quiet: true
 
+# The OS role sets unprivileged user namespaces in devsec's 90-dev-sec.conf,
+# off unless the host sets unprivileged_userns. systemd-sysctl loads every
+# sysctl.d file at boot and the last by name wins, so another file setting it
+# would change it at the next boot. devsec's file is its only owner. --tldr
+# (systemd 255 and later) leaves out the files' comments; older systemd, as on
+# Debian 12, prints them, so only a line that is a sysctl file's path counts as
+# one. Each line is the key, the file and the value it sets; systemd also takes
+# "-", "- " and "/" in a key.
+- name: Read which sysctl files set unprivileged user namespaces
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    { /usr/lib/systemd/systemd-sysctl --cat-config --tldr 2>/dev/null || /usr/lib/systemd/systemd-sysctl --cat-config; } | awk -F= '
+    /^# \/(etc|run|usr\/local\/lib|usr\/lib|lib)\/sysctl\.(conf|d\/.+)$/ { file = substr($0, 3); next }
+    /^[[:space:]]*[#;]/ { next }
+    { k = $1; gsub(/[[:space:]]/, "", k); sub(/^-/, "", k); gsub(/\//, ".", k); v = $2; gsub(/[[:space:]]/, "", v) }
+    k == "kernel.unprivileged_userns_clone" { print "clone " file " " v }
+    k == "kernel.apparmor_restrict_unprivileged_userns" { print "apparmor " file " " v }'
+  args:
+    executable: /bin/bash
+  register: userns_sysctl
+  changed_when: false
+
+- name: Read whether unprivileged user namespaces are on now
+  ansible.builtin.command: cat /proc/sys/kernel/unprivileged_userns_clone
+  register: userns_now
+  changed_when: false
+  failed_when: false
+
+- name: Read whether AppArmor still restricts them
+  ansible.builtin.command: cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+  register: userns_apparmor
+  changed_when: false
+  failed_when: false
+
+# A kernel without the setting has no file in /proc, which is fine where the
+# host wants them off. Where it wants them on, AppArmor's restriction stays on,
+# now and at boot, so only a profile that grants user namespaces, such as
+# morwen-kernel, gets one. With no file setting it, the kernel's own 1 holds.
+- name: Check that devsec alone sets unprivileged user namespaces, as the host wants
+  ansible.builtin.assert:
+    that:
+      - userns_files == ["/etc/sysctl.d/90-dev-sec.conf " ~ userns_wanted]
+      - userns_now.stdout == userns_wanted or (userns_wanted == "0" and "No such file" in userns_now.stderr)
+      - userns_wanted == "0" or (userns_apparmor.stdout == "1" and userns_apparmor_boot == "1")
+    fail_msg: >-
+      kernel.unprivileged_userns_clone should be {{ userns_wanted }}, set in
+      /etc/sysctl.d/90-dev-sec.conf alone, and where it is 1,
+      kernel.apparmor_restrict_unprivileged_userns should be 1, now and at boot. The sysctl
+      files set {{ userns_sysctl.stdout_lines }}; /proc has {{ userns_now.stdout or 'nothing' }},
+      and AppArmor's restriction {{ userns_apparmor.stdout or 'nothing' }}.
+      Remove the setting from any other file, then run again.
+    quiet: true
+  vars:
+    userns_wanted: "{{ '1' if unprivileged_userns | default(false) | bool else '0' }}"
+    userns_files: "{{ userns_sysctl.stdout_lines | select('match', '^clone ') | map('regex_replace', '^clone ', '') | list }}"
+    userns_apparmor_boot: "{{ (['1'] + userns_sysctl.stdout_lines | select('match', '^apparmor ') | map('regex_replace', '^.* ', '') | list) | last }}"
+
 - name: Read where Samba listens
   ansible.builtin.command: ss -Hltn "( sport = :445 or sport = :139 )"
   register: samba_sockets
