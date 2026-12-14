@@ -74,10 +74,10 @@ listed_in() {
     if (a == "" || index(a, " [") == 1 || index(a, " - ") == 1) { found = 1; exit } }
     END { exit !found }' "$registry" 2>/dev/null
 }
-# An entry added to a last line with no newline would join it.
-[ ! -s "$registry" ] || [ -z "$(tail -c 1 "$registry")" ] || echo >>"$registry"
 {{- range $dir, $slug := $repos }}
 if ! listed_in {{ $dir | squote }}; then
+  # An entry added to a last line with no newline would join it.
+  [ ! -s "$registry" ] || [ -z "$(tail -c 1 "$registry")" ] || echo >>"$registry"
   printf '%s\n' {{ printf "- %s [%s] - %s" $dir $.firstmate.mode $slug | squote }}" (added $(date +%F))" >>"$registry"
   added="$added {{ $dir }}"
 fi

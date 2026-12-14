@@ -45,6 +45,9 @@ case \$(cat "$SANDBOX/mode" 2>/dev/null) in
     echo "2026-12-14T04:00:00-0500 KEEP    $H/worktrees/morwen/base | T3's state is unknown (t3 failed), idle 3d" >>"\$log"
     echo "2026-12-14T04:00:00-0500 DONE    removed=0 kept=1 failed=0 left_to_tools=0 attention=1 dry_run=0" >>"\$log"
     echo "holds | T3's state is unknown (t3 failed), so nothing is removed; check t3 service status" >"\$att" ;;
+  denied)
+    echo "2026-12-14T04:00:00-0500 DONE    removed=0 kept=1 failed=0 left_to_tools=0 attention=1 dry_run=0" >>"\$log"
+    echo "holds | pending steps in 1 path(s) under ~/agent-drafts can't be read, so they hold nothing (first: x); check the permissions there" >"\$att" ;;
   title) echo "2026-12-14T04:00:00-0500 KEEP    $H/worktrees/morwen/base | open T3 thread \"Mark it DONE today\" holds it" >>"\$log" ;;
   locked) echo "2026-12-14T04:00:00-0500 SKIP    another run holds the lock" >>"\$log" ;;
   *) echo "2026-12-14T04:00:00-0500 DONE    removed=3 kept=1 failed=0 left_to_tools=0 attention=0 dry_run=0" >>"\$log" ;;
@@ -84,16 +87,33 @@ out=$(run)
 [ ! -s "$SANDBOX/calls" ] && pass "nor while ~/src/morwen is a link to one of the old copies" || fail "nor while ~/src/morwen is a link to one of the old copies" "$out"
 rm "$H/src/morwen"
 rm -rf "$H/worktrees/morwen/base/.git"
+GIT_CONFIG_GLOBAL=/dev/null git init -q "$H/src"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$H/src" -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
+git -C "$H/src" remote add origin https://github.com/ctejada10/morwen.git
+mkdir -p "$H/src/morwen"
+out=$(run)
+[ ! -s "$SANDBOX/calls" ] && pass "nor while ~/src/morwen is a folder in some other checkout" || fail "nor while ~/src/morwen is a folder in some other checkout" "$out"
+rm -rf "$H/src/.git" "$H/src/morwen"
 
 section "a sweep that doesn't finish"
 clone morwen https://github.com/ctejada10/morwen.git
-for m in fail locked unknown title; do
+for m in fail locked unknown denied title; do
   echo "$m" >"$SANDBOX/mode"
   out=$(run)
   [ "$(calls morwen)" = 1 ] && [ ! -e "$marker-morwen" ] && grep -q "next apply tries again" <<< "$out" \
     && pass "$m: tried, no marker, and says the next apply tries again" \
     || fail "$m: tried, no marker, and says the next apply tries again" "$out"
 done
+
+section "a retry once agents work there"
+echo locked >"$SANDBOX/mode"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$H/src/morwen" worktree add -q "$H/worktrees/morwen/new-work" 2>/dev/null
+out=$(run)
+[ ! -s "$SANDBOX/calls" ] && [ -e "$marker-morwen" ] && grep -q "daily job's 14 days" <<< "$out" \
+  && pass "leaves the folder to the daily job once ~/src/morwen has worktrees in it" \
+  || fail "leaves the folder to the daily job once ~/src/morwen has worktrees in it" "$out"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$H/src/morwen" worktree remove "$H/worktrees/morwen/new-work"
+rm "$marker-morwen"
 
 section "the sweep"
 echo ok >"$SANDBOX/mode"

@@ -62,6 +62,11 @@ out=$(run)
   && pass "ends a last line that has no newline before adding" || fail "ends a last line that has no newline before adding" "$(cat "$reg")"
 [ "$(grep -c '^- hurin ' "$reg")" = 1 ] && grep -q '^- morwen \[direct-PR\] ' "$reg" \
   && pass "counts a line with no mode as listed, as FirstMate does" || fail "counts a line with no mode as listed, as FirstMate does" "$(cat "$reg")"
+printf '%s' "$(cat "$reg")" >"$reg"
+before=$(md5 -q "$reg")
+out=$(run)
+[ "$(md5 -q "$reg")" = "$before" ] \
+  && pass "leaves a full registry with no final newline as it is" || fail "leaves a full registry with no final newline as it is" "$(tail -c 80 "$reg" | od -c | tail -n 3)"
 rm -rf "$SANDBOX"
 
 summary

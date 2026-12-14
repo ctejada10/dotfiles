@@ -29,14 +29,25 @@ for repo in morwen manwe; do
   # Only a working clone of the same repo stands in for the old copies, and
   # not one that is, or lives in, one of them.
   real=$(cd -P "$HOME/src/$repo" 2>/dev/null && pwd -P)
-  case $real in "$(cd -P "$old" && pwd -P)"/*) real="" ;; esac
+  old_real=$(cd -P "$old" && pwd -P)
+  case $real in "$old_real" | "$old_real"/*) real="" ;; esac
   if [ -L "$HOME/src/$repo" ] || [ -z "$real" ] ||
+    [ "$(git -C "$real" rev-parse --show-toplevel 2>/dev/null)" != "$real" ] ||
     [ "$(git -C "$real" remote get-url origin 2>/dev/null)" != "https://github.com/ctejada10/$repo.git" ] ||
     ! git -C "$real" rev-parse -q --verify HEAD >/dev/null 2>&1; then
     warn "$HOME/src/$repo isn't a clone of ctejada10/$repo yet, so the old copies in $old stay; the next apply tries again"
     continue
   fi
   mkdir -p "$logs" "$state"
+  # A worktree of the new clone there means agents already work in that
+  # folder, so a sweep at one day would reach their work: leave the rest to
+  # the daily job.
+  if git -C "$real" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' |
+    grep -q -F -e "$old/" -e "$old_real/"; then
+    touch "$marker"
+    warn "$HOME/src/$repo already has worktrees in $old, so the old copies there are left to the daily job's 14 days"
+    continue
+  fi
   log="$logs/retire-$repo.log"
   # Its own attention file, since worktree-ttl rewrites the one it is given.
   attention="$logs/retire-$repo.txt"
@@ -51,10 +62,10 @@ for repo in morwen manwe; do
     warn "the sweep of $old didn't finish (exit $status); see $log. The next apply tries again"
     continue
   fi
-  # It kept everything because it couldn't tell what holds them (T3 down, or
-  # pending steps unreadable): that sweep doesn't count.
-  if grep -q '^holds | .*so nothing is removed' "$attention" 2>/dev/null; then
-    warn "the sweep of $old couldn't tell what holds the copies, so it kept them all; see $attention. The next apply tries again"
+  # It couldn't read everything that may hold a copy (T3, or some pending
+  # steps): that sweep doesn't count.
+  if grep -q '^holds | ' "$attention" 2>/dev/null; then
+    warn "the sweep of $old couldn't read everything that may hold the copies; see $attention. The next apply tries again"
     continue
   fi
   touch "$marker"
