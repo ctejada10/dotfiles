@@ -436,7 +436,7 @@ At the mini's screen, open `http://localhost:3773`. The wizard checks for
 Claude Code and Codex and offers to import projects.
 
 - Import the agent repos from `~/src`: hurin, rivendell, scripts, cad-a11y,
-  readme, arwen and faramir.
+  readme, arwen, faramir, morwen and manwe.
 - Leave out the vault and `tilde`.
 - The dotfiles repo at `~/.local/share/chezmoi` is the mini's live config.
   Import it only if every thread there starts in a new worktree.
