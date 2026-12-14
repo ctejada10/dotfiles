@@ -68,8 +68,16 @@ done
 # Without it, its first session would rebuild one from whatever is in projects.
 registry="$home/data/projects.md"
 added=""
+# Listed as FirstMate reads it: "- <name>", then the end, " [" or " - ".
+listed_in() {
+  awk -v n="$1" 'index($0, "- " n) == 1 { a = substr($0, length(n) + 3)
+    if (a == "" || index(a, " [") == 1 || index(a, " - ") == 1) { found = 1; exit } }
+    END { exit !found }' "$registry" 2>/dev/null
+}
+# An entry added to a last line with no newline would join it.
+[ ! -s "$registry" ] || [ -z "$(tail -c 1 "$registry")" ] || echo >>"$registry"
 {{- range $dir, $slug := $repos }}
-if ! grep -q {{ printf "^- %s \\[" $dir | squote }} "$registry" 2>/dev/null; then
+if ! listed_in {{ $dir | squote }}; then
   printf '%s\n' {{ printf "- %s [%s] - %s" $dir $.firstmate.mode $slug | squote }}" (added $(date +%F))" >>"$registry"
   added="$added {{ $dir }}"
 fi

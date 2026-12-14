@@ -54,6 +54,14 @@ after=$(cat "$reg")
 out=$(run)
 [ "$(cat "$reg")" = "$after" ] && ! grep -q "added to" <<< "$out" \
   && pass "changes nothing on the next apply" || fail "changes nothing on the next apply" "$out"
+
+section "registries FirstMate wrote by hand"
+printf '%s' "- hurin - ctejada10/hurin (added 2026-10-27)" >"$reg"
+out=$(run)
+[ "$(head -n 1 "$reg")" = "- hurin - ctejada10/hurin (added 2026-10-27)" ] \
+  && pass "ends a last line that has no newline before adding" || fail "ends a last line that has no newline before adding" "$(cat "$reg")"
+[ "$(grep -c '^- hurin ' "$reg")" = 1 ] && grep -q '^- morwen \[direct-PR\] ' "$reg" \
+  && pass "counts a line with no mode as listed, as FirstMate does" || fail "counts a line with no mode as listed, as FirstMate does" "$(cat "$reg")"
 rm -rf "$SANDBOX"
 
 summary

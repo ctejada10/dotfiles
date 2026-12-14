@@ -21,33 +21,47 @@ sandbox laptop
   && pass "renders to nothing on the laptop" || fail "renders to nothing on the laptop"
 rm -rf "$SANDBOX"
 
-sandbox agent-mini
-script="$SANDBOX/retire.sh"
-cz execute-template < "$src" > "$script"
-H="$SANDBOX/home"
-mkdir -p "$H/.local/bin" "$H/worktrees/morwen/base" "$H/worktrees/manwe/main" "$H/src"
-# The stand-in: records its arguments, then behaves as $SANDBOX/mode says.
-cat > "$H/.local/bin/worktree-ttl" <<STUB
+# A fake mini whose worktree-ttl is a stand-in that records its arguments,
+# then behaves as $SANDBOX/mode says.
+fresh() {
+  sandbox agent-mini
+  script="$SANDBOX/retire.sh"
+  cz execute-template < "$src" > "$script"
+  H="$SANDBOX/home"
+  mkdir -p "$H/.local/bin" "$H/worktrees/morwen/base" "$H/worktrees/manwe/main" "$H/src"
+  # The stand-in: records its arguments, then behaves as $SANDBOX/mode says.
+  cat > "$H/.local/bin/worktree-ttl" <<STUB
 #!/bin/bash
 printf '%s\n' "\$*" >>"$SANDBOX/calls"
-log=""; prev=""
-for a in "\$@"; do [ "\$prev" = --log ] && log=\$a; prev=\$a; done
+log=""; att=""; prev=""
+for a in "\$@"; do
+  [ "\$prev" = --log ] && log=\$a
+  [ "\$prev" = --attention-file ] && att=\$a
+  prev=\$a
+done
 case \$(cat "$SANDBOX/mode" 2>/dev/null) in
   fail) exit 1 ;;
+  unknown)
+    echo "2026-12-14T04:00:00-0500 KEEP    $H/worktrees/morwen/base | T3's state is unknown (t3 failed), idle 3d" >>"\$log"
+    echo "2026-12-14T04:00:00-0500 DONE    removed=0 kept=1 failed=0 left_to_tools=0 attention=1 dry_run=0" >>"\$log"
+    echo "holds | T3's state is unknown (t3 failed), so nothing is removed; check t3 service status" >"\$att" ;;
+  title) echo "2026-12-14T04:00:00-0500 KEEP    $H/worktrees/morwen/base | open T3 thread \"Mark it DONE today\" holds it" >>"\$log" ;;
   locked) echo "2026-12-14T04:00:00-0500 SKIP    another run holds the lock" >>"\$log" ;;
   *) echo "2026-12-14T04:00:00-0500 DONE    removed=3 kept=1 failed=0 left_to_tools=0 attention=0 dry_run=0" >>"\$log" ;;
 esac
 exit 0
 STUB
-chmod +x "$H/.local/bin/worktree-ttl"
-clone() { # dir origin
-  GIT_CONFIG_GLOBAL=/dev/null git init -q "$H/src/$1"
-  GIT_CONFIG_GLOBAL=/dev/null git -C "$H/src/$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
-  git -C "$H/src/$1" remote add origin "$2"
+  chmod +x "$H/.local/bin/worktree-ttl"
+  clone() { # dir origin
+    GIT_CONFIG_GLOBAL=/dev/null git init -q "$H/src/$1"
+    GIT_CONFIG_GLOBAL=/dev/null git -C "$H/src/$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
+    git -C "$H/src/$1" remote add origin "$2"
+  }
+  run() { : >"$SANDBOX/calls"; HOME="$H" XDG_STATE_HOME="$H/.local/state" GIT_CONFIG_GLOBAL=/dev/null bash "$script" </dev/null 2>&1; }
+  calls() { grep -c "worktrees/$1 " "$SANDBOX/calls"; }
+  marker="$H/.local/state/dotfiles/worktree-clones-retired"
 }
-run() { : >"$SANDBOX/calls"; HOME="$H" XDG_STATE_HOME="$H/.local/state" GIT_CONFIG_GLOBAL=/dev/null bash "$script" </dev/null 2>&1; }
-calls() { grep -c "worktrees/$1 " "$SANDBOX/calls"; }
-marker="$H/.local/state/dotfiles/worktree-clones-retired"
+fresh
 
 section "before the clones in ~/src"
 out=$(run)
@@ -62,13 +76,21 @@ clone morwen https://github.com/someone/else.git
 out=$(run)
 [ ! -s "$SANDBOX/calls" ] && pass "nor while ~/src/morwen is another repo" || fail "nor while ~/src/morwen is another repo" "$out"
 rm -rf "$H/src/morwen"
+ln -s "$H/worktrees/morwen/base" "$H/src/morwen"
+GIT_CONFIG_GLOBAL=/dev/null git init -q "$H/worktrees/morwen/base"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$H/worktrees/morwen/base" -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
+git -C "$H/worktrees/morwen/base" remote add origin https://github.com/ctejada10/morwen.git
+out=$(run)
+[ ! -s "$SANDBOX/calls" ] && pass "nor while ~/src/morwen is a link to one of the old copies" || fail "nor while ~/src/morwen is a link to one of the old copies" "$out"
+rm "$H/src/morwen"
+rm -rf "$H/worktrees/morwen/base/.git"
 
 section "a sweep that doesn't finish"
 clone morwen https://github.com/ctejada10/morwen.git
-for m in fail locked; do
+for m in fail locked unknown title; do
   echo "$m" >"$SANDBOX/mode"
   out=$(run)
-  [ "$(calls morwen)" = 1 ] && [ ! -e "$marker-morwen" ] && grep -q "didn't finish" <<< "$out" \
+  [ "$(calls morwen)" = 1 ] && [ ! -e "$marker-morwen" ] && grep -q "next apply tries again" <<< "$out" \
     && pass "$m: tried, no marker, and says the next apply tries again" \
     || fail "$m: tried, no marker, and says the next apply tries again" "$out"
 done
@@ -83,7 +105,22 @@ grep -q -- "--root $H/worktrees/morwen --ttl-days 1 --keep-branches" "$SANDBOX/c
 [ "$(calls manwe)" = 0 ] && [ ! -e "$marker-manwe" ] \
   && pass "leaves manwe until its clone is there" || fail "leaves manwe until its clone is there"
 
+section "no old copies"
+rm -rf "$H/worktrees/manwe"
+out=$(run)
+[ -e "$marker-manwe" ] && [ ! -s "$SANDBOX/calls" ] \
+  && pass "marks a repo with no folder in ~/worktrees done without a sweep" || fail "marks a repo with no folder in ~/worktrees done without a sweep" "$out"
+mkdir -p "$H/worktrees/manwe/later"
+clone manwe https://github.com/ctejada10/manwe.git
+out=$(run)
+[ ! -s "$SANDBOX/calls" ] \
+  && pass "so worktrees made there later are never swept at one day" || fail "so worktrees made there later are never swept at one day" "$(cat "$SANDBOX/calls")"
+rm -rf "$SANDBOX"
+
 section "later applies"
+fresh
+clone morwen https://github.com/ctejada10/morwen.git
+out=$(run)
 clone manwe https://github.com/ctejada10/manwe.git
 out=$(run)
 [ "$(calls morwen)" = 0 ] && [ "$(calls manwe)" = 1 ] && [ -e "$marker-manwe" ] \
