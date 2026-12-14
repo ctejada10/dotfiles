@@ -1,0 +1,35 @@
+{{- if .isAgent -}}
+#!/bin/bash
+# morwen and manwe began as clones in ~/worktrees/<repo>, one per piece of
+# work, before they joined the agent-mini repos. Now that each has its clone
+# in ~/src, this retires the old copies with worktree-ttl, the daily job's
+# own checks at a one-day TTL instead of fourteen: a worktree or clone goes
+# only when its work is on GitHub and no open T3 thread or pending cd step
+# holds it, and a clone goes to the Trash. What it keeps stays, and the daily
+# job looks at it again.
+
+set -uo pipefail
+SCRIPT=retire-worktree-clones
+{{ template "script-lib.sh" . }}
+
+logs="$HOME/Library/Logs/worktree-ttl"
+for repo in morwen manwe; do
+  old="$HOME/worktrees/$repo"
+  [ -d "$old" ] || continue
+  if [ ! -d "$HOME/src/$repo/.git" ]; then
+    warn "~/src/$repo isn't cloned yet, so the old copies in ~/worktrees/$repo stay"
+    continue
+  fi
+  # Its own attention file: worktree-ttl rewrites the one it is given, and
+  # the daily job's must keep what that run found.
+  attention="$logs/retire-$repo.txt"
+  "$HOME/.local/bin/worktree-ttl" --root "$old" --ttl-days 1 --attention-file "$attention" >/dev/null 2>&1
+  left=$(find "$old" -mindepth 1 -maxdepth 3 -name .git 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$left" = 0 ]; then
+    say "retired the old copies in ~/worktrees/$repo"
+  else
+    warn "$left old copies in ~/worktrees/$repo still hold work or a thread; see $logs/worktree-ttl.log and $attention"
+  fi
+done
+exit 0
+{{ end -}}
