@@ -38,13 +38,14 @@
 # off unless the host sets unprivileged_userns. systemd-sysctl loads every
 # sysctl.d file at boot and the last by name wins, so another file setting it
 # would change it at the next boot. devsec's file is its only owner. Each line
-# is a file and the value it sets; systemd also takes - and / in the key.
+# is a file and the value it sets: a header is a sysctl file's bare path, and
+# systemd also takes "-", "- " and "/" in the key.
 - name: Read which sysctl files set unprivileged user namespaces
   ansible.builtin.shell: >-
     set -o pipefail;
-    systemd-analyze cat-config sysctl.d | awk -F= '
-    /^# \// { file = substr($0, 3) }
-    /^[[:space:]]*-?kernel[.\/]unprivileged_userns_clone[[:space:]]*=/ { v = $2; gsub(/[[:space:]]/, "", v); print file " " v }'
+    /usr/lib/systemd/systemd-sysctl --cat-config | awk -F= '
+    /^# \/(etc|run|usr\/local\/lib|usr\/lib|lib)\/sysctl\.(conf|d\/[^[:space:]]+)$/ { file = substr($0, 3) }
+    /^[[:space:]]*-?[[:space:]]*kernel[.\/]unprivileged_userns_clone[[:space:]]*=/ { v = $2; gsub(/[[:space:]]/, "", v); print file " " v }'
   args:
     executable: /bin/bash
   register: userns_sysctl
@@ -56,17 +57,30 @@
   changed_when: false
   failed_when: false
 
-# A kernel without the setting has no file in /proc, and nothing to check there.
+- name: Read whether AppArmor still restricts them
+  ansible.builtin.command: cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+  register: userns_apparmor
+  changed_when: false
+  failed_when: false
+
+# A kernel without the setting has no file in /proc, which is fine where the
+# host wants them off. Where it wants them on, AppArmor's restriction stays on,
+# so only a profile that grants user namespaces, such as morwen-kernel, gets one.
 - name: Check that devsec alone sets unprivileged user namespaces, as the host wants
   ansible.builtin.assert:
     that:
-      - userns_sysctl.stdout_lines == ["/etc/sysctl.d/90-dev-sec.conf " ~ (1 if unprivileged_userns | default(false) else 0)]
-      - userns_now.rc != 0 or userns_now.stdout == (1 if unprivileged_userns | default(false) else 0) | string
+      - userns_sysctl.stdout_lines == ["/etc/sysctl.d/90-dev-sec.conf " ~ userns_wanted]
+      - userns_now.stdout == userns_wanted or (userns_wanted == "0" and userns_now.rc != 0)
+      - userns_wanted == "0" or userns_apparmor.stdout == "1"
     fail_msg: >-
-      kernel.unprivileged_userns_clone should be {{ 1 if unprivileged_userns | default(false) else 0 }},
-      set in /etc/sysctl.d/90-dev-sec.conf alone. The sysctl files set {{ userns_sysctl.stdout_lines }},
-      and /proc has {{ userns_now.stdout | default('nothing') }}.
+      kernel.unprivileged_userns_clone should be {{ userns_wanted }}, set in
+      /etc/sysctl.d/90-dev-sec.conf alone, and where it is 1,
+      kernel.apparmor_restrict_unprivileged_userns should be 1. The sysctl files set {{ userns_sysctl.stdout_lines }}; /proc has
+      {{ userns_now.stdout or 'nothing' }}, and AppArmor's restriction {{ userns_apparmor.stdout or 'nothing' }}.
+      Remove the setting from any other file, then run again.
     quiet: true
+  vars:
+    userns_wanted: "{{ '1' if unprivileged_userns | default(false) | bool else '0' }}"
 
 - name: Read where Samba listens
   ansible.builtin.command: ss -Hltn "( sport = :445 or sport = :139 )"
