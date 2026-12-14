@@ -1308,6 +1308,11 @@ O="$T/t-own.out"; sweep
 says "$O" KEEP $OWN lon/d
 says "$O" WOULD oth/b pla/c own/old own/gone co/cl
 expect "$O" KEEP worktrees/own/a 'open T3 thread "Plan Hurin Tool Rewrite"'
+# A thread started over T3's MCP tools has an id like mcp:launch:<hash>.
+threads; thread mcp:launch:0a1b pown false "$(ago 3)" "Launched by MCP" "nothing named"
+O="$T/t-mcp.out"; sweep
+says "$O" KEEP $OWN lon/d
+expect "$O" KEEP worktrees/own/a 'open T3 thread "Launched by MCP"'
 threads; thread o2 pown false "$(ago 1)" Newer "nothing named"
 O="$T/t-newer.out"; sweep
 says "$O" WOULD $LANDED
