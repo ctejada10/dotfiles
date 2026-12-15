@@ -196,9 +196,11 @@ the hand steps out of the setup.
 
 ## Before the first run on taniquetil and Rivendell
 
-Read-only checks, each for something a replica couldn't show. taniquetil is the
-VPS that was called dor-lomin, with whatever its old install left; the new
-dor-lomin is a fresh server and needs none of these.
+Read-only checks, each for something a replica couldn't show, for a server
+with an old install under it. Manwë's taniquetil is a fresh VPS (see
+[A new taniquetil for Manwë](#a-new-taniquetil-for-manwë)), as the new
+dor-lomin was, and needs none of these: the lines about taniquetil below are
+about the VPS that was called dor-lomin, which Manwë no longer moves to.
 
 - `ssh -v -o PreferredAuthentications=publickey -p <port> ctejada@<address> true`
   logs in as the playbook does, with keys only: it offers the login key and
@@ -527,38 +529,38 @@ scrapes them all over the tailnet. UFW keeps 9100 off the internet; on
 taniquetil it also lets private addresses in, since Prometheus scrapes its own
 host from a Docker network.
 
-## Moving to taniquetil and a new dor-lomin
+## A new taniquetil for Manwë
 
-Manwë takes over the VPS that was dor-lomin, and Morwen moves to a new one that
-takes the name. Once, by hand, in this order:
+Manwë runs on a fresh VPS named taniquetil, set up as the new dor-lomin was.
+Its host file, `ansible/hosts/taniquetil.yml`, and its entry in `hosts.yaml`
+(port 6969) are already here. Once, by hand, in this order:
 
-1. DNS: point `dor-lomin.middlearth.io` at the new VPS and
-   `taniquetil.middlearth.io` at the old one. On the laptop, drop the old host
-   key lines (`ssh-keygen -R dor-lomin.middlearth.io` and
-   `ssh-keygen -R '[dor-lomin.middlearth.io]:6969'`), then `chezmoi apply` for
-   the new SSH config.
-2. Set up the new dor-lomin as [A new server](#a-new-server), with
-   `-e first_port=22`. Its host file authorizes no deploy key yet: give
-   Morwen's repo one, and its `VPS_HOST_KEY`, as in
-   [Moving a repo's deploy to the gate](#moving-a-repos-deploy-to-the-gate).
-3. Stop Morwen on the old VPS (`docker compose down`, never with `-v`), move
-   its data to the new one and start it there. Stop anything else still running
-   in Docker on the old VPS too: Docker publishes past UFW, so the run there
-   fails while a container still holds 80 or 443.
-4. In 1Password's Private vault, make "SSH Key - Manwe Deploy" (as in
+1. In 1Password's Private vault, make "SSH Key - Manwe Deploy" (as in
    [step 2](#moving-a-repos-deploy-to-the-gate) of moving a deploy) and
    "Service Account - Manwe Deploy", the token of a read-only service account
-   for Manwë's secrets in its `credential` field. The run reads both on the
-   laptop and stops without them.
-5. `ssh taniquetil` once and check the host key, which the laptop knows only by
-   the old name. Then, after the
-   [checks](#before-the-first-run-on-taniquetil-and-rivendell), run
-   `uv run ansible-playbook site.yml -e target=taniquetil -K`, add the read key
-   it prints to ctejada10/manwe and run it again. If this repo was already set
-   up there as dor-lomin, run `chezmoi init --prompt` there with the new name.
-6. `sudo tailscale up` on taniquetil and the new dor-lomin, and add
-   taniquetil's grant to the
-   [tailnet policy](setup-mini.md#the-tailscale-admin-console).
+   for the Manwe vault, in its `credential` field. The run reads both on the
+   laptop and stops without them. Keep one item per title (see
+   [Snags](#snags-from-the-new-dor-lomin)).
+2. Point `taniquetil.middlearth.io` at the new VPS, "DNS only". If the name
+   pointed at another machine before, drop its old host keys on the laptop:
+   `ssh-keygen -R taniquetil.middlearth.io` and
+   `ssh-keygen -R '[taniquetil.middlearth.io]:6969'`. Then `chezmoi apply`.
+3. Set it up as [A new server](#a-new-server), from step 1 (`bootstrap.yml`
+   when the provider takes no user-data), then
+   `uv run ansible-playbook site.yml -e target=taniquetil -e first_port=22 -K`.
+   Add the read key it prints to ctejada10/manwe as a read-only deploy key and
+   run it again, without `first_port`, until its last play shows the checkout
+   cloned. `--skip-tags scan` saves the long scan on runs in between.
+4. `sudo tailscale up` on taniquetil, and add its grant to the
+   [tailnet policy](setup-mini.md#the-tailscale-admin-console), so Prometheus
+   reaches :9100 on the other machines.
+5. Give ctejada10/manwe its `production` environment as in steps 3 to 5 of
+   [moving a deploy](#moving-a-repos-deploy-to-the-gate), with
+   "SSH Key - Manwe Deploy": `VPS_SSH_KEY`, and `VPS_HOST`, `VPS_PORT` (6969),
+   `VPS_USER` (`deploy`) and `VPS_HOST_KEY`, set to what the run printed.
+6. If the VPS that was called dor-lomin is still running, stop what runs there
+   (`docker compose down`, never with `-v`) and cancel it at its provider once
+   nothing on it is needed.
 
 ## Adding or renaming a server
 

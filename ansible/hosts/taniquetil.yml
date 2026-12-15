@@ -1,5 +1,6 @@
-# taniquetil: the VPS that runs Manwë. Its address, SSH port and user are in
-# home/.chezmoidata/hosts.yaml.
+# taniquetil: the VPS that runs Manwë, a fresh install set up as in
+# docs/setup-servers.md, "A new taniquetil for Manwë". Its address, SSH port
+# and user are in home/.chezmoidata/hosts.yaml.
 
 # Open to the internet besides SSH. The scan after each run fails when what
 # answers differs from this. Nothing: a Cloudflare Tunnel dials out, as on
@@ -10,11 +11,8 @@ public_ports: []
 # node_exporter from a Docker bridge, not over tailscale0.
 lan_ports:
   - { port: 9100, proto: tcp, comment: node exporter from docker }
-# Rules to delete from UFW, matched as they were added: Morwen's Caddy had 80
-# and 443 while it ran here.
-ufw_remove:
-  - { port: "80", proto: tcp }
-  - { port: "443", proto: tcp }
+# Rules to delete from UFW, matched as they were added.
+ufw_remove: []
 
 docker: true
 # Publish to 127.0.0.1 unless a compose file names an address.
@@ -33,17 +31,17 @@ password_login: false
 deploy_repo: /home/deploy/manwe
 deploy_branch: main
 # The repo deploy fetches, which the run clones there once GitHub takes the
-# read key it prints. Morwen moved to dor-lomin, so its read key and alias are
-# retired. Manwë's containers need no folder in the checkout of their own.
+# read key it prints. Manwë's containers need no folder in the checkout of
+# their own.
 deploy_github_repo: ctejada10/manwe
 deploy_submodule_repos: []
-deploy_retired_repos: [ctejada10/morwen]
 deploy_owned_dirs: []
 # The key GitHub Actions deploys with, which can only ask the gate for a
 # deploy. The run reads its public half from 1Password on the laptop.
 deploy_public_key: ""
 deploy_public_key_ref: "op://Private/SSH Key - Manwe Deploy/public key"
-# Public halves of keys to take out of deploy's authorized_keys.
+# Public halves of keys to take out of deploy's authorized_keys. A fresh
+# install has no other key there.
 deploy_retired_keys: []
 # Manwë's scripts/deploy.sh reads its secrets from 1Password with this
 # read-only service account. The run reads its token from 1Password on the
