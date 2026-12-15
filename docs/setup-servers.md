@@ -535,25 +535,32 @@ Manwë runs on a fresh VPS named taniquetil, set up as the new dor-lomin was.
 Its host file, `ansible/hosts/taniquetil.yml`, and its entry in `hosts.yaml`
 (port 6969) are already here. Once, by hand, in this order:
 
-1. In 1Password's Private vault, make "SSH Key - Manwe Deploy" (as in
-   [step 2](#moving-a-repos-deploy-to-the-gate) of moving a deploy) and
+1. In 1Password's Private vault, make "SSH Key - Manwe Deploy" and
    "Service Account - Manwe Deploy", the token of a read-only service account
-   for the Manwe vault, in its `credential` field. The run reads both on the
-   laptop and stops without them. Keep one item per title (see
+   for the Manwe vault, in its `credential` field, as steps 1 and 2 of
+   [moving a deploy](#moving-a-repos-deploy-to-the-gate) do. The run reads both
+   on the laptop and stops without them. Keep one item per title (see
    [Snags](#snags-from-the-new-dor-lomin)).
-2. Point `taniquetil.middlearth.io` at the new VPS, "DNS only". If the name
-   pointed at another machine before, drop its old host keys on the laptop:
+2. Create the VPS. A provider that takes user-data gets `cloud-init.yml`'s
+   output now, as step 1 of [A new server](#a-new-server) says. Then point
+   `taniquetil.middlearth.io` at it, "DNS only". If the name pointed at another
+   machine before, drop its old host keys on the laptop:
    `ssh-keygen -R taniquetil.middlearth.io` and
    `ssh-keygen -R '[taniquetil.middlearth.io]:6969'`. Then `chezmoi apply`.
-3. Set it up as [A new server](#a-new-server), from step 1 (`bootstrap.yml`
-   when the provider takes no user-data), then
-   `uv run ansible-playbook site.yml -e target=taniquetil -e first_port=22 -K`.
-   Add the read key it prints to ctejada10/manwe as a read-only deploy key and
-   run it again, without `first_port`, until its last play shows the checkout
-   cloned. `--skip-tags scan` saves the long scan on runs in between.
-4. `sudo tailscale up` on taniquetil, and add its grant to the
-   [tailnet policy](setup-mini.md#the-tailscale-admin-console), so Prometheus
-   reaches :9100 on the other machines.
+3. Finish steps 1 and 3 of [A new server](#a-new-server) (`bootstrap.yml`
+   when the provider took no user-data). The first run has no `-K`, since
+   the admin user has no password yet and sudo needs none:
+   `uv run ansible-playbook site.yml -e target=taniquetil -e first_port=22`.
+   It ends by setting the sudo password, so every run after it drops
+   `first_port` and adds `-K`:
+   `uv run ansible-playbook site.yml -e target=taniquetil -K`. Add the read key
+   the first run prints to ctejada10/manwe as a read-only deploy key, and run
+   again until the last play says GitHub takes its read key and Git fetches it
+   through `github-manwe`; that run clones the checkout. `--skip-tags scan`
+   saves the long scan on runs in between.
+4. `sudo tailscale up` on taniquetil, turn off its key expiry and add its
+   grant in the [tailnet policy](setup-mini.md#the-tailscale-admin-console),
+   so Prometheus reaches :9100 on the other machines.
 5. Give ctejada10/manwe its `production` environment as in steps 3 to 5 of
    [moving a deploy](#moving-a-repos-deploy-to-the-gate), with
    "SSH Key - Manwe Deploy": `VPS_SSH_KEY`, and `VPS_HOST`, `VPS_PORT` (6969),
