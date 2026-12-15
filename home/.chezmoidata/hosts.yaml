@@ -1,6 +1,11 @@
-# The servers, by name. Both public names resolve straight to their servers,
-# and esgaroth has no public address, so it is reached over the tailnet. No IP
-# address belongs in this public repo. The ports are here because they are no
+# The servers, by name. dor-lomin's and taniquetil's public names resolve
+# straight to their servers, and esgaroth has no public address, so it is
+# reached over the tailnet. rivendell.middlearth.io is Cloudflare's tunnel for
+# Rivendell's web apps, so SSH reaches Rivendell at its IP. ipItem names the
+# 1Password item in Private whose ip field holds it; the Macs write it into ~/.ssh/config.local
+# (run_after_66-ssh-local), which the SSH config reads first, with a host key
+# alias so known_hosts still matches the name. No IP address belongs in this
+# public repo. The ports are here because they are no
 # secret: anyone who scans the names finds them, and key-only login is what
 # protects the servers.
 #
@@ -24,6 +29,7 @@ hosts:
     display: Rivendell
     address: rivendell.middlearth.io
     port: 69
+    ipItem: Rivendell
     user: ctejada
     deploy: true
   esgaroth:
