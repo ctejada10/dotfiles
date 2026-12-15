@@ -330,8 +330,12 @@
   gather_facts: false
   tags: [scan]
   tasks:
+    # The address SSH reaches, as ~/.ssh/config.local may set it: Rivendell's
+    # name leads to Cloudflare's tunnel, so nmap would scan Cloudflare.
     - name: Scan every TCP port on each public address
-      ansible.builtin.command: nmap -Pn -sT -p- --open -T4 -oG - {{ hostvars[item].ansible_host }}
+      ansible.builtin.command: nmap -Pn -sT -p- --open -T4 -oG - {{ address }}
+      vars:
+        address: "{{ lookup('ansible.builtin.pipe', 'ssh -G ' ~ (hostvars[item].ansible_host | quote)) | regex_search('(?m)^hostname (\\S+)$', '\\1') | first }}"
       loop: "{{ groups.servers | default([]) }}"
       when: not ((lookup('ansible.builtin.file', playbook_dir ~ '/hosts/' ~ item ~ '.yml') | from_yaml).ssh_tailnet_only | default(false))
       register: scans

@@ -124,7 +124,10 @@ the hand steps out of the setup.
   `bootstrap.yml` as step 1 of [A new server](#a-new-server) says (#109).
 - Cloudflare's DNS record was proxied at first, so the name led to
   Cloudflare's address, not the server's, and SSH by name never reached it.
-  A server's record is "DNS only".
+  A server's record is "DNS only", except Rivendell's, which is Cloudflare's
+  tunnel for its web apps: the Macs reach Rivendell at the IP that
+  `run_after_66-ssh-local` writes into `~/.ssh/config.local` from 1Password,
+  and the scan follows the address SSH resolves.
 - Two 1Password items with the same title make `op read` refuse to choose.
   Keep one item per title; archiving the extra isn't enough for a service
   account (below).

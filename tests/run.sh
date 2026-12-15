@@ -52,6 +52,7 @@ run tests/zsh-baseline.sh
 run tests/ssh-completion.sh
 run tests/finder-view.sh
 run tests/downloads-links.sh
+run tests/ssh-local.sh
 run tests/retire-worktree-clones.sh
 run tests/firstmate.sh
 
