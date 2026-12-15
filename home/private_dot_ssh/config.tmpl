@@ -6,6 +6,12 @@
 Include ~/.colima/ssh_config
 {{- end }}
 {{- if has .role (list "laptop" "agent-mini") }}
+
+# This machine's own lines, kept out of this public repo, such as the IP a
+# server is reached at when its public name points at Cloudflare's tunnel
+# (rivendell.middlearth.io). Being first, its values win. ssh skips an
+# Include that isn't there.
+Include ~/.ssh/config.local
 {{-   range $name, $host := .hosts }}
 
 {{/* The address too: the playbook connects by it, and without a match there

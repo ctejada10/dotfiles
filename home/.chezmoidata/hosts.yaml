@@ -1,5 +1,14 @@
-# The servers, by name. Both public names resolve straight to their servers,
-# and esgaroth has no public address, so it is reached over the tailnet. No IP
+# The servers, by name. dor-lomin's and taniquetil's public names resolve
+# straight to their servers, and esgaroth has no public address, so it is
+# reached over the tailnet. rivendell.middlearth.io is Cloudflare's tunnel for
+# Rivendell's web apps, so SSH reaches Rivendell at its IP, which each machine
+# keeps in ~/.ssh/config.local, never here:
+#
+#   Host rivendell rivendell.middlearth.io
+#     HostName <Rivendell's IP>
+#     HostKeyAlias [rivendell.middlearth.io]:69
+#
+# The alias keeps the host key known_hosts already holds under the name. No IP
 # address belongs in this public repo. The ports are here because they are no
 # secret: anyone who scans the names finds them, and key-only login is what
 # protects the servers.

@@ -176,6 +176,13 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
     grep -qxF "$want" <<< "$config" && pass "$name's Host line matches what the playbook connects to" \
       || fail "$name's Host line matches what the playbook connects to" "$(grep "^Host $name" <<< "$config")"
   done <<< "$pairs"
+  # A server whose public name fronts Cloudflare (rivendell) is reached by the
+  # address in ~/.ssh/config.local, which comes before every generated Host.
+  first_host=$(grep -n '^Host ' <<< "$config" | head -n 1 | cut -d: -f1)
+  local_at=$(grep -nxF 'Include ~/.ssh/config.local' <<< "$config" | head -n 1 | cut -d: -f1)
+  [ -n "$local_at" ] && [ -n "$first_host" ] && [ "$local_at" -lt "$first_host" ] \
+    && pass "the laptop reads ~/.ssh/config.local before its servers" \
+    || fail "the laptop reads ~/.ssh/config.local before its servers" "$(head -n 12 <<< "$config")"
 
   # The drop-in's list, run with a stand-in ssh that knows what Ubuntu
   # 24.04's OpenSSH 9.6 knows: no ML-KEM, and sntrup only by its old name.
