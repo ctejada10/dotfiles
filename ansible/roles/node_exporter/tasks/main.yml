@@ -1,0 +1,49 @@
+# This server's metrics on :9100, for Prometheus on taniquetil, which scrapes
+# it over the tailnet. It listens on every address: UFW denies 9100 from
+# outside and allows it on tailscale0, so the role runs after the firewall
+# role has turned UFW on. ARGS is the package's own empty one, so a
+# --web.listen-address set by hand goes; bound to the tailnet address,
+# node_exporter would fail at a boot where it starts before tailscaled has that
+# address. hosts.yaml's nodeExporterOptOut removes it.
+
+- name: Install node_exporter, or remove it where hosts.yaml opts out
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: "{{ 'present' if node_exporter | bool else 'absent' }}"
+    purge: true
+    lock_timeout: 300
+  register: node_exporter_package
+
+# Whole, so no line of a hand setup survives.
+- name: Let node_exporter listen on its default address
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-node-exporter
+    content: |
+      # Written by the dotfiles playbook's node_exporter role. Empty: it listens
+      # on every address, and UFW keeps 9100 to the tailnet.
+      ARGS=""
+    mode: "0644"
+  register: node_exporter_args
+  when: node_exporter | bool
+
+# A run that wrote the file and stopped before the restart leaves the old
+# address bound, so the next run restarts on what listens, not only on a change.
+- name: Read where node_exporter listens now
+  ansible.builtin.command: ss -Hltn "sport = :9100"
+  register: node_exporter_listening
+  changed_when: false
+  check_mode: false
+  when: node_exporter | bool
+
+# --check on a server without the package yet: the unit isn't there to ask
+# about, and the systemd module fails on a unit it can't find.
+- name: Run node_exporter at boot, restarted when its arguments change
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    enabled: true
+    state: "{{ 'restarted' if node_exporter_args is changed or not everywhere else 'started' }}"
+  vars:
+    everywhere: "{{ node_exporter_listening.stdout_lines | map('split') | map(attribute=3) | select('match', '^(\\*|0\\.0\\.0\\.0|\\[::\\]):9100$') | list | length > 0 }}"
+  when:
+    - node_exporter | bool
+    - not (ansible_check_mode and node_exporter_package is changed)

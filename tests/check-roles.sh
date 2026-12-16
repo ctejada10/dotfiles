@@ -607,16 +607,45 @@ if [ "$(uname)" = Darwin ]; then
     && pass "puts cargo's bin folder and Homebrew's on PATH" || fail "puts cargo's bin folder and Homebrew's on PATH" "$p"
 fi
 
-section "node_exporter on both Macs"
+# Prometheus on taniquetil finds every machine on the tailnet and scrapes its
+# :9100, so every role runs node_exporter: the macOS roles through the
+# LaunchAgent below, server through the playbook (tests/ansible.sh), and ci
+# is no machine. A role the template adds is in neither until it gets one.
+section "node_exporter on every Mac"
+tmpl="$REPO/home/.chezmoi.toml.tmpl"
+all_roles=$(sed -n 's/^{{- \$roles := list \(.*\) -}}$/\1/p' "$tmpl" | tr -d '"')
+mac_roles=$(sed -n 's/^{{- if and (has \$role (list \(.*\))) (ne \$os "darwin") -}}$/\1/p' "$tmpl" | tr -d '"')
+[ -n "$all_roles" ] && [ -n "$mac_roles" ] \
+  && pass "reads the roles and the macOS roles from the template" || fail "reads the roles and the macOS roles from the template" "roles=$all_roles macOS=$mac_roles"
+for role in $all_roles; do
+  case " $mac_roles server ci " in
+    *" $role "*) pass "role $role has node_exporter, or is ci" ;;
+    *) fail "role $role has node_exporter, or is ci" "give it node_exporter on :9100 for the tailnet only, then list it here" ;;
+  esac
+done
+awk '/^if role ==/ {exit} 1' "$REPO/Brewfile" | grep -qx 'brew "node_exporter"' \
+  && pass "the Brewfile installs node_exporter on every Mac" || fail "the Brewfile installs node_exporter on every Mac"
 if [ "$(uname)" = Darwin ]; then
-  awk '/^if role ==/ {exit} 1' "$REPO/Brewfile" | grep -qx 'brew "node_exporter"' \
-    && pass "the Brewfile installs node_exporter on both Macs" || fail "the Brewfile installs node_exporter on both Macs"
-  for role in laptop agent-mini; do
+  for role in $mac_roles; do
     sandbox "$role" >/dev/null 2>&1
+    # A Mac hosts.yaml opts out has neither the LaunchAgent nor the serve, and
+    # an apply removes a LaunchAgent an earlier one left.
+    optout=(--override-data "{\"nodeExporterOptOut\":[\"test-$role\"]}")
+    out=$(cz "${optout[@]}" cat "$SANDBOX/home/Library/LaunchAgents/com.carlosetejada.node-exporter.plist" 2>/dev/null)
+    removes=$(cz "${optout[@]}" execute-template < "$REPO/home/.chezmoiremove" 2>/dev/null)
+    loader=$(cz "${optout[@]}" execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl" 2>/dev/null)
+    script=$(cz "${optout[@]}" execute-template < "$REPO/home/.chezmoiscripts/run_after_65-tailscale-serve.sh.tmpl" 2>/dev/null)
+    [ -z "$out" ] && [ -z "$script" ] && ! grep -q node-exporter <<< "$loader" \
+      && grep -qx 'Library/LaunchAgents/com.carlosetejada.node-exporter.plist' <<< "$removes" \
+      && pass "$role leaves it out when hosts.yaml opts the Mac out" \
+      || fail "$role leaves it out when hosts.yaml opts the Mac out" "plist=${out:0:40} removes=$removes $(grep -E '^(jobs=|load )' <<< "$loader") serve=${script:0:40}"
+    grep -q node-exporter <<< "$(cz execute-template < "$REPO/home/.chezmoiremove" 2>/dev/null)" \
+      && fail "$role keeps its LaunchAgent while not opted out" || pass "$role keeps its LaunchAgent while not opted out"
     plist=$(cz cat "$SANDBOX/home/Library/LaunchAgents/com.carlosetejada.node-exporter.plist" 2>/dev/null)
     loader=$(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl" 2>/dev/null)
     script=$(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_65-tailscale-serve.sh.tmpl" 2>/dev/null)
-    grep -qF '<string>--web.listen-address=127.0.0.1:9100</string>' <<< "$plist" \
+    [ "$(grep -c -- '--web.listen-address' <<< "$plist")" = 1 ] \
+      && grep -qF '<string>--web.listen-address=127.0.0.1:9100</string>' <<< "$plist" \
       && pass "$role runs it on loopback only" || fail "$role runs it on loopback only" "$plist"
     grep -qE '^jobs=".*node-exporter' <<< "$loader" && grep -q '^load node-exporter ' <<< "$loader" \
       && pass "$role loads it" || fail "$role loads it" "$(grep -E '^(jobs=|load )' <<< "$loader")"
@@ -640,6 +669,10 @@ if [ "$(uname)" = Darwin ]; then
       && pass "$role says so when Tailscale won't, without failing the apply" || fail "$role says so when Tailscale won't, without failing the apply" "rc=$rc $out"
     cleanup_sandbox
   done
+  sandbox ci >/dev/null 2>&1
+  out=$(cz cat "$SANDBOX/home/Library/LaunchAgents/com.carlosetejada.node-exporter.plist" 2>/dev/null)
+  [ -z "$out" ] && pass "ci, no machine, has none" || fail "ci, no machine, has none" "$out"
+  cleanup_sandbox
 fi
 
 section "the laptop's Tailscale name"

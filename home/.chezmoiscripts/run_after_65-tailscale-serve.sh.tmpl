@@ -1,4 +1,4 @@
-{{- if or .isAgent (eq .role "laptop") -}}
+{{- if and .isMac (not .ci) (not (has .hostname .nodeExporterOptOut)) -}}
 #!/bin/bash
 # Publishes this Mac's node_exporter, which listens on 127.0.0.1:9100 only
 # (com.carlosetejada.node-exporter), on port 9100 of its tailnet address, for

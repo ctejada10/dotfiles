@@ -38,6 +38,7 @@
         ssh_port: "{{ item.value.port | int }}"
         display_name: "{{ item.value.display }}"
         deploy: "{{ item.value.deploy }}"
+        node_exporter: "{{ item.key not in hosts_data.nodeExporterOptOut | default([], true) }}"
       loop: "{{ hosts_data.hosts | dict2items }}"
       loop_control:
         label: "{{ item.key }}"
@@ -310,6 +311,8 @@
     - { role: tailscale, when: tailscale }
     - { role: deploy, when: deploy }
     - firewall
+    # After UFW is on, so 9100 is never open beyond the tailnet.
+    - node_exporter
     - ssh
     - os
     # They check the result, which --check doesn't produce.

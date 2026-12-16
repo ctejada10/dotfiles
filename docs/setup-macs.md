@@ -89,8 +89,9 @@ old `arnor`, the one shown offline, then run `chezmoi apply`: it renames the
 new one to `arnor`, and says so while the old one is still there. Then update
 the Tailscale policy as the
 [mini's guide](setup-mini.md#the-tailscale-admin-console) says. The apply after
-signing in also publishes this Mac's `node_exporter` to the tailnet
-([Metrics](setup-servers.md#metrics)).
+signing in also publishes this Mac's `node_exporter` to the tailnet, and Manwë
+lists the Mac within 5 minutes ([Metrics](setup-servers.md#metrics) says what
+to check if it shows down).
 
 **First launches.** The first time you open Ghostty, or any other app the
 Brewfile installed, macOS asks whether to open an app downloaded from the
