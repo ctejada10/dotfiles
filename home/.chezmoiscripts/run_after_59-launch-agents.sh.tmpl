@@ -1,8 +1,9 @@
-{{- if or .isAgent (eq .role "laptop") -}}
+{{- if and .isMac (not .ci) -}}
+{{- $nodeExporter := not (has .hostname .nodeExporterOptOut) -}}
 #!/bin/bash
 # Keeps this Mac's LaunchAgents loaded: on the mini, the worktree cleanup job
-# and the repos' snapshot job; on the laptop, the personal backup; on both,
-# node_exporter. Each is
+# and the repos' snapshot job; on the laptop, the personal backup; on every
+# Mac that hosts.yaml doesn't opt out, node_exporter. Each is
 # reloaded when its own plist changes, judged against its own marker, so a
 # change to one never reloads another. Over SSH, with no one logged in at the
 # Mac, launchd has no GUI session to load them into; the next apply from the
@@ -46,9 +47,9 @@ load() {
 
 plists=0
 {{- if .isAgent }}
-jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }} node-exporter"
+jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- else }}
-jobs="personal-backup node-exporter"
+jobs="personal-backup{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- end }}
 for name in $jobs; do
   [ -f "$HOME/Library/LaunchAgents/com.carlosetejada.$name.plist" ] && plists=$((plists + 1))
@@ -72,6 +73,8 @@ load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"
 {{- end }}
+{{- if $nodeExporter }}
 load node-exporter "metrics exporter" "always on" "Prometheus can't see this Mac"
+{{- end }}
 exit 0
 {{ end -}}

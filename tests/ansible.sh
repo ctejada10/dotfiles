@@ -313,17 +313,55 @@ for task in "Stop rewriting retired repos' URLs to their alias" "Take out retire
     && pass "the deploy role has: $task" || fail "the deploy role has: $task"
 done
 
-# Prometheus on taniquetil scrapes node_exporter on :9100 of every server. It
-# listens on every address, so UFW is what keeps it to the tailnet, and a
-# server is on the tailnet only with tailscale on.
+# Prometheus on taniquetil finds every machine on the tailnet and scrapes
+# node_exporter on its :9100. On a server it listens on every address, so UFW
+# is what keeps it to the tailnet, and a server is on the tailnet only with
+# tailscale on. The one way to leave it out is hosts.yaml's nodeExporterOptOut.
 section "node_exporter on every server, for the tailnet only"
-grep -A100 '^shared:' "$dir/packages.yml" | sed '/^per_host:/,$d' | grep -qx '  - prometheus-node-exporter' \
-  && pass "every server's packages include it" || fail "every server's packages include it"
-for name in $(sed -n '/^hosts:/,/^[a-z]/s/^  \([a-z0-9-]*\):$/\1/p' "$REPO/home/.chezmoidata/hosts.yaml"); do
-  grep -qx 'tailscale: true' "$dir/hosts/$name.yml" && pass "$name is on the tailnet" || fail "$name is on the tailnet"
-  found=$(sed -n '/^public_ports:/,/^lan_ports:/p' "$dir/hosts/$name.yml" | grep -E 'port: 9100([^0-9]|$)')
-  [ -z "$found" ] && pass "$name keeps 9100 off the internet" || fail "$name keeps 9100 off the internet" "$found"
-done
+grep -qxF '        node_exporter: "{{ item.key not in hosts_data.nodeExporterOptOut | default([], true) }}"' "$dir/site.yml" \
+  && pass "every server runs it unless hosts.yaml opts it out" || fail "every server runs it unless hosts.yaml opts it out"
+tasks=$(cat "$dir/roles/node_exporter/tasks/main.yml")
+fw=$(grep -nx -- '    - firewall' "$dir/site.yml" | cut -d: -f1)
+ne=$(grep -nx -- '    - node_exporter' "$dir/site.yml" | cut -d: -f1)
+[ -n "$fw" ] && [ -n "$ne" ] && [ "$ne" -gt "$fw" ] \
+  && pass "it starts only after UFW is on" || fail "it starts only after UFW is on" "firewall at line $fw, node_exporter at line $ne"
+grep -qF "state: \"{{ 'present' if node_exporter | bool else 'absent' }}\"" <<< "$tasks" \
+  && grep -qxF '      ARGS=""' <<< "$tasks" && grep -qxF '    enabled: true' <<< "$tasks" \
+  && pass "its role installs it, on its default address, started at boot" \
+  || fail "its role installs it, on its default address, started at boot" "$tasks"
+whens=$(grep -E '^ +(when:|- )' <<< "$tasks" | grep -v '^- name:' | sort -u)
+[ "$whens" = "$(printf '%s\n' '    - node_exporter | bool' '    - not (ansible_check_mode and node_exporter_package is changed)' '  when:' '  when: node_exporter | bool' | sort)" ] \
+  && pass "and nothing but the opt-out skips it" || fail "and nothing but the opt-out skips it" "$whens"
+found=$(grep -rnE -- '^[^#]*web\.listen-address' "$dir/site.yml" "$dir/packages.yml" "$dir/roles" "$dir/hosts")
+[ -z "$found" ] && pass "nothing sets its listen address" || fail "nothing sets its listen address" "$found"
+grep -A3 -- '- name: Deny incoming by default' "$dir/roles/firewall/tasks/main.yml" | grep -qx '    default: deny' \
+  && grep -B2 -- '    interface: tailscale0' "$dir/roles/firewall/tasks/main.yml" | grep -qx '    rule: allow' \
+  && pass "UFW denies incoming and allows the tailnet" || fail "UFW denies incoming and allows the tailnet"
+# Read as Ansible reads them, so a quoted port or a range counts too.
+# include_vars would win over the opt-out list, so no host file sets it.
+out=$(cd "$dir" && uv run --quiet python -c '
+import sys, yaml
+def covers(p):
+    a, _, b = str(p).partition(":")
+    return int(a) <= 9100 <= int(b or a)
+for name in yaml.safe_load(open(sys.argv[1]))["hosts"]:
+    h = yaml.safe_load(open(f"hosts/{name}.yml"))
+    print(name, "tailnet", h.get("tailscale") is True)
+    print(name, "own", "node_exporter" not in h)
+    print(name, "internet", not any(covers(r["port"]) for r in h.get("public_ports") or []))
+    print(name, "lan", name == "taniquetil" or not any(covers(r["port"]) for r in h.get("lan_ports") or []))
+' "$REPO/home/.chezmoidata/hosts.yaml" 2>&1)
+[ -n "$out" ] || fail "reads every server's settings" "$out"
+while read -r name what ok; do
+  case $what in
+    tailnet) label="$name is on the tailnet" ;;
+    own) label="$name leaves node_exporter to hosts.yaml" ;;
+    internet) label="$name keeps 9100 off the internet" ;;
+    lan) label="$name keeps 9100 off its LAN" ;;
+    *) fail "reads every server's settings" "$name $what $ok"; continue ;;
+  esac
+  [ "$ok" = True ] && pass "$label" || fail "$label"
+done <<< "$out"
 # Prometheus runs in Docker on taniquetil, so its scrape of its own host comes
 # from a Docker bridge's private address, not over tailscale0.
 grep -qF -- '- { port: 9100, proto: tcp,' "$dir/hosts/taniquetil.yml" \

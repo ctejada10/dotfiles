@@ -50,3 +50,9 @@ macs:
     # /etc/ssh/ssh_host_ed25519_key.pub, read there, pinned under the alias.
     alias: amonsul
     hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDEwuaOj6NFj9Rf0GkYeuAWhWCRTwWHj2Qy3kjuz9XTt"
+
+# Machines, by name, that don't run node_exporter. Every other machine this
+# repo sets up, server or Mac, runs it on :9100 for Prometheus on taniquetil,
+# which finds machines through Tailscale (docs/setup-servers.md, "Metrics").
+# tests/ansible.sh and tests/check-roles.sh hold the rest to it.
+nodeExporterOptOut: []

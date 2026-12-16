@@ -1,7 +1,11 @@
 {{- /*
   Targets an apply removes. The mini's old /go skill: routing.md now holds its
-  small path and its tool table, so nothing calls it.
+  small path and its tool table, so nothing calls it. node_exporter's
+  LaunchAgent on a Mac that hosts.yaml's nodeExporterOptOut names.
 */ -}}
 {{ if .isAgent -}}
 .claude/skills/go
+{{- end }}
+{{ if and .isMac (not .ci) (has .hostname .nodeExporterOptOut) -}}
+Library/LaunchAgents/com.carlosetejada.node-exporter.plist
 {{- end }}

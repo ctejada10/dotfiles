@@ -91,6 +91,35 @@
     userns_files: "{{ userns_sysctl.stdout_lines | select('match', '^clone ') | map('regex_replace', '^clone ', '') | list }}"
     userns_apparmor_boot: "{{ (['1'] + userns_sysctl.stdout_lines | select('match', '^apparmor ') | map('regex_replace', '^.* ', '') | list) | last }}"
 
+- name: Read whether node_exporter starts at boot
+  ansible.builtin.command: systemctl is-enabled prometheus-node-exporter  # noqa: command-instead-of-module
+  register: node_exporter_unit
+  changed_when: false
+  failed_when: false
+  when: node_exporter | bool
+
+- name: Read where node_exporter listens
+  ansible.builtin.command: ss -Hltn "sport = :9100"
+  register: node_exporter_sockets
+  changed_when: false
+  when: node_exporter | bool
+
+# On every address, as the base role sets it; UFW keeps it to the tailnet.
+- name: Check that node_exporter starts at boot and listens on 9100
+  ansible.builtin.assert:
+    that:
+      - node_exporter_unit.stdout == 'enabled'
+      - addresses | select('match', '^(\\*|0\\.0\\.0\\.0|\\[::\\]):9100$') | list | length > 0
+    fail_msg: >-
+      prometheus-node-exporter on {{ inventory_hostname }} is {{ node_exporter_unit.stdout | default('missing', true) }}
+      at boot and listens on {{ addresses | join(', ') | default('nothing', true) }}, not on every address on 9100,
+      so Prometheus on taniquetil can't scrape it. Look at /etc/default/prometheus-node-exporter
+      and journalctl -u prometheus-node-exporter.
+    quiet: true
+  vars:
+    addresses: "{{ node_exporter_sockets.stdout_lines | map('split') | map(attribute=3) | list }}"
+  when: node_exporter | bool
+
 - name: Read where Samba listens
   ansible.builtin.command: ss -Hltn "( sport = :445 or sport = :139 )"
   register: samba_sockets

@@ -521,13 +521,47 @@ writes them back as YAML, which the deploy's
 
 ## Metrics
 
-Every server runs `prometheus-node-exporter` from its own release on :9100, and
-both Macs run Homebrew's `node_exporter` on 127.0.0.1:9100, which `tailscale
-serve` publishes on the Mac's tailnet address (the apply sets that once
-Tailscale is signed in). Prometheus on taniquetil, part of Manwë's stack,
-scrapes them all over the tailnet. UFW keeps 9100 off the internet; on
-taniquetil it also lets private addresses in, since Prometheus scrapes its own
-host from a Docker network.
+Every machine this repo sets up runs node_exporter on :9100, reachable from
+the tailnet only. Prometheus on taniquetil, part of Manwë's stack, scrapes it
+there by the machine's Tailscale name, and Manwë finds the machines itself
+through Tailscale's API: every Linux and macOS device seen in the last 7 days.
+Nothing in ctejada10/manwe lists them. A new machine reaches Manwë's Machines
+card and Grafana in two steps:
+
+1. Join the tailnet.
+2. Apply this repo: `chezmoi apply` on a Mac, `site.yml` for a server.
+
+Manwë shows it within 5 minutes.
+
+- **A server** gets `prometheus-node-exporter` from the playbook's
+  node_exporter role, which runs once UFW is on. It starts at boot with the
+  package's empty `ARGS`, so it listens on every address; the checks role fails
+  the run if it isn't so. UFW denies 9100 from
+  outside and allows everything on `tailscale0`, and the scan after each run
+  fails if 9100 answers on a public address. taniquetil's UFW also lets
+  private addresses in, since Prometheus scrapes its own host from a Docker
+  network.
+- **A Mac** gets Homebrew's `node_exporter`, run by a LaunchAgent on
+  127.0.0.1:9100, and the apply publishes it on the Mac's tailnet address with
+  `tailscale serve` once Tailscale is signed in.
+
+To leave a machine out, add its name to `nodeExporterOptOut` in
+`home/.chezmoidata/hosts.yaml`. A server's next `site.yml` run removes the
+package. A Mac's next apply removes the LaunchAgent's file; stop what runs
+with `launchctl bootout gui/$(id -u)/com.carlosetejada.node-exporter` and
+`tailscale serve --tcp 9100 off`.
+
+**When Manwë shows a machine down**, try `curl -s -m 5 http://<name>:9100/metrics | head -1`
+from taniquetil:
+
+- *Connection refused* (or, on a Mac, an empty reply, since `tailscale serve`
+  takes the connection first): nothing serves :9100. On a server, read
+  `systemctl status prometheus-node-exporter`; on a Mac,
+  `launchctl print gui/$(id -u)/com.carlosetejada.node-exporter` and
+  `tailscale serve status`. Applying this repo again fixes both.
+- *A timeout*: the connection never arrives. Check the 9100 grant in the
+  [tailnet policy](setup-mini.md#the-tailscale-admin-console), and on a server
+  `sudo ufw status` for its `tailscale0` rule.
 
 ## A new taniquetil for Manwë
 
@@ -558,9 +592,10 @@ Its host file, `ansible/hosts/taniquetil.yml`, and its entry in `hosts.yaml`
    again until the last play says GitHub takes its read key and Git fetches it
    through `github-manwe`; that run clones the checkout. `--skip-tags scan`
    saves the long scan on runs in between.
-4. `sudo tailscale up` on taniquetil, turn off its key expiry and add its
-   grant in the [tailnet policy](setup-mini.md#the-tailscale-admin-console),
-   so Prometheus reaches :9100 on the other machines.
+4. `sudo tailscale up --ssh --advertise-tags=tag:taniquetil` on taniquetil,
+   turn off its key expiry, and check its grants and SSH rule in the
+   [tailnet policy](setup-mini.md#the-tailscale-admin-console), so Prometheus
+   reaches :9100 on the other machines.
 5. Give ctejada10/manwe its `production` environment as in steps 3 to 5 of
    [moving a deploy](#moving-a-repos-deploy-to-the-gate), with
    "SSH Key - Manwe Deploy": `VPS_SSH_KEY`, and `VPS_HOST`, `VPS_PORT` (6969),

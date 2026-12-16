@@ -159,8 +159,9 @@ the same pane and run the apply again.
    with the same account as the laptop.
 4. `/Applications/Tailscale.app/Contents/MacOS/Tailscale status` lists the
    mini and the laptop.
-5. `chezmoi apply` publishes the mini's `node_exporter` to the tailnet
-   ([Metrics](setup-servers.md#metrics)).
+5. `chezmoi apply` publishes the mini's `node_exporter` to the tailnet, and
+   Manwë lists the mini within 5 minutes ([Metrics](setup-servers.md#metrics)
+   says what to check if it shows down).
 
 Tailscale carries SSH and Screen Sharing from the laptop, and SSH from Blink on
 the iPhone and iPad ([SSH from the iPhone and iPad](#ssh-from-the-iphone-and-ipad)).
@@ -283,15 +284,21 @@ without valid credentials.
        "amon-sul": "100.x.x.x",
        "esgaroth": "100.x.x.x",
        "rivendell": "100.x.x.x",
-       "dor-lomin": "100.x.x.x",
-       "taniquetil": "100.x.x.x"
+       "dor-lomin": "100.x.x.x"
+     },
+     "tagOwners": {
+       "tag:taniquetil": ["autogroup:admin"]
      },
      "grants": [
        {"src": ["arnor"], "dst": ["amon-sul"], "ip": ["tcp:22", "tcp:5900", "udp:5900-5902"]},
        {"src": ["iphone", "ipad"], "dst": ["amon-sul"], "ip": ["tcp:22"]},
        {"src": ["arnor", "iphone", "ipad"], "dst": ["esgaroth"], "ip": ["tcp:22"]},
        {"src": ["arnor"], "dst": ["rivendell"], "ip": ["tcp:445"]},
-       {"src": ["taniquetil"], "dst": ["arnor", "amon-sul", "esgaroth", "rivendell", "dor-lomin"], "ip": ["tcp:9100"]}
+       {"src": ["tag:taniquetil"], "dst": ["autogroup:member"], "ip": ["tcp:9100"]},
+       {"src": ["arnor"], "dst": ["tag:taniquetil"], "ip": ["tcp:22"]}
+     ],
+     "ssh": [
+       {"action": "accept", "src": ["autogroup:member"], "dst": ["tag:taniquetil"], "users": ["autogroup:nonroot"]}
      ]
    }
    ```
@@ -299,7 +306,12 @@ without valid credentials.
    Take each address from the Machines page. Drop the Rivendell grant if you
    don't mount its Samba share from the laptop, and the devices' esgaroth
    grant if you never log in there from Blink. The last grant is Prometheus
-   reading each machine's metrics. Nothing lists amon-sul as a
+   reading :9100 on every machine your account owns, so a new machine needs no
+   edit here ([Metrics](setup-servers.md#metrics)). taniquetil is tagged
+   `tag:taniquetil` (Machines → **⋯** → **Edit ACL tags**), which takes it out
+   of `autogroup:member`. Its Tailscale SSH (`tailscale up --ssh`) takes only
+   members, by the `ssh` rule, and the `tcp:22` grant lets only the laptop
+   reach it. Nothing lists amon-sul as a
    source. The iPhone and iPad keep their key expiry on: they ask you to sign
    in again now and then. After saving, test each connection from the laptop again; from the
    mini, `nc -z -G 3 esgaroth 22` should now fail.
