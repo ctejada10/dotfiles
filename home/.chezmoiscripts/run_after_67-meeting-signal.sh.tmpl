@@ -1,0 +1,135 @@
+{{- if and (eq .hostname "arnor") (not .ci) -}}
+#!/bin/bash
+# Tells Morwen when arnor is in a meeting: keeps the LaunchAgent that runs
+# ~/.local/bin/meeting-signal, vendored from ctejada10/morwen, every minute
+# with Homebrew's Python 3.14. Its Home Assistant token and URL come from
+# 1Password. The token goes in a file only its owner can read, outside
+# ~/.config, which on the laptop is a link into Dropbox; it never goes in the
+# plist, a command line or the log. The URL goes in the plist, which this
+# script writes because templates never call op. When 1Password can't answer
+# without a prompt, or an answer doesn't look right, what is in place stays
+# and the job is still kept loaded. A second run with the same answers
+# changes nothing.
+
+set -uo pipefail
+SCRIPT=meeting-signal
+{{ template "script-lib.sh" . }}
+
+label=com.carlosetejada.meeting-signal
+plist=$HOME/Library/LaunchAgents/$label.plist
+folder=$HOME/.local/share/meeting-signal
+token_file=$folder/token
+log=$HOME/Library/Logs/meeting-signal.log
+# Homebrew's opt link, which stays put across patch releases. The script uses
+# 3.14-only syntax, so macOS's own python3 can't parse it.
+python=/opt/homebrew/opt/python@3.14/bin/python3.14
+token_ref=op://Morwen/home-assistant-meeting-signal/credential
+url_ref=op://Morwen/home-assistant/url
+domain="gui/$(id -u)"
+
+# put FILE MODE TEXT: writes TEXT to FILE when FILE doesn't already hold it,
+# and sets CHANGED. The text is never an argument to a command.
+CHANGED=
+put() {
+  local file=$1 mode=$2 text=$3 tmp
+  CHANGED=
+  [ -f "$file" ] && [ "$(cat "$file")" = "$text" ] && return 0
+  tmp=$(mktemp "$file.XXXXXX") || return 1
+  if printf '%s\n' "$text" > "$tmp" && chmod "$mode" "$tmp" && mv -f "$tmp" "$file"; then
+    CHANGED=1
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+# The job's plist for URL. The log is cut to its last 2000 lines once it
+# passes 512 KB, before each run appends to it.
+plist_text() {
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$label</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>l=\$1; shift; [ -n "\$(find "\$l" -size +512k 2&gt;/dev/null)" ] &amp;&amp; tail -n 2000 "\$l" &gt; "\$l.cut" &amp;&amp; mv -f "\$l.cut" "\$l"; exec "\$@" &gt;&gt; "\$l" 2&gt;&amp;1</string>
+		<string>meeting-signal</string>
+		<string>$log</string>
+		<string>$python</string>
+		<string>$HOME/.local/bin/meeting-signal</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HA_URL</key>
+		<string>$1</string>
+		<key>HA_TOKEN_FILE</key>
+		<string>$token_file</string>
+		<key>MEETING_ENTITY</key>
+		<string>binary_sensor.mac_in_meeting</string>
+		<key>MEETING_PROCESSES</key>
+		<string>CptHost</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
+EOF
+}
+
+plist_changed=
+if ! op_usable; then
+  warn "1Password's CLI isn't available without a prompt; the Home Assistant token and URL wait for the next attended apply"
+else
+  token=$(timeout_run 30 op read "$token_ref" 2>/dev/null)
+  if [[ "$token" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    ( umask 077; mkdir -p "$folder" ) && chmod 700 "$folder" \
+      && put "$token_file" 600 "$token" \
+      || warn "couldn't write $token_file"
+    [ -n "$CHANGED" ] && say "wrote the Home Assistant token to $token_file"
+  else
+    warn "$token_ref gave no token (create it in Home Assistant: Profile, Security, Long-lived access tokens), so $token_file was left as it was"
+  fi
+  unset token
+  url=$(timeout_run 30 op read "$url_ref" 2>/dev/null)
+  if [[ "$url" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]]; then
+    mkdir -p "$(dirname "$plist")" && put "$plist" 644 "$(plist_text "$url")" \
+      || warn "couldn't write $plist"
+    plist_changed=$CHANGED
+  else
+    warn "$url_ref gave no URL, so $plist was left as it was"
+  fi
+fi
+
+[ -f "$plist" ] || exit 0
+if ! launchctl print "$domain" >/dev/null 2>&1; then
+  warn "no login session to load the meeting signal into; the next apply at the laptop's own session loads it"
+  exit 0
+fi
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  [ -n "$plist_changed" ] || exit 0
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  # Bootout returns before launchd lets go of a running job, and bootstrap
+  # fails while the label is still loaded.
+  tries=0
+  while launchctl print "$domain/$label" >/dev/null 2>&1 && [ "$tries" -lt 30 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+fi
+[ -x "$python" ] || warn "there is no $python, so the meeting signal fails until the Brewfile installs python@3.14"
+if launchctl bootstrap "$domain" "$plist"; then
+  say "loaded the meeting signal (every minute)"
+else
+  warn "couldn't load $plist, so Morwen hears nothing from this Mac until the next apply, which tries again"
+fi
+exit 0
+{{ end -}}

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# Vendored from ctejada10/morwen, clients/macos/meeting-signal/meeting_signal.py
+# at ef19579, unchanged below this comment. Change it there, then copy it here.
+# It needs Python 3.14 (PEP 758), which arnor's LaunchAgent runs it with.
+"""meeting-signal: tells Morwen, through a Home Assistant entity, whether this Mac is in a
+meeting, so the meetings job keeps a meeting that runs long until it really ends.
+
+In a meeting is the microphone in use, or a meeting app's in-call process running. Run
+it every minute from launchd. It sets the entity's state to "on" or "off" with Home
+Assistant's REST API (POST /api/states/<entity>); the meetings job reads the state and
+treats one older than a few minutes as no signal, so a Mac asleep says nothing.
+
+Settings come from the environment: HA_URL, HA_TOKEN (read from a file named by
+HA_TOKEN_FILE, never the command line), MEETING_ENTITY (default
+binary_sensor.mac_in_meeting), and MEETING_PROCESSES, comma-separated in-call process
+names (default CptHost, Zoom's in-call helper). The standard library only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+DEFAULT_ENTITY = "binary_sensor.mac_in_meeting"
+DEFAULT_PROCESSES = ("CptHost",)
+
+Run = Callable[[Sequence[str]], str]
+
+
+def run(args: Sequence[str]) -> str:
+    """A command's output, or "" when it fails or is missing."""
+    try:
+        return subprocess.run(  # noqa: S603
+            list(args), capture_output=True, text=True, timeout=10, check=False
+        ).stdout
+    except OSError, subprocess.TimeoutExpired:
+        return ""
+
+
+def mic_in_use(read: Run = run) -> bool:
+    """Whether an input audio engine is running, as ioreg reports it."""
+    found = read(["/usr/sbin/ioreg", "-r", "-c", "IOAudioEngine", "-l"])
+    blocks = found.split("+-o ")
+    return any(
+        '"IOAudioEngineState" = 1' in block and "Input" in block for block in blocks
+    )
+
+
+def app_in_call(processes: Sequence[str], read: Run = run) -> bool:
+    return any(read(["/usr/bin/pgrep", "-x", name]).strip() for name in processes)
+
+
+@dataclass(frozen=True)
+class Signal:
+    mic: bool
+    app: bool
+
+    @property
+    def state(self) -> str:
+        return "on" if self.mic or self.app else "off"
+
+
+def read_signal(processes: Sequence[str], read: Run = run) -> Signal:
+    return Signal(mic=mic_in_use(read), app=app_in_call(processes, read))
+
+
+Post = Callable[[str, dict[str, str], bytes], int]
+
+
+def post(url: str, headers: dict[str, str], body: bytes) -> int:
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
+    with urllib.request.urlopen(request, timeout=10) as reply:  # noqa: S310
+        return int(reply.status)
+
+
+def send(
+    signal: Signal, *, url: str, token: str, entity: str, deliver: Post = post
+) -> int:
+    body = json.dumps(
+        {"state": signal.state, "attributes": {"mic": signal.mic, "app": signal.app}}
+    ).encode()
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    return deliver(f"{url.rstrip('/')}/api/states/{entity}", headers, body)
+
+
+def main(
+    env: dict[str, str] | None = None, read: Run = run, deliver: Post = post
+) -> int:
+    env = dict(os.environ if env is None else env)
+    url, token_file = env.get("HA_URL", ""), env.get("HA_TOKEN_FILE", "")
+    if not url or not token_file:
+        print("meeting-signal: set HA_URL and HA_TOKEN_FILE", file=sys.stderr)
+        return 2
+    with open(token_file) as handle:
+        token = handle.read().strip()
+    processes = (
+        tuple(
+            p.strip() for p in env.get("MEETING_PROCESSES", "").split(",") if p.strip()
+        )
+        or DEFAULT_PROCESSES
+    )
+    signal = read_signal(processes, read)
+    status = send(
+        signal,
+        url=url,
+        token=token,
+        entity=env.get("MEETING_ENTITY", DEFAULT_ENTITY),
+        deliver=deliver,
+    )
+    print(f"meeting-signal: {signal.state} (status {status})")
+    return 0 if 200 <= status < 300 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
