@@ -13,7 +13,7 @@ label=com.carlosetejada.meeting-signal
 
 # The laptop and the mini are macOS roles: chezmoi init refuses them on Linux.
 others=("ci")
-[ "$(uname)" = Darwin ] && others=("ci" "agent-mini" "laptop test-laptop")
+[ "$(uname)" = Darwin ] && others=("ci" "agent-mini" "agent-mini arnor" "laptop test-laptop")
 
 section "only arnor"
 head -4 "$REPO/home/dot_local/bin/executable_meeting-signal" | tr '\n' ' ' | grep -q 'ctejada10/morwen.*ef19579' \

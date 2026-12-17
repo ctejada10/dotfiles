@@ -1,4 +1,4 @@
-{{- if and (eq .hostname "arnor") (not .ci) -}}
+{{- if and (eq .role "laptop") (eq .hostname "arnor") -}}
 #!/bin/bash
 # Tells Morwen when arnor is in a meeting: keeps the LaunchAgent that runs
 # ~/.local/bin/meeting-signal, vendored from ctejada10/morwen, every minute

@@ -89,7 +89,7 @@ Library/Application Support/Amethyst
 
 {{- /* arnor alone tells Morwen when it's in a meeting
        (run_after_67-meeting-signal). */}}
-{{ if ne .hostname "arnor" -}}
+{{ if not (and (eq .role "laptop") (eq .hostname "arnor")) -}}
 .local/bin/meeting-signal
 {{- end }}
 
