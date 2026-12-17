@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # Vendored from ctejada10/morwen, clients/macos/meeting-signal/meeting_signal.py
-# at 8dca96d, unchanged below this comment. Change it there, then copy it here.
+# at fd64e41, unchanged below this comment. Change it there, then copy it here.
 # It needs Python 3.14 (PEP 758), which arnor's LaunchAgent runs it with.
 """meeting-signal: tells Morwen, through a Home Assistant entity, whether this Mac is in a
 meeting, so the meetings job keeps a meeting that runs long until it really ends.
 
-In a meeting is the microphone in use, or a meeting app's in-call process running. Run
+In a meeting is a meeting app on the microphone (Zoom, Teams, or any browser, for Meet
+or Teams; never FaceTime), or a meeting app's in-call process running. Run
 it every minute from launchd. It sets the entity's state to "on" or "off" with Home
 Assistant's REST API (POST /api/states/<entity>); the meetings job reads the state and
 treats one older than a few minutes as no signal, so a Mac asleep says nothing.
@@ -18,18 +19,33 @@ names (default CptHost, Zoom's in-call helper). The standard library only.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
+from xml.parsers.expat import ExpatError
 
 DEFAULT_ENTITY = "binary_sensor.mac_in_meeting"
 DEFAULT_PROCESSES = ("CptHost",)
 
 Run = Callable[[Sequence[str]], str]
+Mic = Callable[[Run], bool]
+# Apps whose microphone use is a meeting, by a part of their executable's path; any
+# browser counts too (is_browser), since Meet and Teams usually run in one and Core
+# Audio names the process, not the tab. Safari captures in the system WebKit's GPU
+# process, which belongs to no app. FaceTime is left out on purpose.
+MEETING_APPS = (
+    "/zoom.us.app/",
+    "/Microsoft Teams.app/",
+    "/System/Library/Frameworks/WebKit.framework/",
+)
+CORE_AUDIO = "/System/Library/Frameworks/CoreAudio.framework/CoreAudio"
 
 
 def run(args: Sequence[str]) -> str:
@@ -42,13 +58,99 @@ def run(args: Sequence[str]) -> str:
         return ""
 
 
-def mic_in_use(read: Run = run) -> bool:
-    """Whether an input audio engine is running, as ioreg reports it."""
-    found = read(["/usr/sbin/ioreg", "-r", "-c", "IOAudioEngine", "-l"])
-    blocks = found.split("+-o ")
-    return any(
-        '"IOAudioEngineState" = 1' in block and "Input" in block for block in blocks
+class _Address(ctypes.Structure):
+    _fields_ = [
+        ("selector", ctypes.c_uint32),
+        ("scope", ctypes.c_uint32),
+        ("element", ctypes.c_uint32),
+    ]
+
+
+def _code(name: str) -> ctypes.c_uint32:
+    return ctypes.c_uint32(int.from_bytes(name.encode(), "big"))
+
+
+def _property(
+    audio: Any, obj: int, selector: str, out: ctypes.Array | ctypes.c_uint32
+) -> int:
+    """Read a property into `out`; the bytes Core Audio wrote."""
+    address = _Address(_code(selector), _code("glob"), ctypes.c_uint32(0))
+    size = ctypes.c_uint32(ctypes.sizeof(out))
+    status = audio.AudioObjectGetPropertyData(
+        ctypes.c_uint32(obj), ctypes.byref(address), ctypes.c_uint32(0), None,
+        ctypes.byref(size), ctypes.byref(out),
     )
+    if status:
+        raise OSError(f"Core Audio {selector}: {status}")
+    return size.value
+
+
+def _input_pids(audio: Any) -> list[int]:
+    """The pids of audio clients whose kAudioProcessPropertyIsRunningInput ('piri') is
+    set, over kAudioHardwarePropertyProcessObjectList ('prs#') of the system object
+    (1), with each client's kAudioProcessPropertyPID ('ppid'): what lights macOS's
+    microphone indicator. ioreg's IOAudioEngine shows nothing on Apple silicon Macs. A
+    client that leaves while it is read is skipped."""
+    address = _Address(_code("prs#"), _code("glob"), ctypes.c_uint32(0))
+    size = ctypes.c_uint32(0)
+    status = audio.AudioObjectGetPropertyDataSize(
+        ctypes.c_uint32(1), ctypes.byref(address), ctypes.c_uint32(0), None,
+        ctypes.byref(size),
+    )
+    if status:
+        raise OSError(f"Core Audio prs#: {status}")
+    clients = (ctypes.c_uint32 * (size.value // 4))()
+    listed = _property(audio, 1, "prs#", clients) // 4
+    pids = []
+    for client in clients[:listed]:
+        running, pid = ctypes.c_uint32(0), ctypes.c_uint32(0)
+        try:
+            _property(audio, client, "piri", running)
+            if running.value:
+                _property(audio, client, "ppid", pid)
+                pids.append(pid.value)
+        except OSError:
+            continue
+    return pids
+
+
+def is_browser(path: str) -> bool:
+    """Whether `path` runs inside an app that opens http or https links, as its
+    Info.plist's CFBundleURLTypes declare: how macOS knows a browser."""
+    parts = path.split("/")
+    ends = [i for i, part in enumerate(parts) if part.endswith(".app")]
+    if not ends:
+        return False
+    info = "/".join(parts[: ends[0] + 1]) + "/Contents/Info.plist"
+    try:
+        with open(info, "rb") as handle:
+            types = plistlib.load(handle).get("CFBundleURLTypes", [])
+        schemes = {s.lower() for t in types for s in t.get("CFBundleURLSchemes", [])}
+    except OSError, ValueError, AttributeError, TypeError, ExpatError:
+        return False
+    return bool(schemes & {"http", "https"})
+
+
+Browser = Callable[[str], bool]
+
+
+def meeting_app_on_mic(
+    pids: Sequence[int], read: Run = run, browser: Browser = is_browser
+) -> bool:
+    """Whether one of `pids` is a meeting app or a browser, by its executable's path."""
+    for pid in pids:
+        path = read(["/bin/ps", "-o", "comm=", "-p", str(pid)]).strip()
+        if path and (any(app in path for app in MEETING_APPS) or browser(path)):
+            return True
+    return False
+
+
+def mic_in_use(read: Run = run) -> bool:
+    """Whether a meeting app is taking audio input; False when Core Audio can't say."""
+    try:
+        return meeting_app_on_mic(_input_pids(ctypes.CDLL(CORE_AUDIO)), read)
+    except OSError:
+        return False
 
 
 def app_in_call(processes: Sequence[str], read: Run = run) -> bool:
@@ -65,8 +167,10 @@ class Signal:
         return "on" if self.mic or self.app else "off"
 
 
-def read_signal(processes: Sequence[str], read: Run = run) -> Signal:
-    return Signal(mic=mic_in_use(read), app=app_in_call(processes, read))
+def read_signal(
+    processes: Sequence[str], read: Run = run, mic: Mic = mic_in_use
+) -> Signal:
+    return Signal(mic=mic(read), app=app_in_call(processes, read))
 
 
 Post = Callable[[str, dict[str, str], bytes], int]
@@ -96,7 +200,10 @@ def send(
 
 
 def main(
-    env: dict[str, str] | None = None, read: Run = run, deliver: Post = post
+    env: dict[str, str] | None = None,
+    read: Run = run,
+    deliver: Post = post,
+    mic: Mic = mic_in_use,
 ) -> int:
     env = dict(os.environ if env is None else env)
     url, token_file = env.get("HA_URL", ""), env.get("HA_TOKEN_FILE", "")
@@ -111,7 +218,7 @@ def main(
         )
         or DEFAULT_PROCESSES
     )
-    signal = read_signal(processes, read)
+    signal = read_signal(processes, read, mic)
     status = send(
         signal,
         url=url,
