@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Vendored from ctejada10/morwen, clients/macos/meeting-signal/meeting_signal.py
-# at 6bcf58d, unchanged below this comment. Change it there, then copy it here.
+# at 8dca96d, unchanged below this comment. Change it there, then copy it here.
 # It needs Python 3.14 (PEP 758), which arnor's LaunchAgent runs it with.
 """meeting-signal: tells Morwen, through a Home Assistant entity, whether this Mac is in a
 meeting, so the meetings job keeps a meeting that runs long until it really ends.

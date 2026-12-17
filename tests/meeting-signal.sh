@@ -16,7 +16,7 @@ others=("ci")
 [ "$(uname)" = Darwin ] && others=("ci" "agent-mini" "agent-mini arnor" "laptop test-laptop")
 
 section "only arnor"
-head -4 "$REPO/home/dot_local/bin/executable_meeting-signal" | tr '\n' ' ' | grep -q 'ctejada10/morwen.*6bcf58d' \
+head -4 "$REPO/home/dot_local/bin/executable_meeting-signal" | tr '\n' ' ' | grep -q 'ctejada10/morwen.*8dca96d' \
   && pass "the script names the morwen commit it came from" || fail "the script names the morwen commit it came from"
 for who in "${others[@]}"; do
   # shellcheck disable=SC2086
