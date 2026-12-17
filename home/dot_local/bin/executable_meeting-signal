@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Vendored from ctejada10/morwen, clients/macos/meeting-signal/meeting_signal.py
-# at ef19579, unchanged below this comment. Change it there, then copy it here.
+# at 8dca96d, unchanged below this comment. Change it there, then copy it here.
 # It needs Python 3.14 (PEP 758), which arnor's LaunchAgent runs it with.
 """meeting-signal: tells Morwen, through a Home Assistant entity, whether this Mac is in a
 meeting, so the meetings job keeps a meeting that runs long until it really ends.
@@ -71,6 +71,9 @@ def read_signal(processes: Sequence[str], read: Run = run) -> Signal:
 
 Post = Callable[[str, dict[str, str], bytes], int]
 
+# Cloudflare in front of Home Assistant answers 403 to urllib's default User-Agent.
+USER_AGENT = "morwen-meeting-signal/1"
+
 
 def post(url: str, headers: dict[str, str], body: bytes) -> int:
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
@@ -84,7 +87,11 @@ def send(
     body = json.dumps(
         {"state": signal.state, "attributes": {"mic": signal.mic, "app": signal.app}}
     ).encode()
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+    }
     return deliver(f"{url.rstrip('/')}/api/states/{entity}", headers, body)
 
 
