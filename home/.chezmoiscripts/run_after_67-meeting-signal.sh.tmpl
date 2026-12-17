@@ -106,7 +106,11 @@ else
     warn "$token_ref gave no token (create it in Home Assistant: Profile, Security, Long-lived access tokens), so $token_file was left as it was"
   fi
   unset token
-  if url=$(timeout_run 30 op read "$url_ref" 2>/dev/null) && [[ "$url" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]]; then
+  # No plist until there is a token: launchd loads whatever is in
+  # ~/Library/LaunchAgents at the next login.
+  if [ ! -s "$token_file" ]; then
+    :
+  elif url=$(timeout_run 30 op read "$url_ref" 2>/dev/null) && [[ "$url" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]]; then
     mkdir -p "$(dirname "$plist")" && put "$plist" 644 "$(plist_text "$url")" \
       || warn "couldn't write $plist"
     [ -n "$CHANGED" ] && rm -f "$marker"
@@ -115,6 +119,8 @@ else
   fi
 fi
 
+[ -d "$folder" ] && chmod 700 "$folder"
+[ -f "$token_file" ] && chmod 600 "$token_file"
 [ -f "$plist" ] || exit 0
 if [ ! -s "$token_file" ]; then
   warn "there is no Home Assistant token in $token_file yet, so the meeting signal isn't loaded"

@@ -158,10 +158,13 @@ rm -f "$SANDBOX/no-session"
 [ "$status" = 0 ] && ! grep -q '^bootstrap' "$calls" && grep -q 'no login session' <<< "$out" \
   && pass "with no login session it loads nothing and says so" || fail "with no login session it loads nothing and says so" "$status $out"
 printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/bin/op"
+chmod 644 "$tokenfile"
+chmod 755 "$(dirname "$tokenfile")"
 : > "$calls"
 out=$(run 2>&1); status=$?
 [ "$status" = 0 ] && [ "$(cat "$plist" "$tokenfile")" = "$before" ] && grep -q '^bootstrap' "$calls" \
-  && pass "without 1Password it keeps what it has and still loads the job" || fail "without 1Password it keeps what it has and still loads the job" "$status $out"
+  && [ "$(stat -f %Lp "$tokenfile")" = 600 ] && [ "$(stat -f %Lp "$(dirname "$tokenfile")")" = 700 ] \
+  && pass "without 1Password it keeps what it has, puts back 600 and 700, and still loads the job" || fail "without 1Password it keeps what it has, puts back 600 and 700, and still loads the job" "$status $out"
 
 section "before the token exists"
 op_stub
@@ -170,8 +173,8 @@ rm -rf "$H/.local/share/meeting-signal" "$H/Library/LaunchAgents/$label.plist" "
 printf 'https://ha.example.net\n' > "$url_answer"
 : > "$calls"
 out=$(run 2>&1); status=$?
-[ "$status" = 0 ] && ! grep -q '^bootstrap' "$calls" && grep -q 'Long-lived access tokens' <<< "$out" \
-  && pass "with no token item it loads nothing and says how to make one" || fail "with no token item it loads nothing and says how to make one" "$status $out"
+[ "$status" = 0 ] && ! grep -q '^bootstrap' "$calls" && [ ! -e "$plist" ] && grep -q 'Long-lived access tokens' <<< "$out" \
+  && pass "with no token item it writes no plist, loads nothing and says how to make one" || fail "with no token item it writes no plist, loads nothing and says how to make one" "$status $out"
 printf '%s\n' "$token" > "$token_answer"
 : > "$calls"
 run >/dev/null 2>&1
