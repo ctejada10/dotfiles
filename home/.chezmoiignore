@@ -39,6 +39,7 @@
 .t3
 .codex/auth.json
 .hermes/.env
+.local/share/meeting-signal
 .no-mistakes
 .colima
 .docker/config.json

@@ -61,6 +61,7 @@ if role == "laptop"
   brew "pandoc"
   brew "poppler"
   # ai-job-search needs Python 3.10 or later, and macOS's own python3 is 3.9.
+  # arnor's meeting signal runs on this one by path (run_after_67).
   brew "python@3.14"
   brew "rclone"
   brew "rmlint"
