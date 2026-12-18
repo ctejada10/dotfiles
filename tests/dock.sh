@@ -62,29 +62,29 @@ out=$(python3 -I "$dock" "$T/none" < "$T/after.plist") && [ -z "$out" ] \
   && pass "writes nothing for a Dock already arranged" || fail "writes nothing for a Dock already arranged"
 
 # A Dock from before Zen: Chrome, which is no longer listed, comes out, and
-# Orion, installed but not in the Dock, takes its place. Other listed apps
+# Zen, installed but not in the Dock, takes its place. Other listed apps
 # that are installed but were taken out of the Dock stay out.
-mkdir -p "$T/apps/Orion.app" "$T/apps/Messages.app" "$T/apps/Obsidian.app"
+mkdir -p "$T/apps/Zen.app" "$T/apps/Messages.app" "$T/apps/Obsidian.app"
 python3 -I - "$T/chrome.plist" <<'PY'
 import plistlib, sys
 def app(bundle, name):
     return {'tile-data': {'bundle-identifier': bundle, 'file-data': {'_CFURLString': f'file:///Applications/{name}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}
 plistlib.dump({'persistent-apps': [app('com.google.Chrome', 'Google Chrome.app'), app('com.tinyspeck.slackmacgap', 'Slack.app')]}, open(sys.argv[1], 'wb'))
 PY
-python3 -I "$dock" "$T/apps" < "$T/chrome.plist" > "$T/orion.plist"
-got=$(order < "$T/orion.plist" 2>&1)
-want="com.kagi.kagimacOS
+python3 -I "$dock" "$T/apps" < "$T/chrome.plist" > "$T/zen.plist"
+got=$(order < "$T/zen.plist" 2>&1)
+want="app.zen-browser.zen
 small-spacer-tile
 com.tinyspeck.slackmacgap"
-[ "$got" = "$want" ] && pass "puts Orion where Chrome was, and nothing else taken out" \
-  || fail "puts Orion where Chrome was, and nothing else taken out" "$got"
-python3 -I "$dock" "$T/none" < "$T/chrome.plist" > "$T/noorion.plist"
-out=$(order < "$T/noorion.plist" 2>&1)
+[ "$got" = "$want" ] && pass "puts Zen where Chrome was, and nothing else taken out" \
+  || fail "puts Zen where Chrome was, and nothing else taken out" "$got"
+python3 -I "$dock" "$T/none" < "$T/chrome.plist" > "$T/nozen.plist"
+out=$(order < "$T/nozen.plist" 2>&1)
 want_keep="com.google.Chrome
 small-spacer-tile
 com.tinyspeck.slackmacgap"
-[ "$out" = "$want_keep" ] && pass "keeps Chrome until Orion is installed, so a later run can swap it" \
-  || fail "keeps Chrome until Orion is installed, so a later run can swap it" "$out"
+[ "$out" = "$want_keep" ] && pass "keeps Chrome until Zen is installed, so a later run can swap it" \
+  || fail "keeps Chrome until Zen is installed, so a later run can swap it" "$out"
 
 # A Chrome tile known only by its path, with no bundle ID.
 python3 -I - "$T/chrome-url.plist" <<'PY'
@@ -93,42 +93,42 @@ plistlib.dump({'persistent-apps': [{'tile-data': {'file-data': {'_CFURLString': 
 PY
 python3 -I "$dock" "$T/apps" < "$T/chrome-url.plist" > "$T/chrome-url-out.plist"
 out=$(order < "$T/chrome-url-out.plist" 2>&1)
-[ "$out" = "com.kagi.kagimacOS" ] && pass "swaps a Chrome tile known only by its path" || fail "swaps a Chrome tile known only by its path" "$out"
+[ "$out" = "app.zen-browser.zen" ] && pass "swaps a Chrome tile known only by its path" || fail "swaps a Chrome tile known only by its path" "$out"
 
-# A Dock that never had Chrome: Orion takes Dia's place too.
+# A Dock that never had Chrome: Zen takes Dia's place too.
 python3 -I - "$T/dia.plist" <<'PY2'
 import plistlib, sys
 plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'company.thebrowser.dia', 'file-data': {'_CFURLString': 'file:///Applications/Dia.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
 PY2
 python3 -I "$dock" "$T/apps" < "$T/dia.plist" > "$T/dia-out.plist"
 out=$(order < "$T/dia-out.plist" 2>&1)
-[ "$out" = "com.kagi.kagimacOS" ] && pass "puts Orion where Dia was, on a Dock that never had Chrome" || fail "puts Orion where Dia was, on a Dock that never had Chrome" "$out"
+[ "$out" = "app.zen-browser.zen" ] && pass "puts Zen where Dia was, on a Dock that never had Chrome" || fail "puts Zen where Dia was, on a Dock that never had Chrome" "$out"
 
 # A Dock with no browser at all, as an older dock.py left it after taking
-# out a Orion tile it didn't list: Orion goes back in once it's installed.
+# out a Zen tile it didn't list: Zen goes back in once it's installed.
 python3 -I - "$T/nobrowser.plist" <<'PY2'
 import plistlib, sys
 plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'com.tinyspeck.slackmacgap', 'file-data': {'_CFURLString': 'file:///Applications/Slack.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
 PY2
 python3 -I "$dock" "$T/apps" < "$T/nobrowser.plist" > "$T/nobrowser-out.plist"
 out=$(order < "$T/nobrowser-out.plist" 2>&1)
-want="com.kagi.kagimacOS
+want="app.zen-browser.zen
 small-spacer-tile
 com.tinyspeck.slackmacgap"
-[ "$out" = "$want" ] && pass "puts Orion in a Dock with no browser, once it's installed" || fail "puts Orion in a Dock with no browser, once it's installed" "$out"
+[ "$out" = "$want" ] && pass "puts Zen in a Dock with no browser, once it's installed" || fail "puts Zen in a Dock with no browser, once it's installed" "$out"
 out=$(python3 -I "$dock" "$T/none" < "$T/nobrowser.plist") && [ -z "$out" ] \
-  && pass "leaves a Dock with no browser alone until Orion is installed" || fail "leaves a Dock with no browser alone until Orion is installed" "$out"
+  && pass "leaves a Dock with no browser alone until Zen is installed" || fail "leaves a Dock with no browser alone until Zen is installed" "$out"
 
-# Trying Orion: Zen's tile gives way to Orion once Orion is installed.
-python3 -I - "$T/zen.plist" <<'PY2'
+# Back from trying Orion: Orion's tile gives way to Zen once Zen is installed.
+python3 -I - "$T/orion.plist" <<'PY2'
 import plistlib, sys
-plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'app.zen-browser.zen', 'file-data': {'_CFURLString': 'file:///Applications/Zen.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'com.kagi.kagimacOS', 'file-data': {'_CFURLString': 'file:///Applications/Orion.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
 PY2
-python3 -I "$dock" "$T/apps" < "$T/zen.plist" > "$T/zen-out.plist"
-out=$(order < "$T/zen-out.plist" 2>&1)
-[ "$out" = "com.kagi.kagimacOS" ] && pass "puts Orion where Zen was" || fail "puts Orion where Zen was" "$out"
-out=$(python3 -I "$dock" "$T/none" < "$T/zen.plist") && [ -z "$out" ] \
-  && pass "keeps Zen until Orion is installed" || fail "keeps Zen until Orion is installed" "$out"
+python3 -I "$dock" "$T/apps" < "$T/orion.plist" > "$T/orion-out.plist"
+out=$(order < "$T/orion-out.plist" 2>&1)
+[ "$out" = "app.zen-browser.zen" ] && pass "puts Zen where Orion was" || fail "puts Zen where Orion was" "$out"
+out=$(python3 -I "$dock" "$T/none" < "$T/orion.plist") && [ -z "$out" ] \
+  && pass "keeps Orion until Zen is installed" || fail "keeps Orion until Zen is installed" "$out"
 
 rm -rf "$T"
 summary
