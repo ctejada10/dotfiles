@@ -24,7 +24,7 @@ groups = [
     [('md.obsidian','Obsidian.app'), ('com.flexibits.fantastical2.mac','Fantastical.app'), ('com.todoist.mac.Todoist','Todoist.app')],
 ]
 # New app: the bundle IDs and files of the ones it replaced.
-REPLACED = {'app.zen-browser.zen': ('com.google.Chrome', 'Google Chrome.app', 'company.thebrowser.dia', 'Dia.app')}
+REPLACED = {'app.zen-browser.zen': ('com.kagi.kagimacOS', 'Orion.app', 'com.google.Chrome', 'Google Chrome.app', 'company.thebrowser.dia', 'Dia.app')}
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
 new, used = [], []

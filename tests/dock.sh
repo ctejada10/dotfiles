@@ -119,5 +119,16 @@ com.tinyspeck.slackmacgap"
 out=$(python3 -I "$dock" "$T/none" < "$T/nobrowser.plist") && [ -z "$out" ] \
   && pass "leaves a Dock with no browser alone until Zen is installed" || fail "leaves a Dock with no browser alone until Zen is installed" "$out"
 
+# Back from trying Orion: Orion's tile gives way to Zen once Zen is installed.
+python3 -I - "$T/orion.plist" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'com.kagi.kagimacOS', 'file-data': {'_CFURLString': 'file:///Applications/Orion.app/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+python3 -I "$dock" "$T/apps" < "$T/orion.plist" > "$T/orion-out.plist"
+out=$(order < "$T/orion-out.plist" 2>&1)
+[ "$out" = "app.zen-browser.zen" ] && pass "puts Zen where Orion was" || fail "puts Zen where Orion was" "$out"
+out=$(python3 -I "$dock" "$T/none" < "$T/orion.plist") && [ -z "$out" ] \
+  && pass "keeps Orion until Zen is installed" || fail "keeps Orion until Zen is installed" "$out"
+
 rm -rf "$T"
 summary
