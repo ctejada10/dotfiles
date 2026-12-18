@@ -90,8 +90,6 @@ if role == "laptop"
   cask "latest"
   cask "mactex-no-gui"
   cask "mimestream"
-  # Orion is tried in Zen's place in the Dock; Zen stays installed.
-  cask "orion"
   cask "raycast"
   # Rectangle Pro is out while Amethyst is tried; both claim ⌥⌃.
   # cask "rectangle-pro"
