@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""takku-auto: starts and stops Takku's recording when this Mac is in a meeting.
+
+Takku has no command or URL that starts a recording, only its shortcut (control,
+option, command, R), so this sends that shortcut through System Events. Run it every
+minute from launchd. It asks meeting-signal's own check (the sibling script
+~/.local/bin/meeting-signal) whether a meeting app has the microphone or Zoom's in-call
+helper is running, and `takku status` whether Takku is recording.
+
+  * It starts a recording once the Mac has been in a meeting for two runs in a row and
+    Takku isn't recording.
+  * It stops a recording only if it started it, once the Mac has been out of a meeting
+    for three runs in a row, so a pause or a mute doesn't end the note and a recording
+    you started yourself is never stopped.
+  * If Takku isn't running it opens it and tries again on the next run.
+
+State lives in ~/.local/state/takku-auto/state.json. `--dry-run` says what it would do
+and sends nothing. The standard library only; it needs Python 3.14 like meeting-signal.
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from types import ModuleType
+
+TAKKU = "/Applications/Takku.app/Contents/MacOS/takku"
+SIGNAL = Path.home() / ".local/bin/meeting-signal"
+STATE = Path.home() / ".local/state/takku-auto/state.json"
+START_AFTER = 2  # runs in a meeting before a recording starts
+STOP_AFTER = 3  # runs out of a meeting before a recording we started stops
+COOLDOWN = 120  # seconds after a keystroke before the next one
+KEYSTROKE = (
+    'tell application "System Events" to key code 15 '
+    "using {control down, option down, command down}"
+)
+
+Run = Callable[[Sequence[str]], str]
+
+
+def run(args: Sequence[str]) -> str:
+    """A command's output, or "" when it fails or is missing."""
+    try:
+        return subprocess.run(  # noqa: S603
+            list(args), capture_output=True, text=True, timeout=15, check=False
+        ).stdout
+    except OSError, subprocess.TimeoutExpired:
+        return ""
+
+
+Press = Callable[[], str]
+
+
+def press() -> str:
+    """Sends Takku's shortcut; "" when it went, else what went wrong."""
+    try:
+        done = subprocess.run(  # noqa: S603
+            ["/usr/bin/osascript", "-e", KEYSTROKE],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return str(error)
+    return "" if done.returncode == 0 else (done.stderr.strip() or "osascript failed")
+
+
+@dataclass
+class State:
+    on: int = 0
+    off: int = 0
+    started: bool = False
+    toggled_at: float = 0.0
+
+
+def load_state(path: Path = STATE) -> State:
+    try:
+        return State(**json.loads(path.read_text()))
+    except OSError, ValueError, TypeError:
+        return State()
+
+
+def save_state(state: State, path: Path = STATE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(asdict(state)))
+    temp.replace(path)
+
+
+def is_recording(read: Run = run) -> bool:
+    """Whether `takku status` lists a meeting being recorded. Processing ones start
+    with another word."""
+    return any(
+        line.startswith("recording") for line in read([TAKKU, "status"]).splitlines()
+    )
+
+
+def takku_running(read: Run = run) -> bool:
+    return bool(read(["/usr/bin/pgrep", "-x", "Takku"]).strip())
+
+
+def load_signal(path: Path = SIGNAL) -> ModuleType:
+    sys.dont_write_bytecode = True  # no __pycache__ in ~/.local/bin
+    loader = importlib.machinery.SourceFileLoader("meeting_signal", str(path))
+    spec = importlib.util.spec_from_loader("meeting_signal", loader)
+    if spec is None:
+        raise OSError(f"can't load {path}")
+    module = importlib.util.module_from_spec(spec)
+    # A dataclass looks its own module up by name while it is defined.
+    sys.modules["meeting_signal"] = module
+    loader.exec_module(module)
+    return module
+
+
+def in_meeting(signal: ModuleType, processes: Sequence[str]) -> bool:
+    return signal.read_signal(processes).state == "on"
+
+
+def decide(state: State, meeting: bool, recording: bool, now: float) -> str:
+    """The next move, and the new streaks in `state`: "start", "stop" or "". """
+    state.on, state.off = (state.on + 1, 0) if meeting else (0, state.off + 1)
+    if not recording:
+        state.started = False
+    if now - state.toggled_at < COOLDOWN:
+        return ""
+    if meeting and not recording and state.on >= START_AFTER:
+        return "start"
+    if recording and state.started and state.off >= STOP_AFTER:
+        return "stop"
+    return ""
+
+
+def main(
+    argv: Sequence[str] = (),
+    read: Run = run,
+    signal: ModuleType | None = None,
+    send: Press = press,
+    now: Callable[[], float] = time.time,
+    state_path: Path = STATE,
+) -> int:
+    dry = "--dry-run" in argv
+    if not Path(TAKKU).exists():
+        print("takku-auto: Takku isn't installed", file=sys.stderr)
+        return 2
+    try:
+        signal = signal or load_signal()
+    except (OSError, SyntaxError) as error:
+        print(f"takku-auto: can't read the meeting check: {error}", file=sys.stderr)
+        return 2
+    processes = tuple(
+        p.strip()
+        for p in os.environ.get("MEETING_PROCESSES", "").split(",")
+        if p.strip()
+    ) or tuple(signal.DEFAULT_PROCESSES)
+    meeting = in_meeting(signal, processes)
+    state = load_state(state_path)
+    if not takku_running(read):
+        if meeting and state.on + 1 >= START_AFTER and not dry:
+            read(["/usr/bin/open", "-a", "Takku"])
+        print("takku-auto: Takku isn't running")
+        state.on, state.off = (state.on + 1, 0) if meeting else (0, state.off + 1)
+        if not dry:
+            save_state(state, state_path)
+        return 0
+    recording = is_recording(read)
+    move = decide(state, meeting, recording, now())
+    print(
+        f"takku-auto: meeting={meeting} recording={recording} "
+        f"on={state.on} off={state.off} started={state.started} move={move or '-'}"
+    )
+    if move and not dry:
+        error = send()
+        if error:
+            # Not counted as a toggle, so the next run tries again.
+            print(f"takku-auto: couldn't send the shortcut: {error}", file=sys.stderr)
+            save_state(state, state_path)
+            return 1
+        state.toggled_at = now()
+        state.started = move == "start"
+    if not dry:
+        save_state(state, state_path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
