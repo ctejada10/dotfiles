@@ -1,0 +1,63 @@
+# What mac-freeze may read from a Mac, and so what its draft PRs may put in this
+# public repo. The weekly job (home/dot_local/bin/executable_mac-freeze)
+# captures only the domains listed here, and only plain values (bool, int,
+# float, string) from them. Anything not listed is counted and dropped, so a
+# new app never leaks into the repo until a line here names it.
+#
+# To capture another app's settings, add its domain to `domains` and merge. The
+# PR body lists the third-party domains that hold plain values as candidates.
+# To stop capturing one key, add "<domain> <key>" to `ignore`. Both are read
+# from the checkout on each Mac, so a change takes effect after the next
+# `chezmoi update`.
+#
+# Left out on purpose: sandboxed apps (Safari, Mail, Notes, Preview, TextEdit
+# and the like), because reading a sandboxed app's preferences from a
+# background job can raise a macOS privacy prompt; com.apple.loginwindow,
+# com.apple.spaces, com.apple.Accessibility and com.apple.universalaccess,
+# which hold session state beside their settings; and every domain a setting
+# script line names through a shell variable (the Software Update, Messages and
+# timezone ones), because those are root or already managed.
+freeze:
+  # The Macs that must hand in a capture each week, by hostname. A missing file
+  # is reported, since it means that Mac's job did not run or Dropbox did not
+  # sync it to the mini.
+  hosts:
+    - arnor
+    - amon-sul
+
+  domains:
+    - NSGlobalDomain
+    - com.apple.dock
+    - com.apple.finder
+    - com.apple.screencapture
+    - com.apple.desktopservices
+    - com.apple.print.PrintingPrefs
+    - com.apple.ActivityMonitor
+    - com.apple.Terminal
+    - com.apple.menuextra.clock
+    - com.apple.controlcenter
+    - com.apple.WindowManager
+    - com.apple.HIToolbox
+    - com.apple.screensaver
+    - com.apple.AppleMultitouchTrackpad
+    - com.apple.AppleMultitouchMouse
+    - com.apple.driver.AppleBluetoothMultitouch.trackpad
+    - com.apple.driver.AppleBluetoothMultitouch.mouse
+
+  # Read with `defaults -currentHost`, and written back with defaults_set_host.
+  host_domains:
+    - NSGlobalDomain
+    - com.apple.controlcenter
+    - com.apple.screensaver
+
+  # "<domain> <key>" pairs that stay out of the PR. The first group is what the
+  # settings script's other writers (dock.py, defaults-merge.py with
+  # finder-view.plist, space-pins.py) already own.
+  ignore:
+    - "com.apple.dock persistent-apps"
+    - "com.apple.dock persistent-others"
+    - "com.apple.dock recent-apps"
+    - "com.apple.spaces app-bindings"
+    - "com.apple.finder FXPreferredViewStyle"
+    - "NSGlobalDomain AppleLanguages"
+    - "NSGlobalDomain AppleLocale"
