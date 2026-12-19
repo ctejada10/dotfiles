@@ -370,8 +370,8 @@ grep -q 'skills/morwen/events/SKILL.md' <<<"$mor_script" && pass "installs the m
 bash -n <<<"$mor_script" && pass "its apply script parses" || fail "its apply script parses"
 mskill=$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md
 grep -q '^name: morwen-events$' "$mskill" && pass "the skill is morwen-events" || fail "the skill is morwen-events"
-grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2' "$mskill" \
-  && pass "the skill replies through event_reply and checks the contract version" || fail "the skill replies through event_reply and checks the contract version"
+grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3 or 4,' "$mskill" \
+  && pass "the skill replies through event_reply and takes contract versions 2, 3 and 4" || fail "the skill replies through event_reply and takes contract versions 2, 3 and 4"
 grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
   && fail "the morwen skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$mskill")" \
   || pass "the morwen skill names Carlos, never he or his"
