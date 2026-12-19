@@ -641,4 +641,32 @@ publish --dry-run
 [ "$RC" = 1 ] && grep -q 'no capture file for frodo-box' "$T/out" \
   && pass "an expected host with no file is named, and nothing is published" || fail "an expected host with no file is named, and nothing is published" "$(cat "$T/out")"
 
+section "the LaunchAgent and its loader"
+PLIST_TMPL="$REPO/home/private_Library/LaunchAgents/com.carlosetejada.mac-freeze.plist.tmpl"
+LOADER_TMPL="$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl"
+for spec in laptop:5:21:7 agent-mini:6:5:37; do
+  IFS=: read -r role weekday hour minute <<< "$spec"
+  sandbox "$role" >/dev/null 2>&1
+  list=$(cz managed --include=all --path-style=relative 2>/dev/null)
+  cz execute-template <"$PLIST_TMPL" >"$T/mf.plist" 2>"$T/render-err"
+  loader=$(cz execute-template <"$LOADER_TMPL" 2>/dev/null)
+  cleanup_sandbox
+  grep -qx '.local/bin/mac-freeze' <<< "$list" && grep -qx 'Library/LaunchAgents/com.carlosetejada.mac-freeze.plist' <<< "$list" \
+    && pass "$role has the job and its LaunchAgent" || fail "$role has the job and its LaunchAgent"
+  plutil -lint "$T/mf.plist" >/dev/null 2>&1 \
+    && [ "$(plutil -extract StartCalendarInterval.Weekday raw -o - "$T/mf.plist")" = "$weekday" ] \
+    && [ "$(plutil -extract StartCalendarInterval.Hour raw -o - "$T/mf.plist")" = "$hour" ] \
+    && [ "$(plutil -extract StartCalendarInterval.Minute raw -o - "$T/mf.plist")" = "$minute" ] \
+    && [ "$(plutil -extract ProcessType raw -o - "$T/mf.plist")" = Background ] && [ "$(plutil -extract LowPriorityIO raw -o - "$T/mf.plist")" = true ] \
+    && plutil -extract ProgramArguments.2 raw -o - "$T/mf.plist" | grep -q 'mac-freeze" run' \
+    && pass "$role: the plist runs mac-freeze run on weekday $weekday at $hour:$(printf %02d "$minute"), in the background" \
+    || fail "$role: the plist runs mac-freeze run on weekday $weekday at $hour:$(printf %02d "$minute"), in the background" "$(cat "$T/render-err" "$T/mf.plist")"
+  grep -qE '^jobs=".*\bmac-freeze\b' <<< "$loader" && grep -q '^load mac-freeze "Mac freeze job"' <<< "$loader" && [ "$(grep -c 'freeze' <<< "$loader")" -ge 3 ] \
+    && pass "$role: the loader loads it and names it in its no-session warning" || fail "$role: the loader loads it and names it in its no-session warning" "$(grep -E 'jobs=|load |warn' <<< "$loader")"
+done
+sandbox ci >/dev/null 2>&1
+list=$(cz managed --include=all --path-style=relative 2>/dev/null)
+cleanup_sandbox
+grep -q 'mac-freeze' <<< "$list" && fail "ci has no freeze job" "$(grep mac-freeze <<< "$list")" || pass "ci has no freeze job"
+
 summary

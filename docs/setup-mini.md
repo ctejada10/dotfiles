@@ -325,7 +325,8 @@ Nothing pulls those clones: agents branch from `origin/HEAD` in worktrees, and
 FirstMate fast-forwards a clone once a PR merges.
 
 Dropbox on the mini holds only the repos' weekly snapshots, in
-`backups/repositories`. The rest of `backups` is nothing an agent should
+`backups/repositories`, and the Macs' weekly captures, in `backups/mac-freeze`
+([the freeze job](#the-freeze-job)). The rest of `backups` is nothing an agent should
 open: two-factor exports and other backups in `backups/private`, and the
 laptop's encrypted personal archives in `backups/personal`, which the laptop
 restores from, so nothing on the mini may be able to add one. Sign in to
@@ -334,14 +335,15 @@ online-only placeholders. Then sync that one folder:
 
 1. Dropbox icon in the menu bar → your avatar → **Preferences** → **Sync**.
    Under "Select folders to sync to this Mac", click **Modify**.
-2. Open **backups** and tick only **repositories** inside it, nothing else
-   anywhere, and click **Update**. Leave the top-level **repositories**
+2. Open **backups** and tick only **repositories** and **mac-freeze** inside
+   it, nothing else anywhere, and click **Update**. (**mac-freeze** appears
+   once a Mac's first capture has synced; the mini's own makes it.) Leave the top-level **repositories**
    unticked: it's the repos' old home, synced with the laptop, and it holds
    the old `tilde` checkout with arnor's old SSH private keys. Never open
    `tilde` on the mini.
 3. `ls ~/Library/CloudStorage/Dropbox` shows `backups` and no
    `repositories`, and `ls ~/Library/CloudStorage/Dropbox/backups` shows only
-   `repositories`.
+   `repositories` and `mac-freeze`.
 4. Selective Sync chooses folders, and syncs a new one by default. So keep
    loose files out of `backups` itself, which would reach the mini, and put
    them in `backups/private`; and when a new folder lands in `backups`, as
@@ -371,6 +373,57 @@ Folders lists no entry for it). The cleanup job itself only reads `~/src` now.
 
    A good run prints one line, ending `repo-snapshots: 0 item(s) need a
    person`. Each line after it names a path and what to do about it.
+
+### The freeze job
+
+A LaunchAgent runs `~/.local/bin/mac-freeze run` on the mini every Saturday at
+05:37, and on the laptop every Friday at 21:07. It is how this repo learns what
+a Mac looks like after you have changed it by hand.
+
+- **Capture, on both Macs.** It reads the Mac's live settings, the packages
+  `brew bundle dump` finds, the `.app` names in `/Applications` and
+  `chezmoi status`, and writes one file, `backups/mac-freeze/<hostname>.json`,
+  into Dropbox. It never creates `backups` itself. The mini reads the laptop's
+  file from there, so both Macs sync `mac-freeze`.
+- **Publish, on the mini only.** For each Mac it clones the repo fresh into
+  `~/Library/Caches/mac-freeze/clone`, adds one generated section for that Mac's
+  role to the end of `run_after_30-macos-settings.sh.tmpl` (as `defaults_set`
+  lines) and one generated block to the `Brewfile`, and opens or updates a draft
+  PR from `freeze/<hostname>-<date>`. A run that changes nothing makes no commit
+  and sends nothing. Otherwise one Hermes message links each PR; a failure, a
+  conflict with `main` or a capture over 8 days old is sent as one too. The PR
+  body also lists, by name only, what it did not apply: settings that drifted
+  from the script, Brewfile entries not installed, apps no cask or App Store
+  entry provides, changed dotfiles and candidate domains.
+- **The repo is public**, so the job fails closed. Only the domains in
+  `home/.chezmoidata/freeze.yaml` are read, and only plain values from them
+  (no dates, data, lists or nested settings), minus keys that look like state,
+  accounts or identities and values that look like emails, IDs, tokens or
+  names of this Mac. Publish checks every value again before writing it. It
+  never edits a hand-written line; it rewrites only the lines between its own
+  `# mac-freeze begin` and `# mac-freeze end` markers.
+
+To capture another app's settings, add its domain to `domains` in `freeze.yaml`
+(the PR body lists third-party domains with plain values as candidates). To stop
+one setting appearing, add `"<domain> <key>"` to `ignore`. To make a captured
+line permanent, merge the PR, then move it out of the generated section.
+Both files are read from the checkout, so a change takes effect after the next
+`chezmoi update`.
+
+Like the snapshot job it writes into Dropbox from launchd, and it starts through
+`/bin/bash` so the Full Disk Access given to bash
+([above](#the-snapshot-jobs-access)) applies. If
+`~/Library/Logs/mac-freeze/mac-freeze.log` says `Operation not permitted`,
+give `/usr/bin/python3` the same access. To try it without changing anything:
+
+```sh
+~/.local/bin/mac-freeze capture --dry-run
+~/.local/bin/mac-freeze publish --dry-run --remote /path/to/a/local/clone.git
+```
+
+A dry run prints what it found (names and counts, never a setting value) and the
+diff it would push, and writes, pushes and sends nothing. Without `--remote`,
+publish clones the real repo over HTTPS with `gh`'s credential.
 
 ### Other privacy prompts
 
@@ -1996,6 +2049,8 @@ Code loads none of the account's claude.ai connectors or synced plugins.
   (see [Bootstrap](#1-bootstrap)).
 - **The snapshot job says `Operation not permitted`:** `/bin/bash` needs Full
   Disk Access ([The snapshot job's access](#the-snapshot-jobs-access)).
+- **The freeze job says `Operation not permitted`:** the same grant, and if
+  that is not enough, `/usr/bin/python3` too ([The freeze job](#the-freeze-job)).
 - **An apply stops because `~/src` is still a link:** it points into Dropbox,
   where the repos used to be. Remove just the link with `unlink ~/src`, never
   what it points to, and apply again; the clone step makes the folder.

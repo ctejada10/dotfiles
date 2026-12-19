@@ -95,8 +95,8 @@ a line that only adds it can go.
 
 - `home/`: the chezmoi source (`.chezmoiroot` points here). Its data is in
   `home/.chezmoidata/`: `hosts.yaml` (the servers, and the Macs the laptop logs
-  in to), `keys.yaml` (public keys only), `repos.yaml`, `pins.yaml` and
-  `fonts.toml`. The setup scripts are in `home/.chezmoiscripts/`.
+  in to), `keys.yaml` (public keys only), `repos.yaml`, `pins.yaml`,
+  `freeze.yaml` (what the weekly mac-freeze job may capture) and `fonts.toml`. The setup scripts are in `home/.chezmoiscripts/`.
 - `ansible/`: the server playbook.
 - `gmail/`: both Gmail accounts' filters and labels, as Apps Script, with
   1Password references for anything personal. Not deployed by chezmoi.

@@ -1,0 +1,60 @@
+{{- if and .isMac (not .ci) -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.carlosetejada.mac-freeze</string>
+
+	<!-- Captures this Mac's settings, packages and apps into Dropbox's
+	     backups/mac-freeze, and on the mini then opens or updates a draft PR
+	     for each Mac's capture and tells Carlos through Hermes. bash starts
+	     it and waits for it, rather than handing the process over, so the
+	     Full Disk Access given to /bin/bash for the other Dropbox jobs is
+	     the one macOS looks at. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>-c</string>
+		<string>"$HOME/.local/bin/mac-freeze" run; exit $?</string>
+	</array>
+
+	<!-- {{ if .isAgent }}Saturdays at 05:37, after the laptop's capture of Friday evening has
+	     synced.{{ else }}Fridays at 21:07, when the laptop is more likely awake.{{ end }} A run missed during sleep starts on
+	     wake; one missed while the Mac was off waits for the next week. -->
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key>
+		<integer>{{ if .isAgent }}6{{ else }}5{{ end }}</integer>
+		<key>Hour</key>
+		<integer>{{ if .isAgent }}5{{ else }}21{{ end }}</integer>
+		<key>Minute</key>
+		<integer>{{ if .isAgent }}37{{ else }}7{{ end }}</integer>
+	</dict>
+
+	<!-- The script also sets its own PATH, and finds git, gh, brew and chezmoi
+	     in /opt/homebrew/bin. -->
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>{{ .chezmoi.homeDir }}</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+
+	<key>WorkingDirectory</key>
+	<string>{{ .chezmoi.homeDir }}</string>
+
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>LowPriorityIO</key>
+	<true/>
+
+	<!-- The script writes its own log under ~/Library/Logs/mac-freeze/. -->
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/mac-freeze.stderr.log</string>
+</dict>
+</plist>
+{{ end -}}

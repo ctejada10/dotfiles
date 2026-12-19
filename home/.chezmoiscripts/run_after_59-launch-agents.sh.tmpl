@@ -2,8 +2,9 @@
 {{- $nodeExporter := not (has .hostname .nodeExporterOptOut) -}}
 #!/bin/bash
 # Keeps this Mac's LaunchAgents loaded: on the mini, the worktree cleanup job
-# and the repos' snapshot job; on the laptop, the personal backup; on every
-# Mac that hosts.yaml doesn't opt out, node_exporter. Each is
+# and the repos' snapshot job; on the laptop, the personal backup; on both,
+# the weekly freeze; on every Mac that hosts.yaml doesn't opt out,
+# node_exporter. Each is
 # reloaded when its own plist changes, judged against its own marker, so a
 # change to one never reloads another. Over SSH, with no one logged in at the
 # Mac, launchd has no GUI session to load them into; the next apply from the
@@ -47,9 +48,9 @@ load() {
 
 plists=0
 {{- if .isAgent }}
-jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
+jobs="worktree-ttl repo-snapshots mac-freeze hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- else }}
-jobs="personal-backup{{ if $nodeExporter }} node-exporter{{ end }}"
+jobs="personal-backup mac-freeze{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- end }}
 for name in $jobs; do
   [ -f "$HOME/Library/LaunchAgents/com.carlosetejada.$name.plist" ] && plists=$((plists + 1))
@@ -57,21 +58,23 @@ done
 [ "$plists" -gt 0 ] || exit 0
 if ! launchctl print "$domain" >/dev/null 2>&1; then
 {{- if .isAgent }}
-  warn "no login session to load the cleanup and snapshot jobs into; the next apply at the mini's own session loads them"
+  warn "no login session to load the cleanup, snapshot and freeze jobs into; the next apply at the mini's own session loads them"
 {{- else }}
-  warn "no login session to load the personal backup into; the next apply at the laptop's own session loads it"
+  warn "no login session to load the personal backup and the freeze job into; the next apply at the laptop's own session loads it"
 {{- end }}
   exit 0
 fi
 {{- if .isAgent }}
 load worktree-ttl "worktree cleanup job" "daily at 04:17" "nothing is cleaned"
 load repo-snapshots "snapshot job" "Sundays at 03:47" "no snapshot is taken"
+load mac-freeze "Mac freeze job" "Saturdays at 05:37" "no capture is made and no freeze PR is opened"
 load hermes-logs "Hermes log rotation" "daily at 04:37" "the gateway's logs keep growing"
 {{- if .hermes.hurin.enabled }}
 load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
 {{- end }}
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"
+load mac-freeze "Mac freeze job" "Fridays at 21:07" "no capture is made"
 {{- end }}
 {{- if $nodeExporter }}
 load node-exporter "metrics exporter" "always on" "Prometheus can't see this Mac"
