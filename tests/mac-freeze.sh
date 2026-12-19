@@ -609,7 +609,7 @@ cp "$T/fresh.json" "$J"
 section "publish: after its PR is merged"
 git clone -q --bare "$SEED" "$T/merged.git"
 echo '[]' >"$T/gh-prlist.json"
-publish_merged() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/merged.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+publish_merged() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/merged.git" --repo o/dotfiles >"$T/out" 2>&1; RC=$?; }
 publish_merged
 git -C "$T/merged.git" update-ref refs/heads/main "refs/heads/$BRANCH"
 git -C "$T/merged.git" update-ref -d "refs/heads/$BRANCH"
