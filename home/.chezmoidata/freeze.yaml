@@ -61,3 +61,5 @@ freeze:
     - "com.apple.finder FXPreferredViewStyle"
     - "NSGlobalDomain AppleLanguages"
     - "NSGlobalDomain AppleLocale"
+    - "com.apple.dock loc"
+    - "com.apple.dock region"
