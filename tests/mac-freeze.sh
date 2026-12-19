@@ -89,6 +89,8 @@ cat >"$T/src/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl" <<'TMPL'
 {{- if and .isMac (not .ci) -}}
 #!/bin/bash
 SCRIPT=macos-settings
+{{ template "script-lib.sh" . }}
+{{ template "defaults.sh" . }}
 defaults_set NSGlobalDomain AppleShowScrollBars string WhenScrolling
 defaults_set NSGlobalDomain com.apple.mouse.scaling float 2.5
 defaults_set com.apple.dock tilesize int 36
@@ -97,7 +99,6 @@ defaults_set com.apple.finder NewWindowTarget string PfHm
 defaults_set com.apple.finder NewWindowTargetPath string "file://$HOME/"
 defaults_unset com.apple.LaunchServices LSQuarantine
 defaults_set_root /Library/Preferences/com.apple.windowserver DisplayResolutionEnabled bool true
-defaults_set "$su" AutomaticDownload bool true
 {{- if eq .role "laptop" }}
 defaults_set com.apple.dock orientation string left
 {{- else }}
@@ -106,6 +107,7 @@ defaults_set com.apple.dock orientation string bottom
 {{- if .isAgent }}
 defaults_set com.apple.dock launchanim bool false
 {{- end }}
+
 restart_touched
 defaults_summary
 exit 0
@@ -312,5 +314,331 @@ mv "$T/src/.chezmoidata/freeze.yaml" "$T/freeze.away"
 capture --dest "$DEST.none"
 mv "$T/freeze.away" "$T/src/.chezmoidata/freeze.yaml"
 [ "$RC" = 1 ] && [ ! -e "$DEST.none" ] && pass "with no allowlist it captures nothing (fails closed)" || fail "with no allowlist it captures nothing (fails closed)" "$(cat "$T/out")"
+
+
+# ------------------------------------------------------------------ publish
+
+# GitHub: a local bare repo, and stand-ins for gh and hermes that record what
+# they are asked. The seed holds a settings script that renders, a Brewfile,
+# the freeze config and a pre-commit hook that records that it ran.
+SEED="$T/seed"
+mkdir -p "$SEED/home/.chezmoidata" "$SEED/home/.chezmoiscripts" "$SEED/home/.chezmoitemplates" "$SEED/.githooks"
+echo home >"$SEED/.chezmoiroot"
+grep -v -- '- ghost' "$T/src/.chezmoidata/freeze.yaml" >"$SEED/home/.chezmoidata/freeze.yaml"
+cp "$T/src/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl" "$SEED/home/.chezmoiscripts/"
+cp "$T/src/.chezmoitemplates/finder-view.plist" "$SEED/home/.chezmoitemplates/"
+cat >"$SEED/Brewfile" <<'RUBY'
+# A fixture Brewfile.
+role = ENV.fetch("HOMEBREW_TILDE_ROLE")
+
+brew "bat"
+brew "git"
+brew "hudochenkov/sshpass/sshpass", trusted: true
+cask "ghostty"
+
+if role == "laptop"
+  tap "carlocab/personal"
+  brew "carlocab/personal/unrar", trusted: true
+  cask "claude"
+  # cask "rectangle-pro"
+  unless ENV["HOMEBREW_TILDE_MAS"] == "0"
+    mas "Numbers", id: 361304891
+  end
+  vscode "vscodevim.vim"
+end
+
+if role == "agent-mini"
+  brew "shellcheck"
+end
+RUBY
+printf '#!/bin/sh\necho ran >>"$(git rev-parse --git-dir)/hook-ran"\nif [ -e "$HOOK_FAIL" ]; then echo "hook says no" >&2; exit 1; fi\nexit 0\n' >"$SEED/.githooks/pre-commit"
+chmod +x "$SEED/.githooks/pre-commit"
+export HOOK_FAIL="$T/hook-fail"
+git -C "$SEED" init -q
+git -C "$SEED" add -A
+git -C "$SEED" commit -q -m seed
+git clone -q --bare "$SEED" "$T/remote.git"
+BASE=$(git -C "$T/remote.git" rev-parse main)
+
+cat >"$T/bin/gh" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+case "\$1 \$2" in
+  "pr list") cat "$T/gh-prlist.json" ;;
+  "pr create"|"pr edit")
+    prev=""; for a in "\$@"; do [ "\$prev" = --body-file ] && cp "\$a" "$T/pr-body.md"; prev=\$a; done
+    [ "\$2" = create ] && echo "https://github.com/o/dotfiles/pull/7"
+    exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+cat >"$HOME/.local/bin/hermes" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/hermes.args"
+cat >>"$T/hermes.msgs"
+printf '\\n-----\\n' >>"$T/hermes.msgs"
+EOF
+chmod +x "$T/bin/gh" "$HOME/.local/bin/hermes"
+echo '[]' >"$T/gh-prlist.json"
+OPEN_PR='[{"number":7,"headRefName":"freeze/frodo-box-2026-12-19","url":"https://github.com/o/dotfiles/pull/7"}]'
+
+CLONE="$HOME/Library/Caches/mac-freeze/clone"
+publish() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/remote.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+refs() { git -C "$T/remote.git" for-each-ref --format='%(refname) %(objectname)'; }
+messages() { [ -f "$T/hermes.args" ] && wc -l <"$T/hermes.args" | tr -d ' ' || echo 0; }
+calls() { if [ -f "$T/gh.log" ]; then grep -c "^$1" "$T/gh.log" || true; else echo 0; fi; }
+BRANCH=freeze/frodo-box-2026-12-19
+SCRIPT_PATH=home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl
+# set_live DOMAIN KEY JSON: change a value on the pretend Mac, then capture it again.
+set_live() {
+  "$PY" -I -c 'import json, plistlib, sys
+f = sys.argv[1] + "/" + sys.argv[2] + ".plist"
+d = plistlib.load(open(f, "rb"))
+d[sys.argv[3]] = json.loads(sys.argv[4])
+plistlib.dump(d, open(f, "wb"))' "$T/fixture" "$1" "$2" "$3"
+}
+recapture() { capture >/dev/null; }
+
+section "publish: a dry run"
+state_of "$HOME" "$DEST" >"$T/before"
+refs >"$T/refs.before"
+publish --dry-run
+state_of "$HOME" "$DEST" >"$T/after"
+[ "$RC" = 0 ] && cmp -s "$T/before" "$T/after" && [ "$(refs)" = "$(cat "$T/refs.before")" ] \
+  && [ "$(messages)" = 0 ] && [ "$(calls 'pr ')" = 0 ] \
+  && pass "pushes nothing, sends nothing, calls no gh and writes nothing outside its temp folder" \
+  || fail "pushes nothing, sends nothing, calls no gh and writes nothing outside its temp folder" "$(cat "$T/out"; diff "$T/before" "$T/after")"
+grep -q '^+defaults_set com.apple.dock autohide bool true' "$T/out" && grep -q '^+  cask "newcask"' "$T/out" \
+  && pass "it prints the diff it would push" || fail "it prints the diff it would push" "$(cat "$T/out")"
+grep -q 'Manual.app' "$T/out" && grep -q 'com.example.App' "$T/out" && grep -q 'com.apple.dock show-recents' "$T/out" \
+  && pass "and the report" || fail "and the report" "$(cat "$T/out")"
+! find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mac-freeze*' | grep -q . && pass "and removes its temp folder" || fail "and removes its temp folder"
+
+section "publish: a real run"
+publish
+[ "$RC" = 0 ] && pass "exits 0" || fail "exits 0" "$(cat "$T/out")"
+tip=$(git -C "$T/remote.git" rev-parse "$BRANCH" 2>/dev/null)
+[ -n "$tip" ] && [ "$(git -C "$T/remote.git" rev-parse "$BRANCH^")" = "$BASE" ] \
+  && [ "$(git -C "$T/remote.git" rev-parse main)" = "$BASE" ] \
+  && pass "pushes freeze/<host>-<date>, one commit on main, and leaves main alone" || fail "pushes freeze/<host>-<date>, one commit on main, and leaves main alone" "$(refs)"
+[ "$(git -C "$T/remote.git" log -1 --format=%s "$BRANCH")" = "Freeze Frodo's Box's setup as of 2026-12-19" ] \
+  && [ "$(git -C "$T/remote.git" diff --name-only "$BASE" "$BRANCH" | tr '\n' ' ')" = "Brewfile $SCRIPT_PATH " ] \
+  && pass "with the job's title, touching only the settings script and the Brewfile" || fail "with the job's title, touching only the settings script and the Brewfile" "$(git -C "$T/remote.git" log -1 --stat "$BRANCH")"
+[ -s "$CLONE/.git/hook-ran" ] && pass "the repo's pre-commit hook ran" || fail "the repo's pre-commit hook ran"
+grep -q '^pr create .*--draft' "$T/gh.log" && grep -q -- "--head $BRANCH" "$T/gh.log" && [ "$(calls 'pr create')" = 1 ] \
+  && pass "opens one draft PR for it" || fail "opens one draft PR for it" "$(cat "$T/gh.log")"
+[ "$(messages)" = 1 ] && grep -qx 'send --to telegram -q' "$T/hermes.args" && grep -q 'pull/7' "$T/hermes.msgs" && grep -q "Frodo's Box" "$T/hermes.msgs" \
+  && pass "and sends one Hermes message with the link" || fail "and sends one Hermes message with the link" "$(cat "$T/hermes.args" "$T/hermes.msgs" 2>&1)"
+body=$(cat "$T/pr-body.md")
+for h in '## Why' '## What changed' '## Proof'; do grep -qx "$h" <<< "$body" || missed="$missed $h"; done
+[ -z "${missed:-}" ] && pass "the PR body has Why, What changed and Proof" || fail "the PR body has Why, What changed and Proof" "$missed"
+grep -q 'Manual.app' <<< "$body" && grep -q 'bat' <<< "$body" && grep -q 'com.example.App' <<< "$body" \
+  && grep -q 'com.apple.dock show-recents' <<< "$body" && grep -q '.zshrc' <<< "$body" && grep -q '2026-12-19T12:00:00Z' <<< "$body" \
+  && pass "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, a changed dotfile, the capture time" \
+  || fail "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, a changed dotfile, the capture time" "$body"
+! grep -qE 'dark|Documents|PfHm|—' <<< "$body" && pass "and no setting value and no em dash" || fail "and no setting value and no em dash" "$body"
+
+section "publish: the settings section and the Brewfile block"
+git -C "$T/remote.git" show "$BRANCH:$SCRIPT_PATH" >"$T/script.tmpl"
+want_section='# mac-freeze begin laptop
+defaults_set NSGlobalDomain DocsFolder string "$HOME/Documents"
+defaults_set NSGlobalDomain KeyRepeat int 2
+defaults_set NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled bool false
+defaults_set NSGlobalDomain com.apple.trackpad.scaling float 1.5
+defaults_set com.apple.AppleMultitouchTrackpad Clicking int 1
+defaults_set com.apple.dock autohide bool true
+defaults_set com.apple.dock largesize int 64
+defaults_set com.apple.dock magnification bool true
+defaults_set com.apple.finder ShowPathbar bool true
+defaults_set com.apple.menuextra.clock ShowAMPM bool true
+defaults_set com.apple.menuextra.clock ShowDate int 0
+defaults_set_host com.apple.screensaver idleTime int 600
+defaults_set com.example.Allowed Theme string dark'
+got_section=$(grep -vE '^\{\{|^# mac-freeze (begin|end)' "$T/script.tmpl" | sed -n '/^defaults_set NSGlobalDomain DocsFolder/,/^defaults_set com.example.Allowed/p')
+[ "$got_section" = "$(sed 1d <<< "$want_section")" ] \
+  && pass "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" \
+  || fail "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" "$(diff <(sed 1d <<< "$want_section") <(echo "$got_section"))"
+[ "$(grep -c '^# mac-freeze begin laptop' "$T/script.tmpl")" = 1 ] && [ "$(grep -c '^# mac-freeze end laptop' "$T/script.tmpl")" = 1 ] \
+  && awk '/^# mac-freeze end laptop/ {e=NR} /^restart_touched$/ {r=NR} END {exit !(e && r && e < r)}' "$T/script.tmpl" \
+  && pass "sitting before restart_touched and the summary, so its settings are counted and restart what they change" \
+  || fail "sitting before restart_touched and the summary, so its settings are counted and restart what they change"
+git -C "$T/remote.git" diff --numstat "$BASE" "$BRANCH" -- "$SCRIPT_PATH" Brewfile | awk '$2 != 0 {bad = 1} END {exit bad}' \
+  && pass "and the diff only adds lines: no hand-written line is touched" || fail "and the diff only adds lines: no hand-written line is touched"
+git -C "$T/remote.git" show "$BRANCH:Brewfile" >"$T/Brewfile.new"
+want_block='# mac-freeze begin laptop
+if role == "laptop"
+  tap "newtap/x"
+  brew "foo"
+  brew "ripgrep"
+  cask "newcask"
+  unless ENV["HOMEBREW_TILDE_MAS"] == "0"
+    mas "NewApp", id: 111
+  end
+  vscode "new.ext"
+end
+# mac-freeze end laptop'
+got_block=$(sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' "$T/Brewfile.new" | sed '1s/:.*//')
+[ "$got_block" = "$want_block" ] && pass "the Brewfile block holds only what is installed and listed nowhere, without options, in its own role's if" \
+  || fail "the Brewfile block holds only what is installed and listed nowhere, without options, in its own role's if" "$(diff <(echo "$want_block") <(echo "$got_block"))"
+cat >"$T/entries.rb" <<'RUBY'
+$e = []
+%w[tap brew cask mas vscode].each { |k| Object.send(:define_method, k) { |name, **o| $e << "#{k} #{name}" } }
+ENV["HOMEBREW_TILDE_ROLE"] = ARGV[0]
+eval(File.read(ARGV[1]), TOPLEVEL_BINDING)
+puts $e.sort
+RUBY
+git -C "$T/remote.git" show "$BASE:Brewfile" >"$T/Brewfile.old"
+for role in laptop agent-mini; do
+  /usr/bin/ruby -c "$T/Brewfile.new" >/dev/null 2>&1 && old=$(HOMEBREW_TILDE_MAS=1 /usr/bin/ruby "$T/entries.rb" "$role" "$T/Brewfile.old" 2>&1) \
+    && new=$(HOMEBREW_TILDE_MAS=1 /usr/bin/ruby "$T/entries.rb" "$role" "$T/Brewfile.new" 2>&1)
+  extra=$(comm -13 <(echo "$old") <(echo "$new") | tr '\n' ',')
+  lost=$(comm -23 <(echo "$old") <(echo "$new"))
+  case $role in
+    laptop) [ "$extra" = 'brew foo,brew ripgrep,cask newcask,mas NewApp,tap newtap/x,vscode new.ext,' ] && [ -z "$lost" ] \
+      && pass "$role: the Brewfile loads and gains exactly its block" || fail "$role: the Brewfile loads and gains exactly its block" "extra=$extra lost=$lost old=$old"
+      ;;
+    *) [ -z "$extra" ] && [ -z "$lost" ] && [ -n "$new" ] \
+      && pass "$role: the Brewfile loads and gains nothing from another role's block" || fail "$role: the Brewfile loads and gains nothing from another role's block" "extra=$extra lost=$lost"
+      ;;
+  esac
+done
+# The settings script renders for both roles, and only the laptop gets its section.
+for role in laptop agent-mini; do
+  sandbox "$role" frodo-box "Frodo Box" >/dev/null 2>&1
+  cz execute-template <"$T/script.tmpl" >"$T/rendered-$role.sh" 2>"$T/render-err"
+  cleanup_sandbox
+  bash -n "$T/rendered-$role.sh" 2>"$T/render-err" || { fail "$role: the settings script renders and parses" "$(cat "$T/render-err")"; continue; }
+  if [ "$role" = laptop ]; then
+    grep -q 'defaults_set com.apple.dock autohide bool true' "$T/rendered-$role.sh" && pass "laptop: the settings script renders with its section" || fail "laptop: the settings script renders with its section"
+  else
+    ! grep -q 'autohide' "$T/rendered-$role.sh" && pass "agent-mini: it renders without the laptop's section" || fail "agent-mini: it renders without the laptop's section"
+  fi
+done
+set_live com.apple.dock autohide false
+out=$(PATH="$T/bin:$PATH" DOTFILES_CHECK=1 bash "$T/rendered-laptop.sh" 2>&1)
+grep -qx 'macos-settings: would set com.apple.dock autohide = 1 (now: 0)' <<< "$out" && ! grep -q 'magnification' <<< "$out" && ! grep -q 'Clicking' <<< "$out" \
+  && pass "DOTFILES_CHECK says what it would set for a drifted key and nothing for a matching one" \
+  || fail "DOTFILES_CHECK says what it would set for a drifted key and nothing for a matching one" "$out"
+set_live com.apple.dock autohide true
+
+section "publish: the same capture again"
+echo "$OPEN_PR" >"$T/gh-prlist.json"
+refs >"$T/refs.before"
+n=$(messages)
+publish
+[ "$RC" = 0 ] && [ "$(refs)" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = "$n" ] && [ "$(calls 'pr create')" = 1 ] && [ "$(calls 'pr edit')" = 0 ] \
+  && pass "makes no commit, pushes nothing, edits no PR and sends nothing" || fail "makes no commit, pushes nothing, edits no PR and sends nothing" "$(cat "$T/out"; refs)"
+
+section "publish: a changed capture"
+set_live NSGlobalDomain KeyRepeat 3
+recapture
+publish
+[ "$RC" = 0 ] && [ "$(git -C "$T/remote.git" rev-parse "$BRANCH^")" = "$tip" ] && [ "$(messages)" = 2 ] && [ "$(calls 'pr edit')" = 1 ] && [ "$(calls 'pr create')" = 1 ] \
+  && git -C "$T/remote.git" show "$BRANCH:$SCRIPT_PATH" | grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 3' \
+  && pass "an open freeze/<host>-* PR gets a commit on top, its body updated, and a second message" || fail "an open freeze/<host>-* PR gets a commit on top, its body updated, and a second message" "$(cat "$T/out"; cat "$T/gh.log")"
+echo '[]' >"$T/gh-prlist.json"
+set_live NSGlobalDomain KeyRepeat 4
+recapture
+publish
+[ "$RC" = 0 ] && git -C "$T/remote.git" rev-parse "$BRANCH-2" >/dev/null 2>&1 && [ "$(git -C "$T/remote.git" rev-parse "$BRANCH-2^")" = "$BASE" ] \
+  && pass "with no open PR and the day's name taken, it starts freeze/<host>-<date>-2 from main" || fail "with no open PR and the day's name taken, it starts freeze/<host>-<date>-2 from main" "$(cat "$T/out"; refs)"
+
+section "publish: refusals"
+# A stale capture is reported and not applied.
+cp "$J" "$T/fresh.json"
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["captured_at"] = "2026-12-09T12:00:00Z"
+json.dump(d, open(sys.argv[1], "w"))' "$J"
+refs >"$T/refs.before"; n=$(messages)
+publish
+[ "$RC" = 1 ] && [ "$(refs)" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -qi 'stale' \
+  && pass "a capture over 8 days old is reported stale, not applied, and sent as a failure" || fail "a capture over 8 days old is reported stale, not applied, and sent as a failure" "$(cat "$T/out"; tail -5 "$T/hermes.msgs")"
+cp "$T/fresh.json" "$J"
+# A host the config expects that sent no capture.
+git clone -q "$T/remote.git" "$T/work"
+sed -i '' 's/    - frodo-box/    - frodo-box\n    - ghost/' "$T/work/home/.chezmoidata/freeze.yaml"
+git -C "$T/work" commit -qam "expect ghost" && git -C "$T/work" push -q origin main
+echo '[]' >"$T/gh-prlist.json"
+refs >"$T/refs.before"; n=$(messages)
+publish --dry-run
+grep -q 'ghost' "$T/out" && [ "$RC" = 1 ] && pass "a host the config expects with no capture file is reported" || fail "a host the config expects with no capture file is reported" "$(cat "$T/out")"
+# A merge conflict with main on an open PR's branch.
+echo "$OPEN_PR" >"$T/gh-prlist.json"
+printf 'brew "zzz"\n' >>"$T/work/Brewfile"
+git -C "$T/work" commit -qam "late addition" && git -C "$T/work" push -q origin main
+set_live NSGlobalDomain KeyRepeat 5
+recapture
+refs >"$T/refs.before"; n=$(messages)
+publish
+[ "$RC" = 1 ] && [ "$(refs)" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = $((n + 1)) ] && grep -qi 'conflict' "$T/hermes.msgs" \
+  && [ -z "$(git -C "$CLONE" status --porcelain)" ] && [ ! -e "$CLONE/.git/MERGE_HEAD" ] \
+  && pass "a conflict with main aborts the merge, pushes nothing, and is reported" || fail "a conflict with main aborts the merge, pushes nothing, and is reported" "$(cat "$T/out"; git -C "$CLONE" status --short)"
+# A hook that refuses the commit.
+echo '[]' >"$T/gh-prlist.json"
+touch "$HOOK_FAIL"
+refs >"$T/refs.before"; n=$(messages)
+publish
+rm -f "$HOOK_FAIL"
+[ "$RC" = 1 ] && [ "$(refs)" = "$(cat "$T/refs.before")" ] && grep -q 'hook says no' "$T/hermes.msgs" \
+  && pass "a pre-commit hook that refuses the commit stops the push, and the reason is sent" || fail "a pre-commit hook that refuses the commit stops the push, and the reason is sent" "$(cat "$T/out")"
+
+section "publish: a capture file is not trusted"
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+add = lambda domain, key, value, kind="string": d["settings"].append({"domain": domain, "key": key, "type": kind, "value": value, "host": False})
+add("com.evil.app", "Opt", True, "bool")
+add("NSGlobalDomain", "MyToken", "abc")
+add("NSGlobalDomain", "Hello", "a {{ b }}")
+add("NSGlobalDomain", "Mail", "someone@example.com")
+add("NSGlobalDomain", "Odd\nKey", "x")
+add("NSGlobalDomain", "Count", "x", "int")
+add("com.apple.dock", "tilesize", 99, "int")
+add("com.apple.dock", "$(touch pwned)", True, "bool")
+d["brew"] += ["brew \"x#{system(1)}\"", "cask \"y\", args: [\"z\"]; evil"]
+json.dump(d, open(sys.argv[1], "w"))' "$J"
+echo '[]' >"$T/gh-prlist.json"
+publish
+branch=$(grep '^pr create' "$T/gh.log" | tail -1 | sed -E 's/.*--head ([^ ]+).*/\1/')
+shown=$(git -C "$T/remote.git" show "$branch:$SCRIPT_PATH" "$branch:Brewfile" 2>/dev/null)
+! grep -qE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system|evil' <<< "$shown" && [ -n "$shown" ] \
+  && pass "a domain off the list, a denied key or value, an odd key, a managed key and an unsafe Brewfile line are all left out" \
+  || fail "a domain off the list, a denied key or value, an odd key, a managed key and an unsafe Brewfile line are all left out" "$(grep -nE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system' <<< "$shown")"
+cp "$T/fresh.json" "$J"
+
+section "publish: the real settings script and Brewfile"
+git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
+printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"
+RD="$DBX/backups/real"
+for pair in arnor:laptop amon-sul:agent-mini; do
+  "$PY" -B "$JOB" capture --source "$REPO/home" --role "${pair#*:}" --hostname "${pair%:*}" --display "Test Mac" --apps "$T/Applications" --dest "$RD" >/dev/null 2>&1
+done
+echo '[]' >"$T/gh-prlist.json"
+"$PY" -B "$JOB" publish --dest "$RD" --remote "$T/real.git" --repo o/dotfiles >"$T/out" 2>&1
+rc=$?
+real_base=$(git -C "$T/real.git" rev-parse HEAD)
+[ "$rc" = 0 ] && pass "against a clone of this repo it opens a branch for each Mac" || fail "against a clone of this repo it opens a branch for each Mac" "$(cat "$T/out")"
+for pair in arnor:laptop amon-sul:agent-mini; do
+  host=${pair%:*}; role=${pair#*:}
+  rb=$(git -C "$T/real.git" for-each-ref --format='%(refname:short)' "refs/heads/freeze/$host-*" | head -1)
+  git -C "$T/real.git" diff --numstat "$real_base" "$rb" | awk '$2 != 0 {bad = 1} END {exit bad}' && [ -n "$rb" ] \
+    && pass "$role: it only adds lines to the real script and Brewfile" || fail "$role: it only adds lines to the real script and Brewfile" "$(git -C "$T/real.git" diff --numstat "$real_base" "$rb")"
+  git -C "$T/real.git" show "$rb:$SCRIPT_PATH" >"$T/real-script.tmpl"
+  sandbox "$role" >/dev/null 2>&1
+  cz execute-template <"$T/real-script.tmpl" >"$T/real.sh" 2>"$T/render-err"
+  cleanup_sandbox
+  bash -n "$T/real.sh" 2>>"$T/render-err" && shellcheck -S warning -s bash "$T/real.sh" >>"$T/render-err" 2>&1 \
+    && [ "$(grep -c '^# mac-freeze begin' "$T/real-script.tmpl")" = 1 ] \
+    && pass "$role: the real settings script still renders, parses and passes shellcheck, with one section" \
+    || fail "$role: the real settings script still renders, parses and passes shellcheck, with one section" "$(cat "$T/render-err")"
+  git -C "$T/real.git" show "$rb:Brewfile" >"$T/real-Brewfile"
+  /usr/bin/ruby -c "$T/real-Brewfile" >/dev/null 2>&1 && pass "$role: the real Brewfile still parses as Ruby" || fail "$role: the real Brewfile still parses as Ruby"
+done
+rm -rf "$RD"
+
+section "publish: no capture file"
+rm -f "$J"
+publish --dry-run
+[ "$RC" = 1 ] && grep -q 'no capture file for frodo-box' "$T/out" \
+  && pass "an expected host with no file is named, and nothing is published" || fail "an expected host with no file is named, and nothing is published" "$(cat "$T/out")"
 
 summary
