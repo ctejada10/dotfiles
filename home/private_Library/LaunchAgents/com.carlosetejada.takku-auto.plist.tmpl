@@ -1,0 +1,39 @@
+{{- if and (eq .role "laptop") (eq .hostname "arnor") -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.carlosetejada.takku-auto</string>
+
+	<!-- Starts Takku's recording when arnor goes into a meeting and stops it
+	     when the meeting ends, by the same microphone check meeting-signal
+	     uses. It stops only a recording it started. Homebrew's Python 3.14,
+	     because the check is written in 3.14 syntax. The log is cut to its
+	     last 2000 lines once it passes 512 KB, before each run appends to it. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>l=$1; shift; [ -n "$(find "$l" -size +512k 2&gt;/dev/null)" ] &amp;&amp; tail -n 2000 "$l" &gt; "$l.cut" &amp;&amp; mv -f "$l.cut" "$l"; exec "$@" &gt;&gt; "$l" 2&gt;&amp;1</string>
+		<string>takku-auto</string>
+		<string>{{ .chezmoi.homeDir }}/Library/Logs/takku-auto/takku-auto.log</string>
+		<string>/opt/homebrew/opt/python@3.14/bin/python3.14</string>
+		<string>{{ .chezmoi.homeDir }}/.local/bin/takku-auto</string>
+	</array>
+
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>MEETING_PROCESSES</key>
+		<string>CptHost</string>
+	</dict>
+
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
+{{ end -}}

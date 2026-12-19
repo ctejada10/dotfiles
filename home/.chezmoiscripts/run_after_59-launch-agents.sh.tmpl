@@ -37,8 +37,10 @@ load() {
       tries=$((tries + 1))
     done
   fi
+  # The job may write its log into this folder the moment it loads.
+  mkdir -p "$(dirname "$marker")"
   if launchctl bootstrap "$domain" "$plist"; then
-    mkdir -p "$(dirname "$marker")" && touch "$marker"
+    touch "$marker"
     say "loaded the $what ($when)"
   else
     warn "couldn't load $plist, so the $what is not loaded and $stops until the next apply, which tries again"
@@ -49,7 +51,7 @@ plists=0
 {{- if .isAgent }}
 jobs="worktree-ttl repo-snapshots hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- else }}
-jobs="personal-backup{{ if $nodeExporter }} node-exporter{{ end }}"
+jobs="personal-backup{{ if eq .hostname "arnor" }} takku-auto{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- end }}
 for name in $jobs; do
   [ -f "$HOME/Library/LaunchAgents/com.carlosetejada.$name.plist" ] && plists=$((plists + 1))
@@ -72,6 +74,9 @@ load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
 {{- end }}
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"
+{{- if eq .hostname "arnor" }}
+load takku-auto "Takku auto-recorder" "every minute" "Takku isn't started or stopped for meetings"
+{{- end }}
 {{- end }}
 {{- if $nodeExporter }}
 load node-exporter "metrics exporter" "always on" "Prometheus can't see this Mac"

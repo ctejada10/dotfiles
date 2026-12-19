@@ -93,6 +93,12 @@ Library/Application Support/Amethyst
 .local/bin/meeting-signal
 {{- end }}
 
+{{- /* arnor alone starts and stops Takku's recording by that signal. */}}
+{{ if not (and (eq .role "laptop") (eq .hostname "arnor")) -}}
+.local/bin/takku-auto
+Library/LaunchAgents/com.carlosetejada.takku-auto.plist
+{{- end }}
+
 {{- /* The mini: where all development happens. */}}
 {{ if not .isAgent -}}
 .claude/agents/ecc-*
