@@ -434,6 +434,7 @@ for h in '## Why' '## What changed' '## Proof'; do grep -qx "$h" <<< "$body" || 
 [ -z "${missed:-}" ] && pass "the PR body has Why, What changed and Proof" || fail "the PR body has Why, What changed and Proof" "$missed"
 grep -q 'Manual.app' <<< "$body" && grep -q 'bat' <<< "$body" && grep -q 'com.example.App' <<< "$body" \
   && grep -q 'com.apple.dock show-recents' <<< "$body" && grep -q '.zshrc' <<< "$body" && grep -q '2026-12-19T12:00:00Z' <<< "$body" \
+  && grep -q '0h old when published' <<< "$body" \
   && pass "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, a changed dotfile, the capture time" \
   || fail "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, a changed dotfile, the capture time" "$body"
 ! grep -qE 'dark|Documents|PfHm|—' <<< "$body" && pass "and no setting value and no em dash" || fail "and no setting value and no em dash" "$body"
@@ -604,6 +605,27 @@ shown=$(git -C "$T/remote.git" show "$branch:$SCRIPT_PATH" "$branch:Brewfile" 2>
   && pass "a domain off the list, a denied key or value, an odd key, a managed key and an unsafe Brewfile line are all left out" \
   || fail "a domain off the list, a denied key or value, an odd key, a managed key and an unsafe Brewfile line are all left out" "$(grep -nE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system' <<< "$shown")"
 cp "$T/fresh.json" "$J"
+
+section "publish: after its PR is merged"
+git clone -q --bare "$SEED" "$T/merged.git"
+echo '[]' >"$T/gh-prlist.json"
+publish_merged() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/merged.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+publish_merged
+git -C "$T/merged.git" update-ref refs/heads/main "refs/heads/$BRANCH"
+git -C "$T/merged.git" update-ref -d "refs/heads/$BRANCH"
+git -C "$T/merged.git" for-each-ref --format='%(refname) %(objectname)' >"$T/refs.before"
+n=$(messages)
+publish_merged
+[ "$RC" = 0 ] && [ "$(git -C "$T/merged.git" for-each-ref --format='%(refname) %(objectname)')" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = "$n" ] \
+  && pass "the settings it wrote are not taken as managed: the same capture changes nothing" || fail "the settings it wrote are not taken as managed: the same capture changes nothing" "$(cat "$T/out")"
+set_live NSGlobalDomain KeyRepeat 6
+recapture
+publish_merged
+nb=$(git -C "$T/merged.git" for-each-ref --format='%(refname:short)' 'refs/heads/freeze/*' | head -1)
+git -C "$T/merged.git" show "$nb:$SCRIPT_PATH" | sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' >"$T/merged-section"
+[ "$RC" = 0 ] && [ "$(grep -c '^defaults_set' "$T/merged-section")" = 13 ] && grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 6' "$T/merged-section" \
+  && [ "$(git -C "$T/merged.git" diff --numstat main "$nb" -- "$SCRIPT_PATH" | cut -f1,2)" = "$(printf '1\t1')" ] \
+  && pass "and a changed value rewrites just its own line of the merged section" || fail "and a changed value rewrites just its own line of the merged section" "$(cat "$T/out"; git -C "$T/merged.git" diff main "$nb")"
 
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null

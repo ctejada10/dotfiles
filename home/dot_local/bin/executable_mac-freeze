@@ -286,7 +286,7 @@ def managed_keys(source, role, home):
     return keys, entries
 
 
-SECTION = re.compile(r"^# mac-freeze begin (\S+)\n.*?^# mac-freeze end \1\n", re.S | re.M)
+SECTION = re.compile(r"^# mac-freeze begin (\S+?):?[^\n]*\n.*?^# mac-freeze end \1\n\n?", re.S | re.M)
 
 
 def strip_sections(text):
@@ -827,8 +827,8 @@ def pr_body(info, record, section_count, brew_count, report):
     out += ["", "Not applied, for review (names only):", ""]
     out += ["- %s" % line for line in report] or ["- Nothing."]
     out += ["", "## Proof", "",
-            "- Captured %s on `%s` (%s); %d settings kept, skipped %s." % (
-                record["captured_at"], info["hostname"], info["role"], len(record["settings"]),
+            "- Captured %s on `%s` (%s), %s old when published; %d settings kept, skipped %s." % (
+                record["captured_at"], info["hostname"], info["role"], record["_age"], len(record["settings"]),
                 ", ".join("%s: %d" % kv for kv in sorted(record["skipped"].items())) or "nothing"),
             "- Every value was checked again against the list and the filters before it was written, and the repo's pre-commit hook "
             "(`tests/check-secrets.sh` and gitleaks) ran on the commit."]
@@ -913,6 +913,7 @@ def publish_host(path, name, repo, prs, args, log, today):
     if age > datetime.timedelta(days=STALE_DAYS):
         raise Skip("the capture is stale: %d days old (taken %s), older than %d days, so it was not applied; check that the Mac's job ran and Dropbox synced"
                    % (age.days, record["captured_at"], STALE_DAYS))
+    record["_age"] = "%dd %dh" % (age.days, age.seconds // 3600) if age.days else "%dh" % (age.seconds // 3600)
     repo.must("checkout", "-q", "-f", "--detach", "origin/" + repo.default)
     repo.must("clean", "-fdxq")
     root = repo.path
