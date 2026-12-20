@@ -1221,7 +1221,7 @@ def publish(args, log):
             except OSError:
                 pass
             expected = load_config(root)["hosts"]
-        except Stop as why:
+        except (Stop, Skip) as why:
             results.append({"status": "failed", "name": "the repo", "reason": str(why)})
             expected = []
             files = []

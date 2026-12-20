@@ -970,6 +970,15 @@ export HOOK_ADVANCE="$T/advance.sh"; pub_to diverge; unset HOOK_ADVANCE
   || fail "a PR branch that moved on the remote after the job's commit makes the push fail; the other commit stays" "$(cat "$T/out"; git -C "$T/diverge.git" log --oneline -3 "$BRANCH")"
 echo '[]' >"$T/gh-prlist.json"
 
+section "publish: a clone that fails"
+fresh_remote nohead; git -C "$T/nohead.git" symbolic-ref HEAD refs/heads/gone
+REFS=$(git -C "$T/nohead.git" for-each-ref --format='%(refname) %(objectname)'); n=$(messages)
+pub_to nohead
+[ "$RC" = 1 ] && unmoved nohead && ! grep -q Traceback "$T/out" && grep -q 'FAILED  the repo: git symbolic-ref failed' "$T/out" \
+  && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'FAILED the repo' \
+  && pass "a clone whose default branch cannot be read ends as a reported failure with a Hermes message" \
+  || fail "a clone whose default branch cannot be read ends as a reported failure with a Hermes message" "$(cat "$T/out")"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"
