@@ -720,6 +720,12 @@ hooked no-hook "git rm -rq .githooks" 12
 hooked own-scan "mkdir -p tests; printf 'exit 0\\n' >tests/check-secrets.sh" 13
 [ "$RC" = 1 ] && unmoved own-scan && pass "nor one that changes tests/check-secrets.sh, which the hook runs from the checkout" \
   || fail "nor one that changes tests/check-secrets.sh, which the hook runs from the checkout" "$(cat "$T/out")"
+for spec in .gitleaks.toml:14 .gitleaksignore:15; do
+  cfg=${spec%:*}
+  hooked "own-$cfg" "printf 'x\\n' >$cfg" "${spec#*:}"
+  [ "$RC" = 1 ] && unmoved "own-$cfg" && [ "$(calls 'pr edit')" = 0 ] && tail -n 5 "$T/hermes.msgs" | grep -qF "$cfg" \
+    && pass "nor one that adds or changes $cfg, which the scan reads" || fail "nor one that adds or changes $cfg, which the scan reads" "$(cat "$T/out")"
+done
 fresh_remote noexec; commit_to noexec main "Drop the hook's exec bit" 'chmod -x .githooks/pre-commit'
 REFS=$(git -C "$T/noexec.git" for-each-ref --format='%(refname) %(objectname)'); n=$(messages); echo '[]' >"$T/gh-prlist.json"
 pub_to noexec

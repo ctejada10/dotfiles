@@ -1000,9 +1000,10 @@ def report_lines(record, absent, skipped_brew, apps_nothing):
 
 # --- git, gh and hermes
 
-# What the pre-commit hook runs from the checkout. A PR branch that changes
-# any of them gets no commit, so the scan is always main's.
-HOOK_INPUTS = (".githooks", "tests/check-secrets.sh")
+# What the pre-commit hook runs or gitleaks reads from the checkout. A PR
+# branch that adds or changes any of them gets no commit, so the scan is
+# always main's.
+HOOK_INPUTS = (".githooks", "tests/check-secrets.sh", ".gitleaks.toml", ".gitleaksignore")
 
 
 class Repo:

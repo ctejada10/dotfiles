@@ -404,8 +404,9 @@ a Mac looks like after you have changed it by hand.
   never edits a hand-written line; it rewrites only the lines between its own
   `# mac-freeze begin` and `# mac-freeze end` markers. Every commit runs
   `main`'s pre-commit hook, copied out of the clone before a PR branch is
-  checked out; a branch that changes `.githooks` or `tests/check-secrets.sh`,
-  or a `main` with no executable hook, gets no commit and a Hermes message.
+  checked out; a branch that changes `.githooks`, `tests/check-secrets.sh`,
+  `.gitleaks.toml` or `.gitleaksignore`, or a `main` with no executable hook,
+  gets no commit and a Hermes message.
 
 To capture another app's settings, add its domain to `domains` in `freeze.yaml`
 (the PR body lists third-party domains with plain values as candidates). To stop
