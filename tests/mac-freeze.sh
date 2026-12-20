@@ -194,7 +194,7 @@ PYEOF
 echo "com.apple.dock, com.apple.finder, com.apple.Unlisted, com.example.Allowed, com.example.App, com.example.OnlyDict, com.example.Boxed, com.apple.menuextra.clock, group.com.example.Shared, pbs, .Hidden" >"$T/fixture/domains"
 cat >"$T/fixture/brewdump" <<'EOF'
 tap "carlocab/personal"
-tap "newtap/x"
+tap "newtap/x", trusted: { casks: ["extra"], formulae: ["tool"] }
 # Simple, modern, secure file encryption
 brew "git"
 brew "sshpass", restart_service: :changed
@@ -202,6 +202,7 @@ brew "unrar"
 brew "ripgrep"
 brew "foo", args: ["HEAD"]
 brew "colima"
+brew "newtap/x/tool", trusted: true
 cask "ghostty"
 cask "newcask"
 cask "claude"
@@ -284,7 +285,7 @@ rm -rf "$DBX/backups/mini"
 
 section "capture: packages, apps and dotfiles"
 pk=$(jq_py 'print(len(d["brew"]), d["brew"][0], sorted(d["cask_apps"]))')
-[ "$pk" = "16 tap \"carlocab/personal\" ['Claude.app', 'Ghostty.app']" ] \
+[ "$pk" = "17 tap \"carlocab/personal\" ['Claude.app', 'Ghostty.app']" ] \
   && pass "the Brewfile dump, minus its comments, and the apps the installed casks provide" || fail "the Brewfile dump, minus its comments, and the apps the installed casks provide" "$pk"
 apps=$(jq_py 'print(*(a["name"] + ":" + str(a["mas"]) for a in d["apps"]))')
 [ "$apps" = "Claude.app:False Manual.app:False Numbers.app:True" ] \
@@ -475,9 +476,10 @@ git -C "$T/remote.git" diff --numstat "$BASE" "$BRANCH" -- "$SCRIPT_PATH" Brewfi
 git -C "$T/remote.git" show "$BRANCH:Brewfile" >"$T/Brewfile.new"
 want_block='# mac-freeze begin laptop
 if role == "laptop"
-  tap "newtap/x"
+  tap "newtap/x", trusted: { casks: ["extra"], formulae: ["tool"] }
   brew "colima"
   brew "foo"
+  brew "newtap/x/tool", trusted: true
   brew "ripgrep"
   cask "newcask"
   unless ENV["HOMEBREW_TILDE_MAS"] == "0"
@@ -487,13 +489,21 @@ if role == "laptop"
 end
 # mac-freeze end laptop'
 got_block=$(sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' "$T/Brewfile.new" | sed '1s/:.*//')
-[ "$got_block" = "$want_block" ] && pass "the Brewfile block holds only what is installed and not listed for its role, without options, in its own role's if" \
-  || fail "the Brewfile block holds only what is installed and not listed for its role, without options, in its own role's if" "$(diff <(echo "$want_block") <(echo "$got_block"))"
+[ "$got_block" = "$want_block" ] && pass "the Brewfile block holds only what is installed and not listed for its role, with no option but trusted:, in its own role's if" \
+  || fail "the Brewfile block holds only what is installed and not listed for its role, with no option but trusted:, in its own role's if" "$(diff <(echo "$want_block") <(echo "$got_block"))"
 grep -qx '  brew "colima"' <<< "$got_block" && pass "a package listed only under the other role's block is still captured for this one" \
   || fail "a package listed only under the other role's block is still captured for this one" "$got_block"
+grep -qxF '  brew "newtap/x/tool", trusted: true' <<< "$got_block" && grep -qxF '  tap "newtap/x", trusted: { casks: ["extra"], formulae: ["tool"] }' <<< "$got_block" \
+  && pass "a tapped formula and its tap keep the trusted: option the dump wrote" || fail "a tapped formula and its tap keep the trusted: option the dump wrote" "$got_block"
 cat >"$T/entries.rb" <<'RUBY'
 $e = []
-%w[tap brew cask mas vscode].each { |k| Object.send(:define_method, k) { |name, **o| $e << "#{k} #{name}" } }
+%w[tap brew cask mas vscode].each do |k|
+  Object.send(:define_method, k) do |name, **o|
+    t = o[:trusted]
+    t = t.nil? ? "" : " trusted=" + (t == true ? "true" : t.map { |a, v| "#{a}:#{v.join("+")}" }.join(";"))
+    $e << "#{k} #{name}#{t}"
+  end
+end
 ENV["HOMEBREW_TILDE_ROLE"] = ARGV[0]
 eval(File.read(ARGV[1]), TOPLEVEL_BINDING)
 puts $e.sort
@@ -505,7 +515,7 @@ for role in laptop agent-mini; do
   extra=$(comm -13 <(echo "$old") <(echo "$new") | tr '\n' ',')
   lost=$(comm -23 <(echo "$old") <(echo "$new"))
   case $role in
-    laptop) [ "$extra" = 'brew colima,brew foo,brew ripgrep,cask newcask,mas NewApp,tap newtap/x,vscode new.ext,' ] && [ -z "$lost" ] \
+    laptop) [ "$extra" = 'brew colima,brew foo,brew newtap/x/tool trusted=true,brew ripgrep,cask newcask,mas NewApp,tap newtap/x trusted=casks:extra;formulae:tool,vscode new.ext,' ] && [ -z "$lost" ] \
       && pass "$role: the Brewfile loads and gains exactly its block" || fail "$role: the Brewfile loads and gains exactly its block" "extra=$extra lost=$lost old=$old"
       ;;
     *) [ -z "$extra" ] && [ -z "$lost" ] && [ -n "$new" ] \
@@ -605,15 +615,16 @@ add("NSGlobalDomain", "Odd\nKey", "x")
 add("NSGlobalDomain", "Count", "x", "int")
 add("com.apple.dock", "tilesize", 99, "int")
 add("com.apple.dock", "$(touch pwned)", True, "bool")
-d["brew"] += ["brew \"x#{system(1)}\"", "cask \"y\", args: [\"z\"]; evil"]
+d["brew"] += ["brew \"x#{system(1)}\"", "cask \"y\", args: [\"z\"]; evil",
+              "brew \"zed\", trusted: { casks: [\"a\"]; system(1) }", "tap \"q/r\", trusted: { casks: [\"#{2}\"] }"]
 json.dump(d, open(sys.argv[1], "w"))' "$J"
 echo '[]' >"$T/gh-prlist.json"
 publish
 branch=$(grep '^pr create' "$T/gh.log" | tail -1 | sed -E 's/.*--head ([^ ]+).*/\1/')
 shown=$(git -C "$T/remote.git" show "$branch:$SCRIPT_PATH" "$branch:Brewfile" 2>/dev/null)
-! grep -qE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system|evil' <<< "$shown" && [ -n "$shown" ] \
-  && pass "a domain off the list, a denied key or value, an odd key, a managed key and an unsafe Brewfile line are all left out" \
-  || fail "a domain off the list, a denied key or value, an odd key, a managed key and an unsafe Brewfile line are all left out" "$(grep -nE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system' <<< "$shown")"
+! grep -qE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system|zed|q/r' <<< "$shown" && [ -n "$shown" ] \
+  && pass "a domain off the list, a denied key or value, an odd key, a managed key, an unsafe Brewfile line and an odd trusted: are all left out" \
+  || fail "a domain off the list, a denied key or value, an odd key, a managed key, an unsafe Brewfile line and an odd trusted: are all left out" "$(grep -nE 'evil|MyToken|\{\{ b|someone@|Odd|Count|99|pwned|system' <<< "$shown")"
 cp "$T/fresh.json" "$J"
 
 section "publish: after its PR is merged"

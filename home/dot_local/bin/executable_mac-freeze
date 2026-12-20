@@ -669,6 +669,12 @@ ENTRY = re.compile(r'^\s*(tap|brew|cask|mas|vscode)\s+"([^"\n]+)"(.*)$')
 SAFE_NAME = {"tap": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"), "brew": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"),
              "cask": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"), "vscode": re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*"),
              "mas": re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,&+'()!:-]{0,79}")}
+# The trusted: option brew bundle dump ends a line with, since Homebrew installs
+# from a third-party tap only what is trusted: true, or a hash of name lists.
+TRUST = re.compile(r",\s*trusted:\s*(true|\{(.*)\})\s*$")
+TRUST_ITEM = r'"[A-Za-z0-9][A-Za-z0-9@._+-]*"'
+TRUST_LIST = re.compile(r"(formulae|casks|commands):\s*\[\s*({0}(?:\s*,\s*{0})*)\s*\]".format(TRUST_ITEM))
+TRUST_HASH = re.compile(r"\s*{0}(?:\s*,\s*{0})*\s*".format(TRUST_LIST.pattern))
 SAFE_DOMAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 # Never a leading -, which defaults would take as an option such as -dict-add.
 SAFE_KEY = re.compile(r"[A-Za-z0-9._:+() /~][A-Za-z0-9._:+() /~-]{0,99}")
@@ -719,10 +725,27 @@ def set_settings_section(text, role, block):
     return text.replace(anchor, "\n" + block + "\nrestart_touched\n", 1)
 
 
+def trust_of(rest):
+    """A line's trusted: option, rebuilt from its checked parts so no other
+    text reaches the Brewfile: None when there is none, "" when it is not in
+    the form brew bundle dump writes."""
+    if "trusted:" not in rest:
+        return None
+    match = TRUST.search(rest)
+    if not match:
+        return ""
+    if match.group(1) == "true":
+        return "trusted: true"
+    if not TRUST_HASH.fullmatch(match.group(2)):
+        return ""
+    return "trusted: { %s }" % ", ".join("%s: [%s]" % (kind, ", ".join(re.findall(r'"[^"]+"', items)))
+                                         for kind, items in TRUST_LIST.findall(match.group(2)))
+
+
 def parse_entry(line):
-    """(kind, name, key) for a Brewfile or dump line. The key is what makes two
-    lines the same package: a tapped name matches its bare name, options do not
-    count, an App Store app is its id."""
+    """(kind, name, key, App Store id, trusted: option) for a Brewfile or dump
+    line. The key is what makes two lines the same package: a tapped name
+    matches its bare name, options do not count, an App Store app is its id."""
     match = ENTRY.match(line)
     if not match or line.lstrip().startswith("#"):
         return None
@@ -736,7 +759,7 @@ def parse_entry(line):
         key = name.lower()
     else:
         key = name.split("/")[-1].lower()
-    return kind, name, key, (app_id.group(1) if app_id else None)
+    return kind, name, key, (app_id.group(1) if app_id else None), trust_of(rest)
 
 
 def brewfile_scopes(text):
@@ -771,7 +794,7 @@ def brew_block(role, missing):
             lines += ['    mas "%s", id: %s' % (e[1], e[3]) for e in group]
             lines.append("  end")
         else:
-            lines += ['  %s "%s"' % (kind, e[1]) for e in group]
+            lines += ['  %s "%s"%s' % (kind, e[1], ", " + e[4] if e[4] else "") for e in group]
     lines.append("end")
     return ("# mac-freeze begin %s: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker\n"
             "%s\n# mac-freeze end %s\n") % (role, "\n".join(lines), role)
@@ -803,9 +826,12 @@ def brew_changes(text, role, lines):
             known = re.fullmatch(r"[a-z_]{1,20}", word) and word not in KINDS
             skipped["kind " + word if known else "unreadable line"] += 1
             continue
-        kind, name, key, app_id = entry
+        kind, name, key, app_id, trust = entry
         if not SAFE_NAME[kind].fullmatch(name) or (kind == "mas" and not app_id):
             skipped["unsafe name"] += 1
+            continue
+        if trust == "":
+            skipped["unreadable trusted option"] += 1
             continue
         installed[(kind, key)] = entry
     missing = sorted((e for k, e in installed.items() if k not in wanted),
