@@ -923,6 +923,12 @@ out += ["key dropped: " + k for k in ("autohide", "ShowPathbar", "tilesize") if 
 print("\n".join(out)); sys.exit(1 if out else 0)' >"$T/filters" 2>&1 \
   && pass "JWTs, cloud key ids, long URL path segments, file shares, the owner's first name and host, network and phone keys are dropped, plain values kept" \
   || fail "JWTs, cloud key ids, long URL path segments, file shares, the owner's first name and host, network and phone keys are dropped, plain values kept" "$(cat "$T/filters")"
+job_py 'words = m.private_words({"hostname": "arnor", "displayName": "Test Mac"})
+bad = ["Left\u202eThgir", "a\u200bb", "x\u2066y\u2069", "soft\u00adhyphen", "\ufeffbom"]
+passed = [ascii(v) for v in bad if m.accept("Foo", v, words)[1] is None]
+print(*passed); sys.exit(1 if passed else 0)' >"$T/filters" 2>&1 \
+  && pass "a value with a bidi, zero-width or other format character is dropped" \
+  || fail "a value with a bidi, zero-width or other format character is dropped" "$(cat "$T/filters")"
 job_py 'e = m.parse_entry("mas \"Numbers\", id: \u0663\u0666")
 sys.exit(0 if e is None or e[3] is None else 1)' && pass "an App Store id in digits other than 0-9 is not an id" || fail "an App Store id in digits other than 0-9 is not an id"
 tampered keys 'add = lambda key, value: d["settings"].append({"domain": "com.apple.dock", "key": key, "type": "int", "value": value, "host": False})

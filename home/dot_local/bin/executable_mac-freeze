@@ -41,6 +41,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 PROG = "mac-freeze"
 HOME = os.environ.get("HOME") or os.path.expanduser("~")
@@ -385,6 +386,10 @@ def bad_string(value, words):
         return "long"
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
         return "control character"
+    # Bidi overrides, zero-width and other format characters, which can make
+    # a value read as something else in a diff.
+    if any(unicodedata.category(c) == "Cf" for c in value):
+        return "format character"
     if "{{" in value or "}}" in value:
         return "template syntax"
     bare = value.replace("$HOME", "")
