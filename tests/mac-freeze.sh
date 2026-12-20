@@ -874,6 +874,42 @@ capture
   || fail "and so is an older version's lock folder, even when its pid now belongs to another process" "$(cat "$T/out")"
 rm -rf "$LOCK"
 
+# job_py CODE: runs CODE with the job loaded, not run, as m.
+job_py() { "$PY" -I -B -c 'import sys, types
+m = types.ModuleType("mf"); m.__file__ = sys.argv[1]
+exec(compile(open(sys.argv[1]).read(), sys.argv[1], "exec"), m.__dict__)
+exec(sys.argv[2])' "$JOB" "$1"; }
+
+section "the filters"
+# Token-like values are built here at run time, so this file carries none.
+job_py 'import base64, hashlib
+b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+words = m.private_words({"hostname": "arnor", "displayName": "Carlos\u2019s MacBook Pro"})
+bad = {"jwt": ".".join(b64(x) for x in (b"{\"alg\":\"HS256\",\"typ\":\"JWT\"}", b"{\"sub\":\"1234567890\"}", hashlib.sha256(b"k").digest())),
+       "access key id": "AKI" + "A" + "Z7Q2" * 4, "session key id": "AS" + "IA" + "Q2Z7" * 4,
+       "webhook": "https://hooks.example.com/services/T0123ABCD/B0456EFGH/" + "xYz9AbCd" * 3,
+       "hex path": "https://example.com/hook/" + "3f9a8b7c" * 4,
+       "smb": "smb://nas.local/Photos", "afp": "afp://nas.local/x", "nfs": "nfs://nas/x",
+       "volume": "/Volumes/ClientAcme-Backup/projects", "first name": "Carlos Tejada\u2019s Dock"}
+good = ["WhenScrolling", "$HOME/Documents", "file://$HOME/", "https://example.com/a/b", "Pro Display XDR", "com.apple.finder"]
+out = ["passed: " + k for k, v in bad.items() if m.accept("Foo", v, words)[1] is None]
+out += ["dropped: " + v for v in good if m.accept("Foo", v, words)[1] is not None]
+out += ["key passed: " + k for k in ("host", "LastHostName", "ssid", "ServerAddress", "phone", "WiFiNetwork") if m.accept(k, "plain", words)[1] is None]
+out += ["key dropped: " + k for k in ("autohide", "ShowPathbar", "tilesize") if m.accept(k, "plain", words)[1] is not None]
+print("\n".join(out)); sys.exit(1 if out else 0)' >"$T/filters" 2>&1 \
+  && pass "JWTs, cloud key ids, long URL path segments, file shares, the owner's first name and host, network and phone keys are dropped, plain values kept" \
+  || fail "JWTs, cloud key ids, long URL path segments, file shares, the owner's first name and host, network and phone keys are dropped, plain values kept" "$(cat "$T/filters")"
+job_py 'e = m.parse_entry("mas \"Numbers\", id: \u0663\u0666")
+sys.exit(0 if e is None or e[3] is None else 1)' && pass "an App Store id in digits other than 0-9 is not an id" || fail "an App Store id in digits other than 0-9 is not an id"
+tampered keys 'add = lambda key, value: d["settings"].append({"domain": "com.apple.dock", "key": key, "type": "int", "value": value, "host": False})
+add("-dict-add", 1); add("zz-big", 10 ** 30); add("zz-neg", -(2 ** 63) - 1); add("zz-max", 2 ** 63 - 1)
+d["brew"].append("mas \"Evil\", id: \u0663\u0666")'
+git -C "$T/keys.git" show "$BRANCH:$SCRIPT_PATH" >"$T/keys-script" 2>/dev/null; git -C "$T/keys.git" show "$BRANCH:Brewfile" >"$T/keys-Brewfile" 2>/dev/null
+[ "$RC" = 0 ] && ! grep -qE -- '-dict-add|zz-big|zz-neg|Evil' "$T/keys-script" "$T/keys-Brewfile" && grep -q "zz-max int $(( (1 << 63) - 1 ))" "$T/keys-script" \
+  && /usr/bin/ruby -c "$T/keys-Brewfile" >/dev/null 2>&1 \
+  && pass "a key that starts like an option, an int outside 64 bits and a non-ASCII App Store id are left out; the largest 64-bit int is kept" \
+  || fail "a key that starts like an option, an int outside 64 bits and a non-ASCII App Store id are left out; the largest 64-bit int is kept" "$(cat "$T/out"; grep -nE -- '-dict-add|zz-|Evil' "$T/keys-script" "$T/keys-Brewfile")"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"

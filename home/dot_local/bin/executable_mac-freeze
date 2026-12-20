@@ -74,11 +74,21 @@ DENY_KEY = re.compile(
     r"count|migrat|upgrad|heartbeat|analytic|cache|serial|snapshot|selected|goto|trash-?full|trashstate|"
     r"version|uuid|guid|identifier|provider|deviceid|\bid\b|token|secret|passw|credential|auth|apikey|"
     r"licen[cs]e|email|account|owner|user|name|icloud|loggedin|^ak|^su[A-Z]|sparkle|updat|\.gms\.|"
-    r"transitioncomplete|dataassets|tourist|buddy", re.I)
+    r"transitioncomplete|dataassets|tourist|buddy|host|ssid|address|phone|network", re.I)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 URL = re.compile(r"[A-Za-z][\w+.-]*://")
 SECRETISH = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
+# Three base64url parts joined by dots, as a JWT is.
+JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.|[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
+# A cloud access key id, such as AWS's AKIA and ASIA ones.
+KEY_ID = re.compile(r"(A3T[A-Z0-9]|AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}")
+# A file share or a mounted volume, which names a server or a disk.
+SHARE = re.compile(r"(smb|afp|nfs|cifs)://|/Volumes/", re.I)
+URL_PATH = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s]*(\S*)")
+# Words of a Mac's display name too common to say whose Mac it is.
+GENERIC_WORDS = {"mac", "macbook", "imac", "mini", "air", "pro", "max", "studio", "the"}
+INT_RANGE = (-2 ** 63, 2 ** 63)
 TEMPLATE_TAG = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}")
 HOSTNAME = re.compile(r"[a-z0-9][a-z0-9-]{0,14}")
 
@@ -344,7 +354,10 @@ def norm(kind, value):
 # ------------------------------------------------------------ value filters
 
 def private_words(identity):
+    """Words that name this Mac or its owner: the account, the hostname, the
+    display name, and each word of the display name, such as a first name."""
     words = {os.path.basename(HOME.rstrip("/")), identity["hostname"], identity["displayName"]}
+    words |= set(re.findall(r"\w{3,}", identity["displayName"].lower())) - GENERIC_WORDS
     try:
         words.add(getpass.getuser())
     except (KeyError, OSError):
@@ -381,10 +394,16 @@ def bad_string(value, words):
         return "uuid"
     if URL.search(bare) and ("?" in bare or "@" in bare):
         return "url with a query or credentials"
+    if SHARE.search(bare):
+        return "file share or volume"
+    if any(len(part) > 20 for url in URL_PATH.finditer(bare) for part in url.group(1).split("/")):
+        return "url with a long path segment"
+    if JWT.search(bare) or KEY_ID.search(bare):
+        return "token"
     if re.search(r"/Users/[^/$]+", bare):
         return "another user's folder"
     for token in bare.split():
-        if SECRETISH.fullmatch(token) and re.search(r"\d", token) and re.search(r"[A-Za-z]", token) \
+        if SECRETISH.fullmatch(token) and re.search(r"[0-9]", token) and re.search(r"[A-Za-z]", token) \
                 and (entropy(token) >= 3.8 or re.fullmatch(r"[0-9a-fA-F]{32,}", token)):
             return "high-entropy"
     lower = bare.lower()
@@ -400,6 +419,8 @@ def accept(key, value, words):
     if DENY_KEY.search(key):
         return None, R_KEY
     if isinstance(value, float) and not math.isfinite(value):
+        return None, R_VALUE
+    if type(value) is int and not INT_RANGE[0] <= value < INT_RANGE[1]:
         return None, R_VALUE
     if isinstance(value, str):
         value = with_home(value)
@@ -645,7 +666,8 @@ SAFE_NAME = {"tap": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"), "brew": re.com
              "cask": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"), "vscode": re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*"),
              "mas": re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,&+'()!:-]{0,79}")}
 SAFE_DOMAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-SAFE_KEY = re.compile(r"[A-Za-z0-9._:+() /~-]{1,100}")
+# Never a leading -, which defaults would take as an option such as -dict-add.
+SAFE_KEY = re.compile(r"[A-Za-z0-9._:+() /~][A-Za-z0-9._:+() /~-]{0,99}")
 
 
 class Skip(Exception):
@@ -701,7 +723,7 @@ def parse_entry(line):
     if not match or line.lstrip().startswith("#"):
         return None
     kind, name, rest = match.groups()
-    app_id = re.search(r"\bid:\s*(\d+)", rest)
+    app_id = re.search(r"\bid:\s*([0-9]+)", rest)
     if kind == "mas":
         key = app_id.group(1) if app_id else name
     elif kind == "vscode":
