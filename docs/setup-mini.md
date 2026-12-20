@@ -427,8 +427,9 @@ give `/usr/bin/python3` the same access. To try it without changing anything:
 ~/.local/bin/mac-freeze publish --dry-run --remote /path/to/a/local/clone.git
 ```
 
-A dry run prints what it found (names and counts, never a setting value) and the
-diff it would push, and writes, pushes and sends nothing. Without `--remote`,
+A dry run prints what it found and the files it would change, with how many
+lines (names and counts, never a setting value), and writes, pushes and sends
+nothing. Without `--remote`,
 publish clones the real repo over HTTPS with `gh`'s credential.
 
 ### Other privacy prompts

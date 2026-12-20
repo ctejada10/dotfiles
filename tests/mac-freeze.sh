@@ -409,8 +409,10 @@ state_of "$HOME" "$DEST" >"$T/after"
   && [ "$(messages)" = 0 ] && [ "$(calls 'pr ')" = 0 ] \
   && pass "pushes nothing, sends nothing, calls no gh and writes nothing outside its temp folder" \
   || fail "pushes nothing, sends nothing, calls no gh and writes nothing outside its temp folder" "$(cat "$T/out"; diff "$T/before" "$T/after")"
-grep -q '^+defaults_set com.apple.dock autohide bool true' "$T/out" && grep -q '^+  cask "newcask"' "$T/out" \
-  && pass "it prints the diff it would push" || fail "it prints the diff it would push" "$(cat "$T/out")"
+grep -qE 'would change Brewfile: \+[0-9]+ -0$' "$T/out" && grep -qE "would change $SCRIPT_PATH: \\+[0-9]+ -0\$" "$T/out" \
+  && ! grep -qE '^[+-]|dark|Documents|PfHm|WhenScrolling' "$T/out" \
+  && pass "it prints the files it would change and how many lines, never a setting value" \
+  || fail "it prints the files it would change and how many lines, never a setting value" "$(cat "$T/out")"
 grep -q 'Manual.app' "$T/out" && grep -q 'com.example.App' "$T/out" && grep -q 'com.apple.dock show-recents' "$T/out" \
   && pass "and the report" || fail "and the report" "$(cat "$T/out")"
 ! find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mac-freeze*' | grep -q . && pass "and removes its temp folder" || fail "and removes its temp folder"

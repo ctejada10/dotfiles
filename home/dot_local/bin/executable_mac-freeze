@@ -1139,7 +1139,10 @@ def publish_host(path, name, repo, prs, args, log, today):
         return {"host": info, "status": "unchanged", "branch": branch, "counts": counts}
     if args.dry_run:
         log("DRYRUN  %s: would push %s (%s)" % (name, branch, counts))
-        print(repo.must("diff", "--no-color"), end="")
+        # File names and line counts: a setting value is never printed.
+        for line in repo.must("diff", "--numstat").splitlines():
+            added, removed, changed = line.split("\t", 2)
+            log("DRYRUN  %s: would change %s: +%s -%s" % (name, changed, added, removed))
         for line in report:
             log("DRYRUN  report: %s" % line)
         return {"host": info, "status": "dry-run", "branch": branch, "counts": counts}
