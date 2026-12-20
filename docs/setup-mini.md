@@ -415,6 +415,9 @@ installed packages and apps, and candidate domains, are published by design;
 to keep one out, add a glob pattern under `exclude` (`packages`, `apps` or
 `domains`). To make a captured
 line permanent, merge the PR, then move it out of the generated section.
+The key denylist drops some real choices on purpose, since their names look
+like state: the Dock's `show-recents`, Finder's `NewWindowTargetPath` and
+WindowManager's grouping and margin keys. Set those in the settings script.
 Both files are read from the checkout, so a change takes effect after the next
 `chezmoi update`.
 
