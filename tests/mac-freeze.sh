@@ -351,7 +351,9 @@ if role == "agent-mini"
   brew "shellcheck"
 end
 RUBY
-printf '#!/bin/sh\necho ran >>"$(git rev-parse --git-dir)/hook-ran"\nif [ -e "$HOOK_FAIL" ]; then echo "hook says no" >&2; exit 1; fi\nexit 0\n' >"$SEED/.githooks/pre-commit"
+# HOOK_ADVANCE names a script the hook runs once, so a test can move the
+# remote between the job's commit and its push.
+printf '#!/bin/sh\necho ran >>"$(git rev-parse --git-dir)/hook-ran"\nif [ -e "$HOOK_FAIL" ]; then echo "hook says no" >&2; exit 1; fi\nif [ -n "${HOOK_ADVANCE:-}" ] && [ -e "$HOOK_ADVANCE" ]; then sh "$HOOK_ADVANCE"; fi\nexit 0\n' >"$SEED/.githooks/pre-commit"
 chmod +x "$SEED/.githooks/pre-commit"
 export HOOK_FAIL="$T/hook-fail"
 git -C "$SEED" init -q
@@ -924,6 +926,35 @@ RC=$?
   && pass "a link planted where the temporary file would go is never written through" \
   || fail "a link planted where the temporary file would go is never written through" "$(cat "$T/out"; cat "$T/victim")"
 rm -f "$DEST/.~frodo-box.json.4242"
+
+section "publish: values in the settings script"
+job_py 'import re, subprocess
+bad = []
+for value in ["$HOME/x\"; id; echo \"", "$HOME/a\\b\\", "$HOME/$(id)", "$HOME/`id`", "$HOME/a$b ${c}", "plain \"; id; \x27x", "it\x27s $HOME"]:
+    line = m.shell_string(value)
+    got = subprocess.run(["/bin/bash", "-c", "HOME=/h; set -- %s; printf \x27%%s\\n\x27 \"$#\" \"$1\"" % line], capture_output=True, text=True).stdout
+    want = "1\n" + re.sub(r"\$HOME(?=/|$)", "/h", value) + "\n"
+    if got != want:
+        bad.append("%r rendered as %s and gave %r" % (value, line, got))
+print("\n".join(bad)); sys.exit(1 if bad else 0)' >"$T/quoting" 2>&1 \
+  && pass 'a value with \ " $ or ` around $HOME renders to one literal argument, with only a $HOME path expanded' \
+  || fail 'a value with \ " $ or ` around $HOME renders to one literal argument, with only a $HOME path expanded' "$(cat "$T/quoting")"
+
+section "publish: never forces a push"
+fresh_remote diverge; pub_to diverge
+pr_list "$OPEN_ARNOR"
+cat >"$T/advance.sh" <<EOF
+for v in \$(git rev-parse --local-env-vars); do unset "\$v"; done
+rm -f "$T/advance.sh"
+rm -rf "$T/adv" && git clone -q "$T/diverge.git" "$T/adv" && git -C "$T/adv" checkout -q "$BRANCH" \
+  && git -C "$T/adv" commit -q --allow-empty -m "Someone else's commit" && git -C "$T/adv" push -q origin "$BRANCH"
+EOF
+set_live NSGlobalDomain KeyRepeat 21; recapture
+export HOOK_ADVANCE="$T/advance.sh"; pub_to diverge; unset HOOK_ADVANCE
+[ "$RC" = 1 ] && [ -d "$T/adv" ] && [ "$(git -C "$T/diverge.git" rev-parse "$BRANCH")" = "$(git -C "$T/adv" rev-parse HEAD)" ] && grep -q 'FAILED  frodo-box: git push failed' "$T/out" \
+  && pass "a PR branch that moved on the remote after the job's commit makes the push fail; the other commit stays" \
+  || fail "a PR branch that moved on the remote after the job's commit makes the push fail; the other commit stays" "$(cat "$T/out"; git -C "$T/diverge.git" log --oneline -3 "$BRANCH")"
+echo '[]' >"$T/gh-prlist.json"
 
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
