@@ -854,6 +854,10 @@ pub_quick badname
 rm -f "$DEST/Frodo_Box.json"
 [ "$RC" = 1 ] && [ -z "$(git -C "$T/badname.git" for-each-ref 'refs/heads/freeze/Frodo*')" ] \
   && pass "and so is one whose name is not a hostname, even when freeze.yaml lists it" || fail "and so is one whose name is not a hostname, even when freeze.yaml lists it" "$(cat "$T/out")"
+tampered future 'd["captured_at"] = "2026-12-20T12:00:00Z"'
+[ "$RC" = 1 ] && pushed_nothing future && grep -q 'FAILED  frodo-box: captured_at is in the future' "$T/out" && [ "$(messages)" = $((n + 1)) ] \
+  && pass "a capture dated in the future is reported as a failure and not applied" \
+  || fail "a capture dated in the future is reported as a failure and not applied" "rc=$RC $(cat "$T/out")"
 bad_shapes=""
 for change in 'd["cask_apps"] = "Firefox.app Slack.app"' 'd["brew"] = [1, 2]' 'd["apps"] = [{"name": 1, "mas": False}]' \
     'd["chezmoi"] = [[" M", 5], 7]' 'd["candidates"] = [None]' 'd["drift"] = [{"a": 1}]'; do

@@ -1090,6 +1090,8 @@ def publish_host(path, name, repo, prs, args, log, today):
     record = load_capture(path, name)
     info = record["host"]
     age = parse_time(now()) - record["_when"]
+    if age < datetime.timedelta(0):
+        raise Skip("captured_at is in the future (%s), so it was not applied; check the Mac's clock" % record["captured_at"])
     if age > datetime.timedelta(days=STALE_DAYS):
         raise Skip("the capture is stale: %d days old (taken %s), older than %d days, so it was not applied; check that the Mac's job ran and Dropbox synced"
                    % (age.days, record["captured_at"], STALE_DAYS))
