@@ -24,9 +24,10 @@
 # script line names through a shell variable (the Software Update, Messages and
 # timezone ones), because those are root or already managed.
 freeze:
-  # The Macs that must hand in a capture each week, by hostname. A missing file
-  # is reported, since it means that Mac's job did not run or Dropbox did not
-  # sync it to the mini.
+  # The Macs that must hand in a capture each week, by hostname, and the only
+  # ones whose capture is published. A missing file is reported, since it means
+  # that Mac's job did not run or Dropbox did not sync it to the mini; so is a
+  # file from a host not listed here.
   hosts:
     - arnor
     - amon-sul

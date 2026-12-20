@@ -779,6 +779,60 @@ tampered dname 'd["host"]["displayName"] = "Carlos\u2019s MacBook Pro (2024) & c
 [ "$RC" = 0 ] && ! pushed_nothing dname && pass "while a display name as macOS writes it, curly apostrophe and all, is published" \
   || fail "while a display name as macOS writes it, curly apostrophe and all, is published" "$(cat "$T/out")"
 
+section "publish: what counts as a capture file"
+# within SECONDS COMMAND...: COMMAND, killed if it is still going after SECONDS.
+within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+pub_quick() { local r="$1"; shift; within 30 "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/$r.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+fresh_remote fifo; mkfifo "$DEST/zz.json"
+pub_quick fifo
+rm -f "$DEST/zz.json"
+[ "$RC" = 1 ] && has_branch fifo "$BRANCH" && grep -q 'FAILED  zz: .*hosts' "$T/out" \
+  && pass "a pipe named like a capture of no listed host is never opened, so it cannot hang the run" \
+  || fail "a pipe named like a capture of no listed host is never opened, so it cannot hang the run" "rc=$RC $(cat "$T/out")"
+mv "$J" "$T/aside.json"; mkfifo "$J"
+fresh_remote fifo2; pub_quick fifo2
+rm -f "$J"
+[ "$RC" = 1 ] && pushed_nothing fifo2 && grep -q 'not a regular file' "$T/out" \
+  && pass "a listed host's capture that is a pipe fails that host at once" || fail "a listed host's capture that is a pipe fails that host at once" "rc=$RC $(cat "$T/out")"
+ln -s "$T/aside.json" "$J"
+fresh_remote link; pub_quick link
+rm -f "$J"
+[ "$RC" = 1 ] && pushed_nothing link && grep -q 'is a link' "$T/out" \
+  && pass "and one that is a link is not followed" || fail "and one that is a link is not followed" "rc=$RC $(cat "$T/out")"
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["padding"] = "x" * (2 * 1024 * 1024)
+json.dump(d, open(sys.argv[2], "w"))' "$T/aside.json" "$J"
+fresh_remote big; pub_quick big
+mv "$T/aside.json" "$J"
+[ "$RC" = 1 ] && pushed_nothing big && grep -q 'over 2 MiB' "$T/out" \
+  && pass "and one over 2 MiB is not read" || fail "and one over 2 MiB is not read" "rc=$RC $(cat "$T/out")"
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["host"]["hostname"] = "evilbox"
+json.dump(d, open(sys.argv[2], "w"))' "$J" "$DEST/evilbox.json"
+fresh_remote unlisted; : >"$T/gh.log"; pub_quick unlisted
+rm -f "$DEST/evilbox.json"
+[ "$RC" = 1 ] && [ -z "$(git -C "$T/unlisted.git" for-each-ref 'refs/heads/freeze/evilbox*')" ] && has_branch unlisted "$BRANCH" \
+  && grep -q 'FAILED  evilbox: .*hosts' "$T/out" \
+  && pass "a capture from a host freeze.yaml does not list is reported and not published" \
+  || fail "a capture from a host freeze.yaml does not list is reported and not published" "$(cat "$T/out"; git -C "$T/unlisted.git" for-each-ref)"
+fresh_remote badname; commit_to badname main "List an odd host" 'sed -i "" "s/    - frodo-box/    - frodo-box\n    - Frodo_Box/" home/.chezmoidata/freeze.yaml'
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["host"]["hostname"] = "Frodo_Box"
+json.dump(d, open(sys.argv[2], "w"))' "$J" "$DEST/Frodo_Box.json"
+pub_quick badname
+rm -f "$DEST/Frodo_Box.json"
+[ "$RC" = 1 ] && [ -z "$(git -C "$T/badname.git" for-each-ref 'refs/heads/freeze/Frodo*')" ] \
+  && pass "and so is one whose name is not a hostname, even when freeze.yaml lists it" || fail "and so is one whose name is not a hostname, even when freeze.yaml lists it" "$(cat "$T/out")"
+bad_shapes=""
+for change in 'd["cask_apps"] = "Firefox.app Slack.app"' 'd["brew"] = [1, 2]' 'd["apps"] = [{"name": 1, "mas": False}]' \
+    'd["chezmoi"] = [[" M", 5], 7]' 'd["candidates"] = [None]' 'd["drift"] = [{"a": 1}]'; do
+  field=$(sed -E 's/^d\["([a-z_]+)"\].*/\1/' <<< "$change")
+  tampered shape "$change"
+  { [ "$RC" = 1 ] && pushed_nothing shape && grep -q "FAILED  frodo-box: the capture file's $field is missing or malformed" "$T/out"; } || bad_shapes="$bad_shapes $field"
+done
+[ -z "$bad_shapes" ] && pass "a capture field of the wrong shape fails the host and names the field" \
+  || fail "a capture field of the wrong shape fails the host and names the field" "$bad_shapes"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"

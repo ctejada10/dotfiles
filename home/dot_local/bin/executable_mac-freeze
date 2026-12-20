@@ -26,6 +26,7 @@ Logs go to ~/Library/Logs/mac-freeze/mac-freeze.log.
 import argparse
 import collections
 import datetime
+import errno
 import fnmatch
 import getpass
 import json
@@ -35,6 +36,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -77,6 +79,7 @@ UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 URL = re.compile(r"[A-Za-z][\w+.-]*://")
 SECRETISH = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
 TEMPLATE_TAG = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}")
+HOSTNAME = re.compile(r"[a-z0-9][a-z0-9-]{0,14}")
 
 
 class Stop(Exception):
@@ -539,7 +542,7 @@ def identity_of(args):
             info[key] = info[key] or data.get(key)
     if info["role"] not in ROLES:
         raise Stop("this Mac's role is %r, not one of %s" % (info["role"], ", ".join(ROLES)))
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,14}", info["hostname"] or ""):
+    if not HOSTNAME.fullmatch(info["hostname"] or ""):
         raise Stop("hostname %r is not a chezmoi hostname" % info["hostname"])
     if not info["displayName"]:
         raise Stop("no display name")
@@ -785,12 +788,58 @@ def brew_changes(text, role, lines):
 
 # --- a capture file, checked again before any of it is used
 
+CAPTURE_MAX = 2 * 1024 * 1024
+
+
+def read_capture(path):
+    """A capture file's bytes. Only a regular file is read, never a link, a
+    pipe that would hang the run or a device, and at most CAPTURE_MAX bytes."""
+    shown = os.path.basename(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as failure:
+        if failure.errno == errno.ELOOP:
+            raise Skip("%s is a link, not a capture file" % shown)
+        raise Skip("cannot read %s: %s" % (shown, failure.strerror))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Skip("%s is not a regular file" % shown)
+        data = b""
+        while len(data) <= CAPTURE_MAX:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                return data
+            data += chunk
+        raise Skip("%s is over 2 MiB, more than a capture holds" % shown)
+    except OSError as failure:
+        raise Skip("cannot read %s: %s" % (shown, failure.strerror))
+    finally:
+        os.close(fd)
+
+
+def strings(value):
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+# The shape of each field publish reads; anything else fails the host.
+SHAPES = {
+    "settings": lambda v: isinstance(v, list),
+    "candidates": strings,
+    "drift": strings,
+    "brew": lambda v: v is None or strings(v),
+    "cask_apps": lambda v: v is None or strings(v),
+    "apps": lambda v: v is None or (isinstance(v, list) and all(
+        isinstance(a, dict) and isinstance(a.get("name"), str) and isinstance(a.get("mas"), bool) for a in v)),
+    "chezmoi": lambda v: v is None or (isinstance(v, list) and all(strings(e) and len(e) == 2 for e in v)),
+    "skipped": lambda v: isinstance(v, dict),
+}
+
+
 def load_capture(path, name):
     try:
-        with open(path, encoding="utf-8") as f:
-            record = json.load(f)
-    except (OSError, ValueError) as failure:
-        raise Skip("cannot read %s: %s" % (os.path.basename(path), getattr(failure, "strerror", None) or failure))
+        record = json.loads(read_capture(path).decode("utf-8"))
+    except ValueError as failure:
+        raise Skip("cannot read %s: %s" % (os.path.basename(path), failure))
     host = record.get("host") if isinstance(record, dict) else None
     if not isinstance(host, dict) or record.get("version") != 1:
         raise Skip("the capture file is not one this version reads")
@@ -801,9 +850,8 @@ def load_capture(path, name):
         record["_when"] = parse_time(record["captured_at"])
     except (KeyError, TypeError, ValueError):
         raise Skip("the capture file has no capture time")
-    for field, kind in (("settings", list), ("candidates", list), ("drift", list), ("chezmoi", (list, type(None))),
-                        ("brew", (list, type(None))), ("apps", (list, type(None))), ("skipped", dict)):
-        if not isinstance(record.get(field), kind):
+    for field, ok in SHAPES.items():
+        if not ok(record.get(field)):
             raise Skip("the capture file's %s is missing or malformed" % field)
     # The counts go into the PR body, so only the reasons capture itself uses.
     if not all(k in REASONS and type(v) is int and v >= 0 for k, v in record["skipped"].items()):
@@ -1126,6 +1174,15 @@ def publish(args, log):
                     results.append({"status": "failed", "name": name, "reason": "no capture file for %s in %s" % (name, args.dest)})
             for file in files:
                 name = file[:-5]
+                # Only the hosts freeze.yaml lists, by a name fit for a branch.
+                if not HOSTNAME.fullmatch(name):
+                    results.append({"status": "failed", "name": "a capture file",
+                                    "reason": "its name is not a hostname, so it was not published"})
+                    continue
+                if name not in expected:
+                    results.append({"status": "failed", "name": name,
+                                    "reason": "%s is not listed under hosts in freeze.yaml, so it was not published" % name})
+                    continue
                 try:
                     if prs is None:
                         prs = open_prs(args.repo)
