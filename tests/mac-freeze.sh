@@ -870,13 +870,6 @@ w=$(wrote); n=$(messages)
 capture
 [ "$RC" = 0 ] && [ "$(wrote)" = $((w + 1)) ] && [ "$(messages)" = "$n" ] \
   && pass "a lock left by a run that is gone is taken, whatever time it holds" || fail "a lock left by a run that is gone is taken, whatever time it holds" "$(cat "$T/out")"
-rm -f "$LOCK"; mkdir -p "$LOCK"; echo $$ >"$LOCK/pid"
-w=$(wrote)
-capture
-[ "$RC" = 0 ] && [ "$(wrote)" = $((w + 1)) ] \
-  && pass "and so is an older version's lock folder, even when its pid now belongs to another process" \
-  || fail "and so is an older version's lock folder, even when its pid now belongs to another process" "$(cat "$T/out")"
-rm -rf "$LOCK"
 
 # job_py CODE [ARG...]: runs CODE with the job loaded, not run, as m, and the ARGs from sys.argv[3].
 job_py() { "$PY" -I -B -c 'import sys, types

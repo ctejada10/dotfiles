@@ -500,7 +500,7 @@ def find_candidates(config, skipped):
     return candidates
 
 
-def drift_names(entries, words):
+def drift_names(entries):
     """Managed settings whose live value differs from what the script sets."""
     names = set()
     for e in entries:
@@ -611,7 +611,7 @@ def capture(args, log):
 
     settings = read_settings(config, keys, ignore, words, skipped)
     candidates = find_candidates(config, skipped)
-    drift = drift_names(entries, words)
+    drift = drift_names(entries)
     brew, cask_apps, brew_problem = read_brew(info["role"])
     if brew_problem:
         log("WARN    " + brew_problem)
@@ -978,8 +978,8 @@ HOOK_INPUTS = (".githooks", "tests/check-secrets.sh")
 
 
 class Repo:
-    def __init__(self, path, remote, dry_run):
-        self.path, self.remote, self.dry_run = path, remote, dry_run
+    def __init__(self, path, remote):
+        self.path, self.remote = path, remote
         helper = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"] if remote.startswith("https://") else []
         self.base = ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false"] + helper
         self.env = {"GIT_TERMINAL_PROMPT": "0"}
@@ -1179,7 +1179,7 @@ def publish(args, log):
         log("WARN    cannot read %s: %s" % (args.dest, listing))
     scratch = tempfile.mkdtemp(prefix=PROG + ".") if args.dry_run else None
     path = os.path.join(scratch, "clone") if scratch else CLONE_DIR
-    repo = Repo(path, args.remote, args.dry_run)
+    repo = Repo(path, args.remote)
     results = []
     try:
         log("START   publish %d capture file(s) dry_run=%d remote=%s" % (len(files), int(args.dry_run), args.remote))
@@ -1270,9 +1270,6 @@ def take_lock(log):
     so a crashed run never leaves one behind. The file holds when its run
     started."""
     os.makedirs(LOG_DIR, exist_ok=True)
-    if os.path.isdir(LOCK_FILE):
-        # An older version's lock folder.
-        shutil.rmtree(LOCK_FILE, ignore_errors=True)
     f = open(LOCK_FILE, "a+", encoding="utf-8")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
