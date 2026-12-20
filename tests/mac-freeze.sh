@@ -984,6 +984,52 @@ for pair in arnor:laptop amon-sul:agent-mini; do
   git -C "$T/real.git" show "$rb:Brewfile" >"$T/real-Brewfile"
   /usr/bin/ruby -c "$T/real-Brewfile" >/dev/null 2>&1 && pass "$role: the real Brewfile still parses as Ruby" || fail "$role: the real Brewfile still parses as Ruby"
 done
+
+section "publish: the laptop, end to end"
+# arnor's capture above, published as the mini would, into this repo's own
+# settings script and Brewfile.
+rb=$(git -C "$T/real.git" for-each-ref --format='%(refname:short)' 'refs/heads/freeze/arnor-*' | head -1)
+git -C "$T/real.git" show "$rb:$SCRIPT_PATH" >"$T/arnor.tmpl" 2>/dev/null
+git -C "$T/real.git" show "$rb:Brewfile" >"$T/arnor-Brewfile" 2>/dev/null
+sec=$(sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' "$T/arnor.tmpl")
+[ "$(sed -n 2p <<< "$sec")" = '{{- if eq .role "laptop" }}' ] && [ "$(tail -n 2 <<< "$sec" | head -n 1)" = '{{- end }}' ] \
+  && [ "$(grep -c '^defaults_set' <<< "$sec")" -gt 0 ] && ! grep -qvE '^(# mac-freeze (begin|end) laptop|\{\{- (if eq \.role "laptop"|end) \}\}|defaults_set(_host)? .*)' <<< "$sec" \
+  && pass "the generated settings section holds only defaults_set lines, inside the laptop's role guard" \
+  || fail "the generated settings section holds only defaults_set lines, inside the laptop's role guard" "$sec"
+[ "$(sed -n '/^# mac-freeze begin laptop/{n;p;}' "$T/arnor-Brewfile")" = 'if role == "laptop"' ] && [ "$(grep -c '^# mac-freeze begin' "$T/arnor-Brewfile")" = 1 ] \
+  && pass 'the Brewfile block is the one block, under if role == "laptop"' || fail 'the Brewfile block is the one block, under if role == "laptop"' "$(sed -n '/^# mac-freeze begin/,/^# mac-freeze end/p' "$T/arnor-Brewfile")"
+gen=$(grep -m 1 -E '^defaults_set [^ ]+ [^ ]+ bool (true|false)$' <<< "$sec")
+for role in laptop agent-mini; do
+  sandbox "$role" arnor "Test Mac" >/dev/null 2>&1
+  cz execute-template <"$T/arnor.tmpl" >"$T/arnor-$role.sh" 2>"$T/render-err"
+  cleanup_sandbox
+done
+[ -n "$gen" ] && grep -qxF "$gen" "$T/arnor-laptop.sh" && ! grep -qxF "$gen" "$T/arnor-agent-mini.sh" \
+  && pass "rendered for the laptop the script holds the section, and for the mini it does not" \
+  || fail "rendered for the laptop the script holds the section, and for the mini it does not" "gen=$gen $(cat "$T/render-err")"
+# The rendered script in check mode, on the pretend Mac: defaults reads the
+# fixtures and refuses writes, and everything else that could change the Mac
+# is a stand-in that records its call and fails.
+mkdir -p "$T/rootbin"
+for cmd in sudo killall launchctl osascript systemsetup chflags pmset scutil dscl dsmemberutil open networksetup nvram softwareupdate mdutil tmutil; do
+  printf '#!/bin/sh\necho "%s $*" >>"%s/root.log"\nexit 1\n' "$cmd" "$T" >"$T/rootbin/$cmd"
+  chmod +x "$T/rootbin/$cmd"
+done
+read -r _ dom key _ val <<< "$gen"
+flip=false; [ "$val" = false ] && flip=true
+set_live "$dom" "$key" "$flip"
+reads=$(wc -l <"$T/defaults.log")
+out=$(PATH="$T/rootbin:$T/bin:/usr/bin:/bin:/usr/sbin:/sbin" DOTFILES_CHECK=1 bash "$T/arnor-laptop.sh" 2>&1)
+crc=$?
+set_live "$dom" "$key" "$val"
+want="macos-settings: would set $dom $key = $([ "$val" = true ] && echo 1 || echo 0) (now: $([ "$flip" = true ] && echo 1 || echo 0))"
+[ "$crc" = 0 ] && grep -qxF "$want" <<< "$out" && grep -q 'macos-settings: dry run: ' <<< "$out" \
+  && ! tail -n +"$((reads + 1))" "$T/defaults.log" | grep -qvE '^(-currentHost )?(export|read|domains)( |$)' \
+  && ! grep -qE '^(sudo|killall|launchctl|osascript|systemsetup|chflags|open|nvram|softwareupdate|networksetup) ' "$T/root.log" 2>/dev/null \
+  && pass "in DOTFILES_CHECK mode it says it would set a generated setting that drifted, and only reads" \
+  || fail "in DOTFILES_CHECK mode it says it would set a generated setting that drifted, and only reads" "rc=$crc want=$want
+$(grep -E 'would set|dry run' <<< "$out" | head -20)
+$(tail -n +"$((reads + 1))" "$T/defaults.log" | grep -vE '^(-currentHost )?(export|read|domains)( |$)')"
 rm -rf "$RD"
 
 section "publish: no capture file"
