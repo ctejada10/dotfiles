@@ -27,6 +27,7 @@ import argparse
 import collections
 import datetime
 import errno
+import fcntl
 import fnmatch
 import getpass
 import json
@@ -1230,25 +1231,40 @@ def build_parser():
     return parser
 
 
+LOCK_FILE = os.path.join(LOG_DIR, "run.lock")
+LOCK_STUCK = datetime.timedelta(hours=6)
+
+
 def take_lock(log):
-    """False when another run is going. A lock whose process is gone is taken over."""
-    lock = os.path.join(LOG_DIR, "run.lock")
+    """The lock file, held open, or None when another run holds it. The lock
+    is flock's, which the kernel drops when its holder exits however it ends,
+    so a crashed run never leaves one behind. The file holds when its run
+    started."""
     os.makedirs(LOG_DIR, exist_ok=True)
-    for _ in range(2):
+    if os.path.isdir(LOCK_FILE):
+        # An older version's lock folder.
+        shutil.rmtree(LOCK_FILE, ignore_errors=True)
+    f = open(LOCK_FILE, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        since = one_line(f.read(), 40)
+        f.close()
+        log("SKIP    another run is still going, since %s" % (since or "an unknown time"))
         try:
-            os.mkdir(lock)
-            with open(os.path.join(lock, "pid"), "w") as f:
-                f.write(str(os.getpid()))
-            return lock
-        except FileExistsError:
-            try:
-                with open(os.path.join(lock, "pid")) as f:
-                    os.kill(int(f.read().strip()), 0)
-                log("SKIP    another run is still going")
-                return None
-            except (OSError, ValueError):
-                shutil.rmtree(lock, ignore_errors=True)
-    return None
+            stuck = parse_time(now()) - parse_time(since) > LOCK_STUCK
+        except ValueError:
+            stuck = False
+        if stuck:
+            send_hermes("mac-freeze: a run has held its lock since %s, over 6 hours, so it may be stuck and this week's "
+                        "run was skipped. Its log is %s.\n" % (since, LOG_FILE), log)
+        return None
+    f.seek(0)
+    f.truncate()
+    f.write(now() + "\n")
+    f.flush()
+    return f
 
 
 def main(argv=None):
@@ -1277,7 +1293,7 @@ def main(argv=None):
         return 1
     finally:
         if lock:
-            shutil.rmtree(lock, ignore_errors=True)
+            lock.close()
 
 
 if __name__ == "__main__":

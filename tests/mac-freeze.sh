@@ -833,6 +833,47 @@ done
 [ -z "$bad_shapes" ] && pass "a capture field of the wrong shape fails the host and names the field" \
   || fail "a capture field of the wrong shape fails the host and names the field" "$bad_shapes"
 
+section "one run at a time"
+LOCK="$HOME/Library/Logs/mac-freeze/run.lock"
+MFLOG="$HOME/Library/Logs/mac-freeze/mac-freeze.log"
+# hold_lock SINCE: another run holds the lock, and wrote that it started at SINCE.
+hold_lock() {
+  rm -f "$T/held"
+  "$PY" -I -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); f.write(sys.argv[2] + "\n"); f.flush()
+open(sys.argv[3], "w").close()
+time.sleep(120)' "$LOCK" "$1" "$T/held" &
+  HOLDER=$!
+  while [ ! -e "$T/held" ]; do sleep 0.1; done
+}
+release_lock() { kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null; }
+wrote() { grep -c 'WROTE' "$MFLOG" 2>/dev/null || echo 0; }
+mkdir -p "$(dirname "$LOCK")"
+hold_lock 2026-12-19T11:00:00Z
+w=$(wrote); n=$(messages)
+capture
+release_lock
+[ "$RC" = 0 ] && [ "$(wrote)" = "$w" ] && grep -q 'SKIP    another run is still going' "$MFLOG" && [ "$(messages)" = "$n" ] \
+  && pass "a run while another holds the lock does nothing, logs why and sends nothing" \
+  || fail "a run while another holds the lock does nothing, logs why and sends nothing" "$(cat "$T/out"; tail -3 "$MFLOG")"
+hold_lock 2026-12-19T05:00:00Z
+n=$(messages)
+capture
+release_lock
+[ "$RC" = 0 ] && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'over 6 hours' \
+  && pass "and when the lock has been held for over 6 hours, Hermes says so" || fail "and when the lock has been held for over 6 hours, Hermes says so" "$(cat "$T/out"; tail -5 "$T/hermes.msgs")"
+w=$(wrote); n=$(messages)
+capture
+[ "$RC" = 0 ] && [ "$(wrote)" = $((w + 1)) ] && [ "$(messages)" = "$n" ] \
+  && pass "a lock left by a run that is gone is taken, whatever time it holds" || fail "a lock left by a run that is gone is taken, whatever time it holds" "$(cat "$T/out")"
+rm -f "$LOCK"; mkdir -p "$LOCK"; echo $$ >"$LOCK/pid"
+w=$(wrote)
+capture
+[ "$RC" = 0 ] && [ "$(wrote)" = $((w + 1)) ] \
+  && pass "and so is an older version's lock folder, even when its pid now belongs to another process" \
+  || fail "and so is an older version's lock folder, even when its pid now belongs to another process" "$(cat "$T/out")"
+rm -rf "$LOCK"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"
