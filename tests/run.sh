@@ -36,6 +36,7 @@ run tests/check-tstack.sh
 run tests/worktree.sh
 run tests/worktree-ttl.sh
 run tests/repo-snapshots.sh
+run tests/mac-freeze.sh
 run tests/storage-watch.sh
 run tests/dock.sh
 run tests/amethyst.sh

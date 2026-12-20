@@ -1,0 +1,1365 @@
+#!/usr/bin/python3
+"""mac-freeze: capture a Mac's live setup, and turn it into a draft PR on the
+dotfiles repo, once a week.
+
+  mac-freeze capture   Runs on every Mac. Reads the Mac's settings, packages and
+                       apps and writes one JSON file, <hostname>.json, into
+                       Dropbox's backups/mac-freeze folder, which syncs to the
+                       mini. It needs no git, gh, signing key or ssh.
+  mac-freeze publish   Runs on the mini only. Turns each capture into edits on
+                       a fresh clone of the repo, opens or updates that host's
+                       draft PR, and tells Carlos through Hermes.
+  mac-freeze run       capture, then publish when this Mac's role is agent-mini.
+                       The LaunchAgent calls this.
+
+The repo is public, so what leaves a Mac is fixed by home/.chezmoidata/
+freeze.yaml: only the domains listed there are read, and only plain values
+(bool, int, float, string) pass, minus keys and values that look private.
+Anything else is counted by reason and dropped. Publish checks every value
+again before it writes one into the repo.
+
+--dry-run does the work and prints what it found (never a setting value),
+writes nothing outside a temp folder, pushes nothing and sends nothing.
+Logs go to ~/Library/Logs/mac-freeze/mac-freeze.log.
+"""
+
+import argparse
+import collections
+import datetime
+import errno
+import fcntl
+import fnmatch
+import getpass
+import json
+import math
+import os
+import plistlib
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unicodedata
+
+PROG = "mac-freeze"
+HOME = os.environ.get("HOME") or os.path.expanduser("~")
+LOG_DIR = os.path.join(HOME, "Library", "Logs", PROG)
+LOG_FILE = os.path.join(LOG_DIR, PROG + ".log")
+LOG_MAX_LINES = 20000
+DEFAULT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+DEFAULT_DEST = os.path.join(HOME, "Library", "CloudStorage", "Dropbox", "backups", PROG)
+SETTINGS_SCRIPT = os.path.join(".chezmoiscripts", "run_after_30-macos-settings.sh.tmpl")
+FINDER_VIEW = os.path.join(".chezmoitemplates", "finder-view.plist")
+ROLES = ("laptop", "agent-mini")
+PLAIN = (bool, int, float, str)
+
+# What the capture drops, by the reason it counts it under.
+R_APPLE = "Apple domain not on the list"
+R_BOX = "sandboxed domain"
+R_IGNORED = "ignored"
+R_MANAGED = "managed"
+R_NOT_PLAIN = "not a plain value"
+R_KEY = "key on the denylist"
+R_VALUE = "value filtered"
+REASONS = (R_APPLE, R_BOX, R_IGNORED, R_MANAGED, R_NOT_PLAIN, R_KEY, R_VALUE)
+# A display name as macOS writes one: letters, digits and a little
+# punctuation, so it can sit in a PR title and body as plain text.
+DISPLAY_NAME = re.compile(r"[\w '\u2019.,&()-]{1,63}")
+
+# Key names that carry state, positions, counters, identities or accounts
+# rather than a choice. Matched anywhere in the key, case-insensitively.
+DENY_KEY = re.compile(
+    r"frame|bounds|geometry|position|window|panel|origin|scrollpos|width|height|recent|history|last|stamp|"
+    r"count|migrat|upgrad|heartbeat|analytic|cache|serial|snapshot|selected|goto|trash-?full|trashstate|"
+    r"version|uuid|guid|identifier|provider|deviceid|\bid\b|token|secret|passw|credential|auth|apikey|"
+    r"licen[cs]e|email|account|owner|user|name|icloud|loggedin|^ak|^su[A-Z]|sparkle|updat|\.gms\.|"
+    r"transitioncomplete|dataassets|tourist|buddy|host|ssid|address|phone|network", re.I)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+URL = re.compile(r"[A-Za-z][\w+.-]*://")
+SECRETISH = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
+# Three base64url parts joined by dots, as a JWT is.
+JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.|[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
+# A cloud access key id, such as AWS's AKIA and ASIA ones.
+KEY_ID = re.compile(r"(A3T[A-Z0-9]|AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}")
+# A file share or a mounted volume, which names a server or a disk.
+SHARE = re.compile(r"(smb|afp|nfs|cifs)://|/Volumes/", re.I)
+URL_PATH = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s]*(\S*)")
+# Words of a Mac's display name too common to say whose Mac it is.
+GENERIC_WORDS = {"mac", "macbook", "imac", "mini", "air", "pro", "max", "studio", "the"}
+INT_RANGE = (-2 ** 63, 2 ** 63)
+TEMPLATE_TAG = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}")
+HOSTNAME = re.compile(r"[a-z0-9][a-z0-9-]{0,14}")
+
+
+class Stop(Exception):
+    """The run cannot go on; the message says why."""
+
+
+# ------------------------------------------------------------------ plumbing
+
+def now():
+    return os.environ.get("MAC_FREEZE_NOW") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_time(text):
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+
+
+class Log:
+    """Lines go to stdout, and to the log file unless this is a dry run."""
+
+    def __init__(self, dry_run):
+        self.dry_run = dry_run
+
+    def __call__(self, message):
+        line = "%s %s" % (now(), message)
+        print(line, flush=True)
+        if self.dry_run:
+            return
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            self.trim()
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+    @staticmethod
+    def trim():
+        try:
+            with open(LOG_FILE, encoding="utf-8") as f:
+                lines = f.readlines()
+        except OSError:
+            return
+        if len(lines) > LOG_MAX_LINES:
+            tmp = LOG_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.writelines(lines[len(lines) // 2:])
+            os.replace(tmp, LOG_FILE)
+
+
+def run(cmd, timeout=30, stdin=None, cwd=None, env=None):
+    """(exit code, stdout, stderr); a command that is missing or too slow
+    comes back as 127 or 124 with the reason in stderr."""
+    full = dict(os.environ)
+    full.update(env or {})
+    try:
+        done = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+                              env=full, stdin=None if stdin is not None else subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return 124, "", "%s timed out after %ss" % (cmd[0], timeout)
+    except OSError as failure:
+        return 127, "", "%s: %s" % (cmd[0], failure.strerror or failure)
+    return done.returncode, done.stdout, done.stderr
+
+
+def one_line(text, limit=300):
+    return re.sub(r"\s+", " ", text or "").strip()[:limit]
+
+
+# -------------------------------------------------------------------- config
+
+def strip_comment(line):
+    quote = None
+    for i, ch in enumerate(line):
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
+def unquote(text):
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1]
+    return text
+
+
+def parse_freeze_yaml(text):
+    """The one shape freeze.yaml has: a freeze: map of lists of plain strings,
+    as block lists or [a, b], and of maps of such lists (exclude), nested by
+    indentation."""
+    out, current = {}, None
+    parents = []  # (indent, the map, the key) of each key whose value is still open
+    for raw in text.splitlines():
+        line = strip_comment(raw).rstrip()
+        stripped = line.strip()
+        if not stripped or stripped == "freeze:":
+            continue
+        indent = len(line) - len(line.lstrip())
+        item = re.fullmatch(r"-\s+(.*)", stripped)
+        key = re.fullmatch(r"([A-Za-z_]+):\s*(.*)", stripped)
+        if item and current is not None:
+            current.append(unquote(item.group(1)))
+            continue
+        if not key or item:
+            raise Stop("freeze.yaml has a line this reader does not take: %s" % stripped)
+        while parents and parents[-1][0] >= indent:
+            parents.pop()
+        into = out
+        if parents:
+            _, holder, parent = parents[-1]
+            if holder[parent] == []:
+                holder[parent] = {}
+            if not isinstance(holder[parent], dict):
+                raise Stop("freeze.yaml has a key under a list: %s" % stripped)
+            into = holder[parent]
+        name, rest = key.groups()
+        if rest.startswith("["):
+            into[name] = [unquote(x) for x in rest.strip("[] ").split(",") if x.strip()]
+            current = None
+        else:
+            into[name] = current = []
+            parents.append((indent, into, name))
+    return out
+
+
+def load_config(source):
+    path = os.path.join(source, ".chezmoidata", "freeze.yaml")
+    try:
+        with open(path, encoding="utf-8") as f:
+            config = parse_freeze_yaml(f.read())
+    except OSError as failure:
+        raise Stop("no allowlist at %s (%s), so nothing is captured" % (path, failure.strerror))
+    if not config.get("domains"):
+        raise Stop("%s lists no domains, so nothing is captured" % path)
+    for name in ("host_domains", "ignore", "hosts"):
+        config.setdefault(name, [])
+    exclude = config.setdefault("exclude", {})
+    if exclude == []:
+        exclude = config["exclude"] = {}
+    if not isinstance(exclude, dict) or not all(isinstance(v, list) for v in exclude.values()):
+        raise Stop("%s has an exclude that is not lists of patterns" % path)
+    for name in ("packages", "apps", "domains"):
+        exclude.setdefault(name, [])
+    return config
+
+
+def excluded(name, patterns):
+    """Whether a name matches one of exclude's glob patterns, case ignored. A
+    tapped package also matches by its bare name."""
+    names = {name.lower(), name.split("/")[-1].lower()}
+    return any(fnmatch.fnmatchcase(n, p.lower()) for n in names for p in patterns)
+
+
+# ----------------------------------------------------- the settings script
+
+def condition(expr, role):
+    """True, False, or None when the template condition is not one this reads."""
+    expr = expr.strip()
+    match = re.fullmatch(r'eq \.role "([^"]+)"', expr)
+    if match:
+        return role == match.group(1)
+    match = re.fullmatch(r"(not )?\.(isAgent|isMac|isServer|ci|isHeadless|use1Password)", expr)
+    if match:
+        value = {"isAgent": role == "agent-mini", "isMac": True, "isServer": False, "ci": False,
+                 "isHeadless": role == "agent-mini", "use1Password": role == "laptop"}[match.group(2)]
+        return value != bool(match.group(1))
+    if expr.startswith("and .isMac"):
+        return True
+    return None
+
+
+def settings_lines(text, role, home):
+    """Every defaults_set, defaults_set_host and defaults_unset line of the
+    settings script, as dicts. `active` says the line applies to this role and
+    its value is known, so its live value can be compared."""
+    entries = []
+    stack = []
+    for line in text.splitlines():
+        for tag in TEMPLATE_TAG.finditer(line):
+            action = tag.group(1)
+            if action.startswith("if "):
+                stack.append([condition(action[3:], role), False])
+            elif action.startswith("else if "):
+                if stack:
+                    stack[-1] = [condition(action[8:], role), False]
+            elif action == "else":
+                if stack:
+                    stack[-1][1] = True
+            elif action == "end":
+                if stack:
+                    stack.pop()
+            elif re.match(r"(with|range|define|block)\b", action):
+                stack.append([None, False])
+        match = re.match(r"\s*(defaults_set_host|defaults_set_root|defaults_set|defaults_unset)\s", line)
+        if not match or "{{" in line:
+            continue
+        try:
+            words = shlex.split(line, comments=True)
+        except ValueError:
+            continue
+        kind = match.group(1)
+        if kind == "defaults_set_root" or len(words) < (3 if kind == "defaults_unset" else 5):
+            continue
+        domain, key = words[1], words[2]
+        if "$" in domain or "$" in key:
+            continue
+        active = True
+        for cond, in_else in stack:
+            branch = None if cond is None else (not cond if in_else else cond)
+            active = active and branch is True
+        entry = {"kind": kind, "domain": domain, "key": key, "host": kind == "defaults_set_host", "active": active}
+        if kind != "defaults_unset":
+            value = words[4].replace("$HOME", home)
+            entry["type"], entry["value"] = words[3], value
+            entry["active"] = active and "$" not in value
+        entries.append(entry)
+    return entries
+
+
+def managed_keys(source, role, home):
+    """(host?, domain, key) for every key the settings script writes, and the
+    script's lines for the role. The generated sections are left out, so a
+    key the job itself wrote is not taken as managed."""
+    try:
+        with open(os.path.join(source, SETTINGS_SCRIPT), encoding="utf-8") as f:
+            text = strip_sections(f.read())
+    except OSError as failure:
+        raise Stop("cannot read the settings script (%s), so managed keys are unknown" % failure.strerror)
+    entries = settings_lines(text, role, home)
+    keys = {(e["host"], e["domain"], e["key"]) for e in entries}
+    try:
+        with open(os.path.join(source, FINDER_VIEW), "rb") as f:
+            keys |= {(False, "com.apple.finder", k) for k in plistlib.load(f)}
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        raise Stop("cannot read finder-view.plist, so managed keys are unknown")
+    return keys, entries
+
+
+SECTION = re.compile(r"^# mac-freeze begin (\S+?):?[^\n]*\n.*?^# mac-freeze end \1\n\n?", re.S | re.M)
+
+
+def strip_sections(text):
+    return SECTION.sub("", text)
+
+
+def norm(kind, value):
+    """defaults.sh's _norm, for a value read back from a plist or the script."""
+    if kind == "bool":
+        return "1" if str(value).lower() in ("true", "yes", "1") else "0"
+    if kind == "float":
+        try:
+            return "%g" % float(value)
+        except ValueError:
+            return str(value)
+    return str(value)
+
+
+# ------------------------------------------------------------ value filters
+
+def private_words(identity):
+    """Words that name this Mac or its owner: the account, the hostname, the
+    display name, and each word of the display name, such as a first name."""
+    words = {os.path.basename(HOME.rstrip("/")), identity["hostname"], identity["displayName"]}
+    words |= set(re.findall(r"\w{3,}", identity["displayName"].lower())) - GENERIC_WORDS
+    try:
+        words.add(getpass.getuser())
+    except (KeyError, OSError):
+        pass
+    return {w.lower() for w in words if len(w) >= 3}
+
+
+def entropy(text):
+    counts = collections.Counter(text)
+    return -sum(n / len(text) * math.log2(n / len(text)) for n in counts.values())
+
+
+def with_home(value):
+    """A path under the home folder becomes $HOME, which bash expands when the
+    settings script runs on any Mac."""
+    for home in {HOME.rstrip("/"), os.path.realpath(HOME).rstrip("/")}:
+        if home:
+            value = re.sub(re.escape(home) + r"(?=/|$)", "$HOME", value)
+    return value
+
+
+def bad_string(value, words):
+    """Why a string must not go into the public repo, or None."""
+    if len(value) > 200:
+        return "long"
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        return "control character"
+    # Bidi overrides, zero-width and other format characters, which can make
+    # a value read as something else in a diff.
+    if any(unicodedata.category(c) == "Cf" for c in value):
+        return "format character"
+    if "{{" in value or "}}" in value:
+        return "template syntax"
+    bare = value.replace("$HOME", "")
+    if EMAIL.search(bare):
+        return "email"
+    if UUID.search(bare):
+        return "uuid"
+    if URL.search(bare) and ("?" in bare or "@" in bare):
+        return "url with a query or credentials"
+    if SHARE.search(bare):
+        return "file share or volume"
+    if any(len(part) > 20 for url in URL_PATH.finditer(bare) for part in url.group(1).split("/")):
+        return "url with a long path segment"
+    if JWT.search(bare) or KEY_ID.search(bare):
+        return "token"
+    if re.search(r"/Users/[^/$]+", bare):
+        return "another user's folder"
+    for token in bare.split():
+        if SECRETISH.fullmatch(token) and re.search(r"[0-9]", token) and re.search(r"[A-Za-z]", token) \
+                and (entropy(token) >= 3.8 or re.fullmatch(r"[0-9a-fA-F]{32,}", token)):
+            return "high-entropy"
+    lower = bare.lower()
+    if any(w in lower for w in words):
+        return "names this Mac or its owner"
+    return None
+
+
+def accept(key, value, words):
+    """(kept value or None, reason it was dropped under)."""
+    if not isinstance(value, PLAIN):
+        return None, R_NOT_PLAIN
+    if DENY_KEY.search(key):
+        return None, R_KEY
+    if isinstance(value, float) and not math.isfinite(value):
+        return None, R_VALUE
+    if type(value) is int and not INT_RANGE[0] <= value < INT_RANGE[1]:
+        return None, R_VALUE
+    if isinstance(value, str):
+        value = with_home(value)
+        if bad_string(value, words):
+            return None, R_VALUE
+    return value, None
+
+
+def type_name(value):
+    if isinstance(value, bool):
+        return "bool"
+    return "int" if isinstance(value, int) else "float" if isinstance(value, float) else "string"
+
+
+# ------------------------------------------------------------------- capture
+
+def export_domain(domain, host):
+    cmd = ["defaults"] + (["-currentHost"] if host else []) + ["export", domain, "-"]
+    code, out, err = run(cmd, timeout=15)
+    if code != 0:
+        return None
+    try:
+        data = plistlib.loads(out.encode("utf-8"))
+    except (ValueError, plistlib.InvalidFileException):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def is_boxed(domain):
+    return os.path.isdir(os.path.join(HOME, "Library", "Containers", domain))
+
+
+def read_settings(config, managed, ignore, words, skipped):
+    settings = []
+    for host, domains in ((False, config["domains"]), (True, config["host_domains"])):
+        for domain in domains:
+            if is_boxed(domain):
+                skipped[R_BOX] += 1
+                continue
+            data = export_domain(domain, host)
+            if data is None:
+                continue
+            for key in sorted(data):
+                value = data[key]
+                if "%s %s" % (domain, key) in ignore:
+                    skipped[R_IGNORED] += 1
+                elif (host, domain, key) in managed:
+                    skipped[R_MANAGED] += 1
+                else:
+                    kept, why = accept(key, value, words)
+                    if why:
+                        skipped[why] += 1
+                    else:
+                        settings.append({"domain": domain, "key": key, "type": type_name(kept), "value": kept, "host": host})
+    return settings
+
+
+def find_candidates(config, skipped):
+    """Third-party domains outside the list that hold a plain value, by name."""
+    code, out, _ = run(["defaults", "domains"], timeout=15)
+    listed = set(config["domains"]) | set(config["host_domains"])
+    candidates = []
+    for domain in sorted({d.strip() for d in out.split(",")} if code == 0 else ()):
+        # Only an app's own reverse-DNS name: not a bare daemon name, a hidden
+        # file or a shared group container.
+        if domain in listed or not re.fullmatch(r"[A-Za-z0-9-]+\.[A-Za-z0-9._-]+", domain) \
+                or domain.startswith(("group.", "systemgroup.")):
+            continue
+        if domain.startswith("com.apple."):
+            skipped[R_APPLE] += 1
+        elif is_boxed(domain):
+            skipped[R_BOX] += 1
+        else:
+            data = export_domain(domain, False) or {}
+            if any(isinstance(v, PLAIN) for v in data.values()):
+                candidates.append(domain)
+    return candidates
+
+
+def drift_names(entries):
+    """Managed settings whose live value differs from what the script sets."""
+    names = set()
+    for e in entries:
+        if not e["active"] or e["kind"] == "defaults_unset":
+            continue
+        data = export_domain(e["domain"], e["host"]) or {}
+        live = data.get(e["key"])
+        if live is None or norm(e["type"], live) != norm(e["type"], e["value"]):
+            names.add("%s %s" % (e["domain"], e["key"]))
+    return sorted(names)
+
+
+def read_brew(role):
+    env = {"HOMEBREW_TILDE_ROLE": role, "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
+           "HOMEBREW_NO_ENV_HINTS": "1"}
+    code, out, err = run(["brew", "bundle", "dump", "--file=-"], timeout=180, env=env)
+    if code != 0:
+        return None, None, "brew bundle dump failed: %s" % one_line(err)
+    lines = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    apps = None
+    code, out, err = run(["brew", "info", "--cask", "--json=v2", "--installed"], timeout=180, env=env)
+    if code == 0:
+        try:
+            apps = sorted({a for cask in json.loads(out).get("casks", []) for art in cask.get("artifacts", [])
+                           if isinstance(art, dict) for a in art.get("app", []) if isinstance(a, str)})
+        except (ValueError, AttributeError):
+            apps = None
+    return lines, apps, None
+
+
+def read_apps(folder):
+    apps = []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return None
+    for name in names:
+        if name.endswith(".app"):
+            receipt = os.path.join(folder, name, "Contents", "_MASReceipt", "receipt")
+            apps.append({"name": name, "mas": os.path.isfile(receipt)})
+    return apps
+
+
+def read_chezmoi_status():
+    code, out, _ = run(["chezmoi", "status"], timeout=60)
+    if code != 0:
+        return None
+    return [[line[:2], line[3:]] for line in out.splitlines() if len(line) > 3]
+
+
+def identity_of(args):
+    """Role, hostname and display name: from the options, else from chezmoi."""
+    info = {"role": args.role, "hostname": args.hostname, "displayName": args.display}
+    if not all(info.values()):
+        code, out, err = run(["chezmoi", "data", "--format", "json"], timeout=30)
+        try:
+            data = json.loads(out) if code == 0 else {}
+        except ValueError:
+            data = {}
+        for key in info:
+            info[key] = info[key] or data.get(key)
+    if info["role"] not in ROLES:
+        raise Stop("this Mac's role is %r, not one of %s" % (info["role"], ", ".join(ROLES)))
+    if not HOSTNAME.fullmatch(info["hostname"] or ""):
+        raise Stop("hostname %r is not a chezmoi hostname" % info["hostname"])
+    if not info["displayName"]:
+        raise Stop("no display name")
+    return info
+
+
+def source_of(args):
+    if args.source:
+        return args.source
+    code, out, _ = run(["chezmoi", "source-path"], timeout=15)
+    path = out.strip() if code == 0 else ""
+    if not path:
+        path = os.path.join(HOME, ".local", "share", "chezmoi", "home")
+    return path
+
+
+def backups_problem(dest):
+    """Why the folder above dest, backups, cannot be used, or None. Dropbox's
+    backups folder is never made here: one made while Dropbox is not syncing
+    it comes back as a conflicting copy."""
+    parent = os.path.dirname(dest.rstrip("/"))
+    try:
+        os.listdir(parent)
+    except FileNotFoundError:
+        return "%s is not there; sync it to this Mac in Dropbox's Preferences > Sync, rather than making it by hand" % parent
+    except PermissionError:
+        return ("macOS has not let the job into %s (Operation not permitted); give /bin/bash Full Disk Access "
+                "in System Settings > Privacy & Security" % parent)
+    except OSError as failure:
+        return "cannot read %s: %s" % (parent, failure.strerror)
+    return None
+
+
+def capture(args, log):
+    info = identity_of(args)
+    source = source_of(args)
+    log("START   capture %s (%s) dry_run=%s" % (info["hostname"], info["role"], int(args.dry_run)))
+    config = load_config(source)
+    words = private_words(info)
+    home = HOME.rstrip("/")
+    keys, entries = managed_keys(source, info["role"], home)
+    skipped = collections.Counter()
+    ignore = set(config["ignore"])
+
+    settings = read_settings(config, keys, ignore, words, skipped)
+    candidates = find_candidates(config, skipped)
+    drift = drift_names(entries)
+    brew, cask_apps, brew_problem = read_brew(info["role"])
+    if brew_problem:
+        log("WARN    " + brew_problem)
+    apps = read_apps(args.apps)
+    status = read_chezmoi_status()
+
+    record = {"version": 1, "captured_at": now(),
+              "host": {"hostname": info["hostname"], "displayName": info["displayName"], "role": info["role"]},
+              "settings": settings, "skipped": dict(sorted(skipped.items())), "candidates": candidates,
+              "drift": drift, "brew": brew, "cask_apps": cask_apps, "apps": apps, "chezmoi": status}
+    summary = "%d settings kept; skipped %s; %d candidate domains; %d drifted; %s brew lines; %s apps; %s chezmoi lines" % (
+        len(settings), ", ".join("%s=%d" % kv for kv in sorted(skipped.items())) or "none", len(candidates), len(drift),
+        "no" if brew is None else len(brew), "no" if apps is None else len(apps), "no" if status is None else len(status))
+
+    dest = args.dest.rstrip("/")
+    target = os.path.join(dest, info["hostname"] + ".json")
+    if args.dry_run:
+        log("DRYRUN  would write %s: %s" % (target, summary))
+        for name in candidates:
+            log("DRYRUN  candidate domain: %s" % name)
+        for name in drift:
+            log("DRYRUN  drifted: %s" % name)
+        return 0
+    problem = backups_problem(dest)
+    if problem:
+        raise Stop(problem)
+    temp = None
+    try:
+        os.makedirs(dest, exist_ok=True)
+        # mkstemp makes a new file under a name nobody could plant a link at.
+        fd, temp = tempfile.mkstemp(prefix=".~%s." % info["hostname"], suffix=".json", dir=dest)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(temp, target)
+    except OSError as failure:
+        if temp and os.path.exists(temp):
+            os.unlink(temp)
+        if failure.errno == 1:
+            raise Stop("macOS refused the write to %s (Operation not permitted); give /bin/bash Full Disk Access" % dest)
+        raise Stop("could not write %s: %s" % (target, failure.strerror))
+    log("WROTE   %s: %s" % (target, summary))
+    return 0
+
+
+# ------------------------------------------------------------------- publish
+
+DEFAULT_REPO = "ctejada10/dotfiles"
+DEFAULT_REMOTE = "https://github.com/%s.git" % DEFAULT_REPO
+CLONE_DIR = os.path.join(HOME, "Library", "Caches", PROG, "clone")
+STALE_DAYS = 8
+BREWFILE = "Brewfile"
+KINDS = ("tap", "brew", "cask", "mas", "vscode")
+ENTRY = re.compile(r'^\s*(tap|brew|cask|mas|vscode)\s+"([^"\n]+)"(.*)$')
+SAFE_NAME = {"tap": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"), "brew": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"),
+             "cask": re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+/-]*"), "vscode": re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*"),
+             "mas": re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,&+'()!:-]{0,79}")}
+# The trusted: option brew bundle dump ends a line with, since Homebrew installs
+# from a third-party tap only what is trusted: true, or a hash of name lists.
+TRUST = re.compile(r",\s*trusted:\s*(true|\{(.*)\})\s*$")
+TRUST_ITEM = r'"[A-Za-z0-9][A-Za-z0-9@._+-]*"'
+TRUST_LIST = re.compile(r"(formulae|casks|commands):\s*\[\s*({0}(?:\s*,\s*{0})*)\s*\]".format(TRUST_ITEM))
+TRUST_HASH = re.compile(r"\s*{0}(?:\s*,\s*{0})*\s*".format(TRUST_LIST.pattern))
+SAFE_DOMAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+# Never a leading -, which defaults would take as an option such as -dict-add.
+SAFE_KEY = re.compile(r"[A-Za-z0-9._:+() /~][A-Za-z0-9._:+() /~-]{0,99}")
+
+
+class Skip(Exception):
+    """One Mac cannot be published this run; the message says why."""
+
+
+def block_pattern(role):
+    return re.compile(r"\n# mac-freeze begin %s[^\n]*\n.*?^# mac-freeze end %s\n" % (re.escape(role), re.escape(role)), re.S | re.M)
+
+
+def shell_string(value):
+    """A value for a bash line: single quotes, or double quotes when it holds
+    $HOME, which must expand."""
+    pieces = re.split(r"(\$HOME(?=/|$))", value)
+    if len(pieces) == 1:
+        return shlex.quote(value)
+    return '"' + "".join(p if p == "$HOME" else re.sub(r'([\\"$`])', r"\\\1", p) for p in pieces) + '"'
+
+
+def render_setting(s):
+    kind, value = s["type"], s["value"]
+    text = {"bool": lambda: "true" if value else "false", "int": lambda: str(value), "float": lambda: repr(value),
+            "string": lambda: shell_string(value)}[kind]()
+    return "%s %s %s %s %s" % ("defaults_set_host" if s["host"] else "defaults_set", shlex.quote(s["domain"]),
+                               shlex.quote(s["key"]), kind, text)
+
+
+def settings_block(role, settings):
+    lines = [render_setting(s) for s in sorted(settings, key=lambda s: (s["domain"], s["key"], s["host"]))]
+    return ("# mac-freeze begin %s: captured from the live Mac; the job rewrites everything down to the end marker\n"
+            "{{- if eq .role \"%s\" }}\n%s\n{{- end }}\n# mac-freeze end %s\n") % (role, role, "\n".join(lines), role)
+
+
+def set_settings_section(text, role, block):
+    """The script with this role's generated section replaced, added before
+    restart_touched, or removed when there is nothing to put in it."""
+    own = re.compile(r"^# mac-freeze begin %s[^\n]*\n.*?^# mac-freeze end %s\n\n" % (re.escape(role), re.escape(role)), re.S | re.M)
+    if own.search(text):
+        return own.sub(lambda m: block + "\n" if block else "", text, count=1)
+    if not block:
+        return text
+    anchor = "\nrestart_touched\n"
+    if anchor not in text:
+        raise Skip("the settings script has no restart_touched line to put the section before")
+    return text.replace(anchor, "\n" + block + "\nrestart_touched\n", 1)
+
+
+def trust_of(rest):
+    """A line's trusted: option, rebuilt from its checked parts so no other
+    text reaches the Brewfile: None when there is none, "" when it is not in
+    the form brew bundle dump writes."""
+    if "trusted:" not in rest:
+        return None
+    match = TRUST.search(rest)
+    if not match:
+        return ""
+    if match.group(1) == "true":
+        return "trusted: true"
+    if not TRUST_HASH.fullmatch(match.group(2)):
+        return ""
+    return "trusted: { %s }" % ", ".join("%s: [%s]" % (kind, ", ".join(re.findall(r'"[^"]+"', items)))
+                                         for kind, items in TRUST_LIST.findall(match.group(2)))
+
+
+def parse_entry(line):
+    """(kind, name, key, App Store id, trusted: option) for a Brewfile or dump
+    line. The key is what makes two lines the same package: a tapped name
+    matches its bare name, options do not count, an App Store app is its id."""
+    match = ENTRY.match(line)
+    if not match or line.lstrip().startswith("#"):
+        return None
+    kind, name, rest = match.groups()
+    app_id = re.search(r"\bid:\s*([0-9]+)", rest)
+    if kind == "mas":
+        key = app_id.group(1) if app_id else name
+    elif kind == "vscode":
+        key = name.lower()
+    elif kind == "tap":
+        key = name.lower()
+    else:
+        key = name.split("/")[-1].lower()
+    return kind, name, key, (app_id.group(1) if app_id else None), trust_of(rest)
+
+
+def brewfile_scopes(text):
+    """(role scope or None, parsed entry) for every entry of a Brewfile. A line
+    that opens `if role == "x"` scopes what is inside; other blocks do not."""
+    stack, out = [], []
+    for line in text.splitlines():
+        stripped = line.strip()
+        role = re.fullmatch(r'if role == "([^"]+)"', stripped)
+        if role:
+            stack.append(role.group(1))
+        elif re.match(r"(if|unless|case|begin|for|while|until)\b", stripped):
+            stack.append(None)
+        elif stripped == "end" and stack:
+            stack.pop()
+        entry = parse_entry(line)
+        if entry:
+            scopes = [s for s in stack if s]
+            out.append((scopes[-1] if scopes else None, entry))
+    return out
+
+
+def brew_block(role, missing):
+    if not missing:
+        return None
+    lines = ['if role == "%s"' % role]
+    for kind in KINDS:
+        group = [e for e in missing if e[0] == kind]
+        if kind == "mas" and group:
+            # The setup script leaves App Store apps out until the App Store is signed in.
+            lines.append('  unless ENV["HOMEBREW_TILDE_MAS"] == "0"')
+            lines += ['    mas "%s", id: %s' % (e[1], e[3]) for e in group]
+            lines.append("  end")
+        else:
+            lines += ['  %s "%s"%s' % (kind, e[1], ", " + e[4] if e[4] else "") for e in group]
+    lines.append("end")
+    return ("# mac-freeze begin %s: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker\n"
+            "%s\n# mac-freeze end %s\n") % (role, "\n".join(lines), role)
+
+
+def set_brew_block(text, role, block):
+    pattern = block_pattern(role)
+    if pattern.search(text):
+        return pattern.sub(lambda m: "\n" + block if block else "", text, count=1)
+    if not block:
+        return text
+    return text.rstrip("\n") + "\n\n" + block
+
+
+def brew_changes(text, role, lines):
+    """(missing entries to list, entries the Brewfile has for this role that are
+    not installed, kinds skipped, unsafe lines skipped). Only entries for
+    both Macs or for this role count as listed: one under the other role's
+    block does not install here."""
+    base = block_pattern(role).sub("", text)
+    wanted = {(e[0], e[2]): e for scope, e in brewfile_scopes(base) if scope in (None, role)}
+    installed = {}
+    skipped = collections.Counter()
+    for line in lines:
+        entry = parse_entry(line)
+        word = line.split()[0] if line.split() else ""
+        if entry is None:
+            # The kind is named only when it reads as one, such as uv or whalebrew.
+            known = re.fullmatch(r"[a-z_]{1,20}", word) and word not in KINDS
+            skipped["kind " + word if known else "unreadable line"] += 1
+            continue
+        kind, name, key, app_id, trust = entry
+        if not SAFE_NAME[kind].fullmatch(name) or (kind == "mas" and not app_id):
+            skipped["unsafe name"] += 1
+            continue
+        if trust == "":
+            skipped["unreadable trusted option"] += 1
+            continue
+        installed[(kind, key)] = entry
+    missing = sorted((e for k, e in installed.items() if k not in wanted),
+                     key=lambda e: (KINDS.index(e[0]), e[1].lower()))
+    absent = sorted(e[1] for k, e in wanted.items() if k not in installed and e[0] != "tap")
+    return missing, absent, skipped
+
+
+# --- a capture file, checked again before any of it is used
+
+CAPTURE_MAX = 2 * 1024 * 1024
+
+
+def read_capture(path):
+    """A capture file's bytes. Only a regular file is read, never a link, a
+    pipe that would hang the run or a device, and at most CAPTURE_MAX bytes."""
+    shown = os.path.basename(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as failure:
+        if failure.errno == errno.ELOOP:
+            raise Skip("%s is a link, not a capture file" % shown)
+        raise Skip("cannot read %s: %s" % (shown, failure.strerror))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Skip("%s is not a regular file" % shown)
+        data = b""
+        while len(data) <= CAPTURE_MAX:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                return data
+            data += chunk
+        raise Skip("%s is over 2 MiB, more than a capture holds" % shown)
+    except OSError as failure:
+        raise Skip("cannot read %s: %s" % (shown, failure.strerror))
+    finally:
+        os.close(fd)
+
+
+def strings(value):
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+# The shape of each field publish reads; anything else fails the host.
+SHAPES = {
+    "settings": lambda v: isinstance(v, list),
+    "candidates": strings,
+    "drift": strings,
+    "brew": lambda v: v is None or strings(v),
+    "cask_apps": lambda v: v is None or strings(v),
+    "apps": lambda v: v is None or (isinstance(v, list) and all(
+        isinstance(a, dict) and isinstance(a.get("name"), str) and isinstance(a.get("mas"), bool) for a in v)),
+    "chezmoi": lambda v: v is None or (isinstance(v, list) and all(strings(e) and len(e) == 2 for e in v)),
+    "skipped": lambda v: isinstance(v, dict),
+}
+
+
+def load_capture(path, name):
+    try:
+        record = json.loads(read_capture(path).decode("utf-8"))
+    except ValueError as failure:
+        raise Skip("cannot read %s: %s" % (os.path.basename(path), failure))
+    host = record.get("host") if isinstance(record, dict) else None
+    if not isinstance(host, dict) or record.get("version") != 1:
+        raise Skip("the capture file is not one this version reads")
+    if host.get("hostname") != name or host.get("role") not in ROLES or not isinstance(host.get("displayName"), str) \
+            or not DISPLAY_NAME.fullmatch(host["displayName"]):
+        raise Skip("the capture file's host is not %s with a known role and a plain display name" % name)
+    try:
+        record["_when"] = parse_time(record["captured_at"])
+    except (KeyError, TypeError, ValueError):
+        raise Skip("the capture file has no capture time")
+    for field, ok in SHAPES.items():
+        if not ok(record.get(field)):
+            raise Skip("the capture file's %s is missing or malformed" % field)
+    # The counts go into the PR body, so only the reasons capture itself uses.
+    if not all(k in REASONS and type(v) is int and v >= 0 for k, v in record["skipped"].items()):
+        raise Skip("the capture file's skipped counts are not under the reasons capture uses")
+    return record
+
+
+def clean_settings(record, config, managed, words):
+    """The settings that may go into the repo: those on the list, not managed
+    or ignored, that pass the same filters the capture applied."""
+    kept, dropped = [], 0
+    ignore = set(config["ignore"])
+    for s in record["settings"]:
+        try:
+            domain, key, kind, value, host = s["domain"], s["key"], s["type"], s["value"], s["host"]
+            ok = (isinstance(domain, str) and SAFE_DOMAIN.fullmatch(domain) and isinstance(key, str) and SAFE_KEY.fullmatch(key)
+                  and isinstance(host, bool) and domain in config["host_domains" if host else "domains"]
+                  and "%s %s" % (domain, key) not in ignore and (host, domain, key) not in managed
+                  and ((kind == "bool" and isinstance(value, bool)) or (kind == "int" and isinstance(value, int) and not isinstance(value, bool))
+                       or (kind == "float" and isinstance(value, float)) or (kind == "string" and isinstance(value, str))))
+            ok = ok and accept(key, value, words)[1] is None
+        except (KeyError, TypeError):
+            ok = False
+        if ok:
+            kept.append({"domain": domain, "key": key, "type": kind, "value": value, "host": host})
+        else:
+            dropped += 1
+    seen = {}
+    for s in kept:
+        seen[(s["host"], s["domain"], s["key"])] = s
+    return list(seen.values()), dropped
+
+
+# --- the PR
+
+def names(items, limit=40):
+    safe = [re.sub(r"[^\w .@/+:()'&,!-]", "?", str(i))[:100] for i in items]
+    text = ", ".join("`%s`" % i for i in safe[:limit])
+    return text + (" and %d more" % (len(safe) - limit) if len(safe) > limit else "")
+
+
+def pr_title(info, today):
+    return "Freeze %s's setup as of %s" % (info["displayName"], today)
+
+
+def pr_body(info, record, section_count, brew_count, report, default):
+    out = ["## Why", "",
+           "mac-freeze captured %s's live settings and installed packages on %s, so a new or rebuilt Mac can be set up the way this one is. "
+           "The job runs once a week on each Mac and opens or updates one draft PR for it. Only the domains in "
+           "`home/.chezmoidata/freeze.yaml` are read, and only plain values from them. Names of installed packages and apps are "
+           "published here by design; a pattern under `exclude` in that file keeps one out." % (info["displayName"], record["captured_at"]),
+           "", "## What changed", ""]
+    out.append("- `run_after_30-macos-settings.sh.tmpl`: %s." % (
+        "the generated section for the %s role now holds %d settings" % (info["role"], section_count) if section_count
+        else "no generated section for the %s role" % info["role"]))
+    out.append("- `Brewfile`: %s." % (
+        "the generated block for the %s role lists %d entries installed here and not listed for this role" % (info["role"], brew_count)
+        if brew_count else "no generated block for the %s role" % info["role"]))
+    out += ["", "Not applied, for review (names only):", ""]
+    out += ["- %s" % line for line in report] or ["- Nothing."]
+    out += ["", "## Proof", "",
+            "- Captured %s on `%s` (%s), %s old when published; %d settings kept, skipped %s; %d names left out by `exclude`." % (
+                record["captured_at"], info["hostname"], info["role"], record["_age"], len(record["settings"]),
+                ", ".join("%s: %d" % kv for kv in sorted(record["skipped"].items())) or "nothing", record["_excluded"]),
+            "- Every value was checked again against the list and the filters before it was written, and "
+            "`.githooks/pre-commit` from `%s` ran on the commit and passed." % default]
+    if record["drift"]:
+        out += ["", "## Risks", "",
+                "- The next `chezmoi apply` sets the drifted settings above back to what the script says. To keep a live value, "
+                "change its line in the script."]
+    return "\n".join(out) + "\n"
+
+
+def report_lines(record, absent, skipped_brew, apps_nothing):
+    lines = []
+    if record["drift"]:
+        lines.append("Managed settings whose live value differs from the script, which the next apply reverts: %s" % names(record["drift"]))
+    if absent:
+        lines.append("Brewfile entries not installed here: %s" % names(absent))
+    if apps_nothing:
+        lines.append("Apps in /Applications that no cask or App Store entry provides: %s" % names(apps_nothing))
+    if record["chezmoi"]:
+        # Paths can name private files, so the public body has only the count.
+        lines.append("Dotfiles chezmoi reports as changed (one changed on main and not yet applied counts too): %d; "
+                     "the Hermes message names them" % len(record["chezmoi"]))
+    if record["candidates"]:
+        lines.append("Third-party domains with plain values, to add to `freeze.yaml` if wanted: %s" % names(record["candidates"]))
+    if skipped_brew:
+        lines.append("Brewfile dump lines skipped: %s" % names("%s: %d" % kv for kv in sorted(skipped_brew.items())))
+    return lines
+
+
+# --- git, gh and hermes
+
+# What the pre-commit hook runs or gitleaks reads from the checkout. A PR
+# branch that adds or changes any of them gets no commit, so the scan is
+# always main's.
+HOOK_INPUTS = (".githooks", "tests/check-secrets.sh", ".gitleaks.toml", ".gitleaksignore")
+
+
+class Repo:
+    def __init__(self, path, remote):
+        self.path, self.remote = path, remote
+        helper = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"] if remote.startswith("https://") else []
+        self.base = ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false"] + helper
+        self.env = {"GIT_TERMINAL_PROMPT": "0"}
+        # The default branch's hooks, copied out of the clone before any PR
+        # branch is checked out, so a branch's own hooks never run.
+        self.hooks = os.path.join(os.path.dirname(path), "hooks")
+
+    def git(self, *args, timeout=120):
+        return run(self.base + list(args), timeout=timeout, cwd=self.path, env=self.env)
+
+    def must(self, *args, timeout=120):
+        code, out, err = self.git(*args, timeout=timeout)
+        if code != 0:
+            raise Skip("git %s failed: %s" % (args[0], one_line(err or out)))
+        return out
+
+    def clone(self):
+        shutil.rmtree(self.path, ignore_errors=True)
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        code, out, err = run(self.base + ["clone", "--quiet", "--no-tags", self.remote, self.path], timeout=300, env=self.env)
+        if code != 0:
+            raise Stop("clone of %s failed: %s" % (self.remote, one_line(err or out)))
+        head = self.must("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
+        self.default = head.split("/", 1)[1] if "/" in head else head
+        shutil.rmtree(self.hooks, ignore_errors=True)
+        try:
+            if os.path.isdir(os.path.join(self.path, ".githooks")):
+                shutil.copytree(os.path.join(self.path, ".githooks"), self.hooks)
+            else:
+                os.makedirs(self.hooks)
+        except OSError as failure:
+            raise Stop("cannot copy %s's .githooks: %s" % (self.default, failure))
+        self.base += ["-c", "core.hooksPath=" + self.hooks]
+
+    def hook_problem(self):
+        """Why a commit now would not get the default branch's scan, or None.
+        git skips a missing or non-executable hook with no more than a hint."""
+        hook = os.path.join(self.hooks, "pre-commit")
+        if not (os.path.isfile(hook) and os.access(hook, os.X_OK)):
+            return "%s has no executable .githooks/pre-commit, so nothing was committed" % self.default
+        if self.git("diff", "--quiet", "origin/" + self.default, "HEAD", "--", *HOOK_INPUTS)[0] != 0:
+            return "the branch changes %s from %s, which the pre-commit hook runs, so nothing was committed" % (
+                " or ".join(HOOK_INPUTS), self.default)
+        return None
+
+
+def open_prs(slug):
+    """The open PRs whose head is a branch of this repo. A fork's PR can take
+    any branch name, so it is never one of the job's."""
+    code, out, err = run(["gh", "pr", "list", "--repo", slug, "--state", "open", "--json",
+                          "number,headRefName,url,isCrossRepository,headRepositoryOwner", "--limit", "100"], timeout=60)
+    if code != 0:
+        raise Skip("gh pr list failed: %s" % one_line(err or out))
+    try:
+        prs = json.loads(out)
+    except ValueError:
+        raise Skip("gh pr list gave something that is not JSON")
+    owner = slug.split("/")[0].lower()
+    return [p for p in prs if isinstance(p, dict) and isinstance(p.get("headRefName"), str) and p.get("isCrossRepository") is False
+            and isinstance(p.get("headRepositoryOwner"), dict) and str(p["headRepositoryOwner"].get("login")).lower() == owner]
+
+
+def send_hermes(message, log):
+    local = os.path.join(HOME, ".local", "bin", "hermes")
+    hermes = local if os.access(local, os.X_OK) else shutil.which("hermes")
+    if not hermes:
+        log("NOTIFY  failed: hermes not found")
+        return
+    code, _, err = run([hermes, "send", "--to", "telegram", "-q"], timeout=30, stdin=message[:3500])
+    log("NOTIFY  %s" % ("sent" if code == 0 else "failed: hermes exited %d %s" % (code, one_line(err, 100))))
+
+
+def publish_host(path, name, repo, prs, args, log, today):
+    record = load_capture(path, name)
+    info = record["host"]
+    age = parse_time(now()) - record["_when"]
+    if age < datetime.timedelta(0):
+        raise Skip("captured_at is in the future (%s), so it was not applied; check the Mac's clock" % record["captured_at"])
+    if age > datetime.timedelta(days=STALE_DAYS):
+        raise Skip("the capture is stale: %d days old (taken %s), older than %d days, so it was not applied; check that the Mac's job ran and Dropbox synced"
+                   % (age.days, record["captured_at"], STALE_DAYS))
+    record["_age"] = "%dd %dh" % (age.days, age.seconds // 3600) if age.days else "%dh" % (age.seconds // 3600)
+    repo.must("checkout", "-q", "-f", "--detach", "origin/" + repo.default)
+    repo.must("clean", "-fdxq")
+    root = repo.path
+    try:
+        with open(os.path.join(root, ".chezmoiroot"), encoding="utf-8") as f:
+            root = os.path.join(root, f.read().strip())
+    except OSError:
+        pass
+    config = load_config(root)
+    words = private_words(info)
+    managed, _ = managed_keys(root, info["role"], HOME.rstrip("/"))
+    # The PR branch is checked out below; the config and managed keys above are main's.
+    # Only this host's own names: freeze/arnor-... must not take freeze/arnor-2-...
+    # An open PR whose branch is gone from the remote gets a new branch.
+    own = re.compile(r"freeze/%s-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?" % re.escape(name))
+    existing = [p for p in prs if own.fullmatch(p["headRefName"])
+                and repo.git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + p["headRefName"])[0] == 0]
+    if existing and not args.dry_run:
+        pr = existing[0]
+        branch = pr["headRefName"]
+        repo.must("checkout", "-q", "-f", "-B", branch, "origin/" + branch)
+        code, out, err = repo.git("pull", "--no-rebase", "--no-edit", "origin", repo.default, timeout=180)
+        if code != 0:
+            repo.git("merge", "--abort")
+            raise Skip("merging %s into %s conflicts, so nothing was pushed: %s" % (repo.default, branch, one_line(err or out, 160)))
+    else:
+        pr = None
+        taken = {b.split("/", 1)[1] for b in repo.must("branch", "-r", "--format=%(refname:short)").split() if "/" in b}
+        base = "freeze/%s-%s" % (name, today)
+        branch, n = base, 1
+        while branch in taken:
+            n += 1
+            branch = "%s-%d" % (base, n)
+        repo.must("checkout", "-q", "-B", branch, "origin/" + repo.default)
+
+    settings, dropped = clean_settings(record, config, managed, words)
+    script_path = os.path.join(root, SETTINGS_SCRIPT)
+    brewfile_path = os.path.join(repo.path, BREWFILE)
+    with open(script_path, encoding="utf-8") as f:
+        script = f.read()
+    with open(brewfile_path, encoding="utf-8") as f:
+        brewfile = f.read()
+    new_script = set_settings_section(script, info["role"], settings_block(info["role"], settings) if settings else None)
+    brew_lines = record["brew"] or []
+    missing, absent, skipped_brew = brew_changes(brewfile, info["role"], brew_lines) if record["brew"] is not None else ([], [], collections.Counter())
+    # Names exclude matches stay out of the Brewfile block and the PR body.
+    exclude = config["exclude"]
+    kept = [e for e in missing if not excluded(e[1], exclude["packages"])]
+    left_out = len(missing) - len(kept)
+    missing = kept
+    new_brewfile = set_brew_block(brewfile, info["role"], brew_block(info["role"], missing))
+    apps_nothing = []
+    if record["apps"] is not None and record["cask_apps"] is not None:
+        apps_nothing = sorted(a["name"] for a in record["apps"]
+                              if isinstance(a, dict) and not a.get("mas") and a.get("name") not in record["cask_apps"])
+    kept = [a for a in apps_nothing if not excluded(a, exclude["apps"])]
+    left_out += len(apps_nothing) - len(kept)
+    apps_nothing = kept
+    kept = [d for d in record["candidates"] if not excluded(d, exclude["domains"])]
+    left_out += len(record["candidates"]) - len(kept)
+    record["candidates"] = kept
+    record["_excluded"] = left_out
+    report = report_lines(record, absent, skipped_brew, apps_nothing)
+    if dropped:
+        log("WARN    %s: %d captured settings did not pass the checks and were left out" % (name, dropped))
+    if brewfile != new_brewfile:
+        with open(brewfile_path, "w", encoding="utf-8") as f:
+            f.write(new_brewfile)
+    if script != new_script:
+        with open(script_path, "w", encoding="utf-8") as f:
+            f.write(new_script)
+
+    title = pr_title(info, today)
+    body = pr_body(info, record, len(settings), len(missing), report, repo.default)
+    counts = "%d settings, %d Brewfile entries" % (len(settings), len(missing))
+    if not repo.must("status", "--porcelain").strip():
+        return {"host": info, "status": "unchanged", "branch": branch, "counts": counts}
+    if args.dry_run:
+        log("DRYRUN  %s: would push %s (%s)" % (name, branch, counts))
+        # File names and line counts: a setting value is never printed.
+        for line in repo.must("diff", "--numstat").splitlines():
+            added, removed, changed = line.split("\t", 2)
+            log("DRYRUN  %s: would change %s: +%s -%s" % (name, changed, added, removed))
+        for line in report:
+            log("DRYRUN  report: %s" % line)
+        return {"host": info, "status": "dry-run", "branch": branch, "counts": counts}
+    problem = repo.hook_problem()
+    if problem:
+        raise Skip(problem)
+    repo.must("add", SETTINGS_SCRIPT if root == repo.path else os.path.relpath(script_path, repo.path), BREWFILE)
+    code, out, err = repo.git("commit", "-q", "-m", title)
+    if code != 0:
+        raise Skip("the commit was refused: %s" % one_line(err or out, 200))
+    repo.must("push", "origin", "HEAD:refs/heads/" + branch, timeout=180)
+    body_file = os.path.join(os.path.dirname(repo.path), "body-%s.md" % name)
+    with open(body_file, "w", encoding="utf-8") as f:
+        f.write(body)
+    if pr:
+        code, out, err = run(["gh", "pr", "edit", str(pr["number"]), "--repo", args.repo, "--title", title, "--body-file", body_file], timeout=60)
+        if code != 0:
+            raise Skip("pushed %s, but gh pr edit failed: %s" % (branch, one_line(err or out)))
+        url = pr.get("url") or ""
+    else:
+        code, out, err = run(["gh", "pr", "create", "--repo", args.repo, "--draft", "--base", repo.default, "--head", branch,
+                              "--title", title, "--body-file", body_file], timeout=60)
+        if code != 0:
+            raise Skip("pushed %s, but gh pr create failed: %s" % (branch, one_line(err or out)))
+        url = next((l for l in reversed(out.split()) if l.startswith("https://")), "")
+    dotfiles = ["%s %s" % (st.strip() or "?", path) for st, path in record["chezmoi"] or []]
+    return {"host": info, "status": "pr", "branch": branch, "url": url, "counts": counts, "dotfiles": dotfiles}
+
+
+def publish(args, log):
+    try:
+        files = sorted(f for f in os.listdir(args.dest) if f.endswith(".json") and not f.startswith("."))
+    except OSError as failure:
+        files, listing = [], failure.strerror
+        log("WARN    cannot read %s: %s" % (args.dest, listing))
+    scratch = tempfile.mkdtemp(prefix=PROG + ".") if args.dry_run else None
+    path = os.path.join(scratch, "clone") if scratch else CLONE_DIR
+    repo = Repo(path, args.remote)
+    results = []
+    try:
+        log("START   publish %d capture file(s) dry_run=%d remote=%s" % (len(files), int(args.dry_run), args.remote))
+        try:
+            repo.clone()
+            root = path
+            try:
+                with open(os.path.join(path, ".chezmoiroot"), encoding="utf-8") as f:
+                    root = os.path.join(path, f.read().strip())
+            except OSError:
+                pass
+            expected = load_config(root)["hosts"]
+        except (Stop, Skip) as why:
+            results.append({"status": "failed", "name": "the repo", "reason": str(why)})
+            expected = []
+            files = []
+        else:
+            prs = [] if args.dry_run else None
+            today = now()[:10]
+            for name in expected:
+                if name + ".json" not in files:
+                    results.append({"status": "failed", "name": name, "reason": "no capture file for %s in %s" % (name, args.dest)})
+            for file in files:
+                name = file[:-5]
+                # Only the hosts freeze.yaml lists, by a name fit for a branch.
+                if not HOSTNAME.fullmatch(name):
+                    results.append({"status": "failed", "name": "a capture file",
+                                    "reason": "its name is not a hostname, so it was not published"})
+                    continue
+                if name not in expected:
+                    results.append({"status": "failed", "name": name,
+                                    "reason": "%s is not listed under hosts in freeze.yaml, so it was not published" % name})
+                    continue
+                try:
+                    if prs is None:
+                        prs = open_prs(args.repo)
+                    results.append(publish_host(os.path.join(args.dest, file), name, repo, prs, args, log, today))
+                except (Skip, Stop) as why:
+                    results.append({"status": "failed", "name": name, "reason": str(why)})
+                except Exception as bug:
+                    results.append({"status": "failed", "name": name, "reason": "unexpected %s: %s" % (type(bug).__name__, one_line(str(bug)))})
+    finally:
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
+    lines = []
+    for r in results:
+        if r["status"] == "pr":
+            log("PR      %s: %s (%s)" % (r["host"]["hostname"], r["url"] or r["branch"], r["counts"]))
+            lines.append("%s: %s (%s)" % (r["host"]["displayName"], r["url"] or r["branch"], r["counts"]))
+            if r["dotfiles"]:
+                lines.append("  changed dotfiles: %s" % names(r["dotfiles"]))
+        elif r["status"] == "failed":
+            log("FAILED  %s: %s" % (r["name"], r["reason"]))
+            lines.append("FAILED %s: %s" % (r["name"], r["reason"]))
+        else:
+            log("%-7s %s: %s on %s" % (r["status"].upper(), r["host"]["hostname"], r["counts"], r["branch"]))
+    if lines and not args.dry_run:
+        failed = sum(r["status"] == "failed" for r in results)
+        opened = sum(r["status"] == "pr" for r in results)
+        send_hermes("mac-freeze: %d draft PR(s) opened or updated, %d failure(s)\n%s\n" % (opened, failed, "\n".join(lines)), log)
+    return 1 if any(r["status"] == "failed" for r in results) else 0
+
+
+# ---------------------------------------------------------------------- main
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog=PROG, description="Capture this Mac's setup into the dotfiles repo's setup files.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("capture", "publish", "run"):
+        p = sub.add_parser(name)
+        p.add_argument("-n", "--dry-run", action="store_true", help="do the work, print it, write and send nothing")
+        p.add_argument("--dest", default=DEFAULT_DEST, help="folder of capture files (default: Dropbox's backups/mac-freeze)")
+        p.add_argument("--source", help="the chezmoi source folder (default: chezmoi source-path)")
+        p.add_argument("--role", choices=ROLES)
+        p.add_argument("--hostname")
+        p.add_argument("--display", help="the Mac's display name")
+        p.add_argument("--apps", default="/Applications", help="the folder whose .app names are listed")
+        p.add_argument("--remote", default=DEFAULT_REMOTE, help="where publish clones from and pushes to")
+        p.add_argument("--repo", default=DEFAULT_REPO, help="the GitHub repo gh opens the PR on")
+    return parser
+
+
+LOCK_FILE = os.path.join(LOG_DIR, "run.lock")
+LOCK_STUCK = datetime.timedelta(hours=6)
+
+
+def take_lock(log):
+    """The lock file, held open, or None when another run holds it. The lock
+    is flock's, which the kernel drops when its holder exits however it ends,
+    so a crashed run never leaves one behind. The file holds when its run
+    started."""
+    os.makedirs(LOG_DIR, exist_ok=True)
+    f = open(LOCK_FILE, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        since = one_line(f.read(), 40)
+        f.close()
+        log("SKIP    another run is still going, since %s" % (since or "an unknown time"))
+        try:
+            stuck = parse_time(now()) - parse_time(since) > LOCK_STUCK
+        except ValueError:
+            stuck = False
+        if stuck:
+            send_hermes("mac-freeze: a run has held its lock since %s, over 6 hours, so it may be stuck and this week's "
+                        "run was skipped. Its log is %s.\n" % (since, LOG_FILE), log)
+        return None
+    f.seek(0)
+    f.truncate()
+    f.write(now() + "\n")
+    f.flush()
+    return f
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    os.environ["PATH"] = os.environ.get("MAC_FREEZE_PATH") or DEFAULT_PATH
+    os.environ.setdefault("LC_ALL", "C")
+    log = Log(args.dry_run)
+    lock = None
+    if not args.dry_run:
+        lock = take_lock(log)
+        if not lock:
+            return 0
+    try:
+        code = 0
+        if args.command in ("capture", "run"):
+            try:
+                capture(args, log)
+            except Stop as why:
+                log("ABORT   %s" % why)
+                code = 1
+        if args.command == "publish" or (args.command == "run" and identity_of(args)["role"] == "agent-mini"):
+            code = max(code, publish(args, log))
+        return code
+    except Stop as why:
+        log("ABORT   %s" % why)
+        return 1
+    finally:
+        if lock:
+            lock.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

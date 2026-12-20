@@ -242,8 +242,8 @@ commits on no remote. It encrypts the archive to the personal age key's
 public half, writes it to `backups/personal/<date>.tar.age` in Dropbox and
 keeps the newest eight; a week with no change writes nothing. Only the
 private half, which is only in 1Password, opens them. The mini syncs
-only `backups/repositories`, for its own snapshots
-([its Dropbox steps](setup-mini.md#3-dropbox-and-the-repos)): a restore takes the newest archive it
+only `backups/repositories` and `backups/mac-freeze`, for its own snapshots
+and the weekly freeze ([its Dropbox steps](setup-mini.md#3-dropbox-and-the-repos)): a restore takes the newest archive it
 finds, so only the laptop may write one. Other backups go in
 `backups/private`, which the mini doesn't sync either. A restore also refuses an archive
 that holds anything a backup never writes, or that is dated in the future. Its report is `~/Library/Logs/personal-backup/attention.txt`. Like
@@ -416,6 +416,33 @@ only once the fork is in place and checked: while `pins.yaml` names no
 release, or the install fails, the old setup keeps running. Then allow the
 fork under Accessibility. Hammerspoon's own login item may stay in
 System Settings → General → Login Items; remove it there.
+
+## Freezing this Mac's setup
+
+Every Friday at 21:07 `~/.local/bin/mac-freeze run` captures this Mac's live
+settings, installed packages, apps and `chezmoi status` into one file,
+`backups/mac-freeze/<hostname>.json` in Dropbox (it never makes `backups`; a
+missed run starts on wake). It needs nothing but Dropbox. The mini picks the
+file up on Saturday and opens a draft PR with what the settings script and the
+Brewfile are missing, then tells you through Hermes. Review that PR like any
+other: its generated section and block are rewritten on each run, so edit the
+PR's lines or move one out of the markers to keep it.
+
+Only the domains listed in `home/.chezmoidata/freeze.yaml` are read, and only
+plain values from them, because the repo is public. To capture another app, add
+its domain there; to stop one key, add `"<domain> <key>"` to `ignore`. The PR
+names installed packages and apps by design; a glob pattern under `exclude`
+keeps a package, app or candidate domain out. All of it takes effect after the
+next `chezmoi update`. To see what a run would find, with
+no setting values shown and nothing written:
+
+```sh
+~/.local/bin/mac-freeze capture --dry-run
+```
+
+Like the personal backup it writes into Dropbox from launchd, so `/bin/bash`
+needs the same Full Disk Access; the full description is in
+[the mini's guide](setup-mini.md#the-freeze-job).
 
 ## Renaming a Mac
 

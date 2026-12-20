@@ -707,8 +707,8 @@ if [ "$(uname)" = Darwin ]; then
   has "$list" ".local/bin/personal-backup" && has "$list" "Library/LaunchAgents/com.carlosetejada.personal-backup.plist" \
     && has "$list" ".local/share/dotfiles/personal-backup.conf" \
     && pass "the laptop has the weekly personal backup" || fail "the laptop has the weekly personal backup"
-  grep -qx 'jobs="personal-backup node-exporter"' <<< "$loader" \
-    && pass "and loads it, and nothing of the mini's" || fail "and loads it, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
+  grep -qx 'jobs="personal-backup mac-freeze takku-auto node-exporter"' <<< "$loader" \
+    && pass "and loads it, the freeze job and arnor's Takku job, and nothing of the mini's" || fail "and loads it, the freeze job and arnor's Takku job, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
   grep -qx 'REPOS=ai-job-search cv' <<< "$conf" && grep -qx 'DATA=career-ops' <<< "$conf" \
     && pass "its settings list what personal.yaml does" || fail "its settings list what personal.yaml does" "$conf"
   # The post-quantum key once its public half is in keys.yaml, the previous

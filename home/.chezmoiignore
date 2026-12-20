@@ -64,6 +64,8 @@ agent-drafts/*
 
 {{ if or (not .isMac) .ci -}}
 .local/share/dotfiles
+.local/bin/mac-freeze
+Library/LaunchAgents/com.carlosetejada.mac-freeze.plist
 {{- end }}
 
 {{ if not .isMac -}}

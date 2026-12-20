@@ -497,7 +497,7 @@ rm -f "$LC"/loaded.* "$MT" "$MS"
 touch "$LC/no-session"
 apply
 rm "$LC/no-session"
-[ "$(grep -c 'no login session to load the cleanup and snapshot jobs into' "$LC/out")" = 1 ] && [ -z "$(loads)" ] \
+[ "$(grep -c 'no login session to load the cleanup, snapshot and freeze jobs into' "$LC/out")" = 1 ] && [ -z "$(loads)" ] \
   && pass "with no login session it loads neither, and says why once" || fail "with no login session it loads neither, and says why once" "$(cat "$LC/out")"
 rm "$P/com.carlosetejada.repo-snapshots.plist"
 apply
