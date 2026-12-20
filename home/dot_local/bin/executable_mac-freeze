@@ -417,6 +417,13 @@ def bad_string(value, words):
     return None
 
 
+def opaque_domain(domain, words):
+    """Whether a part of a domain name is a key, a hex id or a private word,
+    such as com.segment.storage.<write key>."""
+    return any(bad_string(part, words) or re.fullmatch(r"(?=.*[0-9])[0-9a-fA-F]{8,}", part)
+               for part in domain.split("."))
+
+
 def accept(key, value, words):
     """(kept value or None, reason it was dropped under)."""
     if not isinstance(value, PLAIN):
@@ -1156,7 +1163,10 @@ def publish_host(path, name, repo, prs, args, log, today):
     apps_nothing = kept
     kept = [d for d in record["candidates"] if not excluded(d, exclude["domains"])]
     left_out += len(record["candidates"]) - len(kept)
-    record["candidates"] = kept
+    record["candidates"] = [d for d in kept if not opaque_domain(d, words)]
+    if len(kept) != len(record["candidates"]):
+        log("WARN    %s: %d candidate domains name a key, an id or this Mac, and were left out"
+            % (name, len(kept) - len(record["candidates"])))
     record["_excluded"] = left_out
     report = report_lines(record, absent, skipped_brew, apps_nothing)
     if dropped:
