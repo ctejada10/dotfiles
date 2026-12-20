@@ -441,10 +441,15 @@ body=$(cat "$T/pr-body.md")
 for h in '## Why' '## What changed' '## Proof'; do grep -qx "$h" <<< "$body" || missed="$missed $h"; done
 [ -z "${missed:-}" ] && pass "the PR body has Why, What changed and Proof" || fail "the PR body has Why, What changed and Proof" "$missed"
 grep -q 'Manual.app' <<< "$body" && grep -q 'bat' <<< "$body" && grep -q 'com.example.App' <<< "$body" \
-  && grep -q 'com.apple.dock show-recents' <<< "$body" && grep -q '.zshrc' <<< "$body" && grep -q '2026-12-19T12:00:00Z' <<< "$body" \
+  && grep -q 'com.apple.dock show-recents' <<< "$body" && grep -q '2026-12-19T12:00:00Z' <<< "$body" \
   && grep -q '0h old when published' <<< "$body" \
-  && pass "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, a changed dotfile, the capture time" \
-  || fail "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, a changed dotfile, the capture time" "$body"
+  && pass "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, the capture time" \
+  || fail "with the report: an app nothing installs, a Brewfile entry not installed, a candidate domain, a drifted setting, the capture time" "$body"
+grep -q 'Dotfiles chezmoi reports as changed .*: 2; the Hermes message names them' <<< "$body" && ! grep -qE 'zshrc|config/new' <<< "$body" \
+  && grep -q '\.zshrc' "$T/hermes.msgs" && grep -q '\.config/new' "$T/hermes.msgs" \
+  && pass "the body counts the changed dotfiles and names none, and the Hermes message names them" \
+  || fail "the body counts the changed dotfiles and names none, and the Hermes message names them" "$body
+$(cat "$T/hermes.msgs")"
 ! grep -qE 'dark|Documents|PfHm|—' <<< "$body" && pass "and no setting value and no em dash" || fail "and no setting value and no em dash" "$body"
 
 section "publish: the settings section and the Brewfile block"

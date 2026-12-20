@@ -988,8 +988,9 @@ def report_lines(record, absent, skipped_brew, apps_nothing):
     if apps_nothing:
         lines.append("Apps in /Applications that no cask or App Store entry provides: %s" % names(apps_nothing))
     if record["chezmoi"]:
-        lines.append("Dotfiles chezmoi reports as changed (one changed on main and not yet applied shows here too): %s"
-                     % names("%s %s" % (st.strip() or "?", path) for st, path in record["chezmoi"] if isinstance(path, str)))
+        # Paths can name private files, so the public body has only the count.
+        lines.append("Dotfiles chezmoi reports as changed (one changed on main and not yet applied counts too): %d; "
+                     "the Hermes message names them" % len(record["chezmoi"]))
     if record["candidates"]:
         lines.append("Third-party domains with plain values, to add to `freeze.yaml` if wanted: %s" % names(record["candidates"]))
     if skipped_brew:
@@ -1195,7 +1196,8 @@ def publish_host(path, name, repo, prs, args, log, today):
         if code != 0:
             raise Skip("pushed %s, but gh pr create failed: %s" % (branch, one_line(err or out)))
         url = next((l for l in reversed(out.split()) if l.startswith("https://")), "")
-    return {"host": info, "status": "pr", "branch": branch, "url": url, "counts": counts}
+    dotfiles = ["%s %s" % (st.strip() or "?", path) for st, path in record["chezmoi"] or []]
+    return {"host": info, "status": "pr", "branch": branch, "url": url, "counts": counts, "dotfiles": dotfiles}
 
 
 def publish(args, log):
@@ -1256,6 +1258,8 @@ def publish(args, log):
         if r["status"] == "pr":
             log("PR      %s: %s (%s)" % (r["host"]["hostname"], r["url"] or r["branch"], r["counts"]))
             lines.append("%s: %s (%s)" % (r["host"]["displayName"], r["url"] or r["branch"], r["counts"]))
+            if r["dotfiles"]:
+                lines.append("  changed dotfiles: %s" % names(r["dotfiles"]))
         elif r["status"] == "failed":
             log("FAILED  %s: %s" % (r["name"], r["reason"]))
             lines.append("FAILED %s: %s" % (r["name"], r["reason"]))

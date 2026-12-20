@@ -394,7 +394,8 @@ a Mac looks like after you have changed it by hand.
   conflict with `main` or a capture over 8 days old is sent as one too. The PR
   body also lists, by name only, what it did not apply: settings that drifted
   from the script, Brewfile entries not installed, apps no cask or App Store
-  entry provides, changed dotfiles and candidate domains.
+  entry provides and candidate domains. It counts the dotfiles `chezmoi status`
+  reports as changed; their paths go only in the Hermes message.
 - **The repo is public**, so the job fails closed. Only the domains in
   `home/.chezmoidata/freeze.yaml` are read, and only plain values from them
   (no dates, data, lists or nested settings), minus keys that look like state,
