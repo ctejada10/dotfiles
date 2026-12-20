@@ -638,14 +638,18 @@ def capture(args, log):
     problem = backups_problem(dest)
     if problem:
         raise Stop(problem)
+    temp = None
     try:
         os.makedirs(dest, exist_ok=True)
-        temp = os.path.join(dest, ".~%s.json.%d" % (info["hostname"], os.getpid()))
-        with open(temp, "w", encoding="utf-8") as f:
+        # mkstemp makes a new file under a name nobody could plant a link at.
+        fd, temp = tempfile.mkstemp(prefix=".~%s." % info["hostname"], suffix=".json", dir=dest)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(record, f, indent=1, sort_keys=True)
             f.write("\n")
         os.replace(temp, target)
     except OSError as failure:
+        if temp and os.path.exists(temp):
+            os.unlink(temp)
         if failure.errno == 1:
             raise Stop("macOS refused the write to %s (Operation not permitted); give /bin/bash Full Disk Access" % dest)
         raise Stop("could not write %s: %s" % (target, failure.strerror))

@@ -874,11 +874,11 @@ capture
   || fail "and so is an older version's lock folder, even when its pid now belongs to another process" "$(cat "$T/out")"
 rm -rf "$LOCK"
 
-# job_py CODE: runs CODE with the job loaded, not run, as m.
+# job_py CODE [ARG...]: runs CODE with the job loaded, not run, as m, and the ARGs from sys.argv[3].
 job_py() { "$PY" -I -B -c 'import sys, types
 m = types.ModuleType("mf"); m.__file__ = sys.argv[1]
 exec(compile(open(sys.argv[1]).read(), sys.argv[1], "exec"), m.__dict__)
-exec(sys.argv[2])' "$JOB" "$1"; }
+exec(sys.argv[2])' "$JOB" "$@"; }
 
 section "the filters"
 # Token-like values are built here at run time, so this file carries none.
@@ -909,6 +909,19 @@ git -C "$T/keys.git" show "$BRANCH:$SCRIPT_PATH" >"$T/keys-script" 2>/dev/null; 
   && /usr/bin/ruby -c "$T/keys-Brewfile" >/dev/null 2>&1 \
   && pass "a key that starts like an option, an int outside 64 bits and a non-ASCII App Store id are left out; the largest 64-bit int is kept" \
   || fail "a key that starts like an option, an int outside 64 bits and a non-ASCII App Store id are left out; the largest 64-bit int is kept" "$(cat "$T/out"; grep -nE -- '-dict-add|zz-|Evil' "$T/keys-script" "$T/keys-Brewfile")"
+
+section "capture: its temporary file"
+echo "precious" >"$T/victim"
+ln -s "$T/victim" "$DEST/.~frodo-box.json.4242"
+job_py 'import os
+os.getpid = lambda: 4242
+sys.exit(m.main(sys.argv[3:]))' capture --source "$T/src" --role laptop --hostname frodo-box --display "Frodo's Box" --apps "$T/Applications" --dest "$DEST" >"$T/out" 2>&1
+RC=$?
+[ "$RC" = 0 ] && [ "$(cat "$T/victim")" = precious ] && "$PY" -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$J" \
+  && [ "$(find "$DEST" -name '.~*' | wc -l | tr -d ' ')" = 1 ] \
+  && pass "a link planted where the temporary file would go is never written through" \
+  || fail "a link planted where the temporary file would go is never written through" "$(cat "$T/out"; cat "$T/victim")"
+rm -f "$DEST/.~frodo-box.json.4242"
 
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
