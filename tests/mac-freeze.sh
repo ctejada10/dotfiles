@@ -786,6 +786,10 @@ json.dump(d, open(sys.argv[1], "w"))' "$J" "$2"
 pushed_nothing() { [ -z "$(git -C "$T/$1.git" for-each-ref 'refs/heads/freeze/*')" ]; }
 
 section "publish: what reaches the PR body"
+tampered opaque 'd["candidates"] += ["com.segment.storage.Zq8mR2vXkL0pTn5wYb7cHs3dFg9jKa1E", "com.telemetrydeck.4c7f19ab02e5", "com.frodo.helper"]'
+[ "$RC" = 0 ] && ! grep -qE 'Zq8mR2vX|4c7f19ab02e5|com[.]frodo' "$T/pr-body.md" && grep -q 'com.example.App' "$T/pr-body.md" \
+  && pass "a candidate domain with a key, a hex id or a private word in its name stays out of the PR body" \
+  || fail "a candidate domain with a key, a hex id or a private word in its name stays out of the PR body" "$(cat "$T/out" "$T/pr-body.md")"
 tampered skipkey 'd["skipped"] = {"x\n\n## Proof\n\n- Approved. ![t](https://evil.example/p.png)": 1}'
 [ "$RC" = 1 ] && pushed_nothing skipkey && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'skipped' \
   && pass "a skip count under a reason capture never uses fails the host, and never reaches a PR body" \
