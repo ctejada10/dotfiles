@@ -672,6 +672,45 @@ pub_to prefix
 grep -q '^pr list .*isCrossRepository' "$T/gh.log" && pass "and gh is asked whose branch each PR's head is" || fail "and gh is asked whose branch each PR's head is" "$(cat "$T/gh.log")"
 echo '[]' >"$T/gh-prlist.json"
 
+section "publish: the pre-commit hook is main's"
+OPEN_ARNOR="7 $BRANCH"
+# hooked NAME BRANCH-COMMAND: a remote with an open PR for the host whose
+# branch COMMAND changed, then a publish of a changed capture.
+hooked() {
+  fresh_remote "$1"; pub_to "$1" >/dev/null
+  [ -n "$2" ] && commit_to "$1" "$BRANCH" "Edit the branch" "$2"
+  pr_list "$OPEN_ARNOR"; : >"$T/gh.log"; rm -f "$T/HOOK-RAN"
+  set_live NSGlobalDomain KeyRepeat "$3"; recapture
+  REFS=$(git -C "$T/$1.git" for-each-ref --format='%(refname) %(objectname)'); n=$(messages)
+  pub_to "$1"
+}
+unmoved() { [ "$(git -C "$T/$1.git" for-each-ref --format='%(refname) %(objectname)')" = "$REFS" ]; }
+hooked own-hook "printf '#!/bin/sh\\ntouch \"$T/HOOK-RAN\"\\n' >.githooks/pre-commit" 11
+[ ! -e "$T/HOOK-RAN" ] && [ "$RC" = 1 ] && unmoved own-hook && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'githooks' \
+  && pass "a PR branch's own pre-commit hook never runs, and a branch that changes it gets no commit" \
+  || fail "a PR branch's own pre-commit hook never runs, and a branch that changes it gets no commit" "$(cat "$T/out"; ls "$T/HOOK-RAN" 2>&1)"
+hooked no-hook "git rm -rq .githooks" 12
+[ "$RC" = 1 ] && unmoved no-hook && [ "$(calls 'pr edit')" = 0 ] \
+  && pass "a PR branch that deletes .githooks gets no commit without the scan" || fail "a PR branch that deletes .githooks gets no commit without the scan" "$(cat "$T/out")"
+hooked own-scan "mkdir -p tests; printf 'exit 0\\n' >tests/check-secrets.sh" 13
+[ "$RC" = 1 ] && unmoved own-scan && pass "nor one that changes tests/check-secrets.sh, which the hook runs from the checkout" \
+  || fail "nor one that changes tests/check-secrets.sh, which the hook runs from the checkout" "$(cat "$T/out")"
+fresh_remote noexec; commit_to noexec main "Drop the hook's exec bit" 'chmod -x .githooks/pre-commit'
+REFS=$(git -C "$T/noexec.git" for-each-ref --format='%(refname) %(objectname)'); n=$(messages); echo '[]' >"$T/gh-prlist.json"
+pub_to noexec
+[ "$RC" = 1 ] && unmoved noexec && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'pre-commit' \
+  && pass "a pre-commit hook on main that git would skip, not executable, stops the commit and says so" \
+  || fail "a pre-commit hook on main that git would skip, not executable, stops the commit and says so" "$(cat "$T/out")"
+fresh_remote nohook; commit_to nohook main "Drop the hook" 'git rm -rq .githooks'
+REFS=$(git -C "$T/nohook.git" for-each-ref --format='%(refname) %(objectname)')
+pub_to nohook
+[ "$RC" = 1 ] && unmoved nohook && pass "and so does main with no pre-commit hook" || fail "and so does main with no pre-commit hook" "$(cat "$T/out")"
+fresh_remote hookbody; : >"$T/gh.log"
+pub_to hookbody
+grep -qF '`.githooks/pre-commit` from `main` ran on the commit and passed' "$T/pr-body.md" && ! grep -q 'gitleaks' "$T/pr-body.md" \
+  && pass "the PR body names the hook that ran, and claims no scan it did not see" || fail "the PR body names the hook that ran, and claims no scan it did not see" "$(cat "$T/pr-body.md")"
+echo '[]' >"$T/gh-prlist.json"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"

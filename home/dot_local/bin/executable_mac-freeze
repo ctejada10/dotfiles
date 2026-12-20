@@ -812,7 +812,7 @@ def pr_title(info, today):
     return "Freeze %s's setup as of %s" % (info["displayName"], today)
 
 
-def pr_body(info, record, section_count, brew_count, report):
+def pr_body(info, record, section_count, brew_count, report, default):
     out = ["## Why", "",
            "mac-freeze captured %s's live settings and installed packages on %s, so a new or rebuilt Mac can be set up the way this one is. "
            "The job runs once a week on each Mac and opens or updates one draft PR for it. Only the domains in "
@@ -830,8 +830,8 @@ def pr_body(info, record, section_count, brew_count, report):
             "- Captured %s on `%s` (%s), %s old when published; %d settings kept, skipped %s." % (
                 record["captured_at"], info["hostname"], info["role"], record["_age"], len(record["settings"]),
                 ", ".join("%s: %d" % kv for kv in sorted(record["skipped"].items())) or "nothing"),
-            "- Every value was checked again against the list and the filters before it was written, and the repo's pre-commit hook "
-            "(`tests/check-secrets.sh` and gitleaks) ran on the commit."]
+            "- Every value was checked again against the list and the filters before it was written, and "
+            "`.githooks/pre-commit` from `%s` ran on the commit and passed." % default]
     if record["drift"]:
         out += ["", "## Risks", "",
                 "- The next `chezmoi apply` sets the drifted settings above back to what the script says. To keep a live value, "
@@ -859,12 +859,20 @@ def report_lines(record, absent, skipped_brew, apps_nothing):
 
 # --- git, gh and hermes
 
+# What the pre-commit hook runs from the checkout. A PR branch that changes
+# any of them gets no commit, so the scan is always main's.
+HOOK_INPUTS = (".githooks", "tests/check-secrets.sh")
+
+
 class Repo:
     def __init__(self, path, remote, dry_run):
         self.path, self.remote, self.dry_run = path, remote, dry_run
         helper = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"] if remote.startswith("https://") else []
-        self.base = ["git", "-c", "core.hooksPath=.githooks", "-c", "gc.auto=0", "-c", "maintenance.auto=false"] + helper
+        self.base = ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false"] + helper
         self.env = {"GIT_TERMINAL_PROMPT": "0"}
+        # The default branch's hooks, copied out of the clone before any PR
+        # branch is checked out, so a branch's own hooks never run.
+        self.hooks = os.path.join(os.path.dirname(path), "hooks")
 
     def git(self, *args, timeout=120):
         return run(self.base + list(args), timeout=timeout, cwd=self.path, env=self.env)
@@ -883,6 +891,26 @@ class Repo:
             raise Stop("clone of %s failed: %s" % (self.remote, one_line(err or out)))
         head = self.must("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
         self.default = head.split("/", 1)[1] if "/" in head else head
+        shutil.rmtree(self.hooks, ignore_errors=True)
+        try:
+            if os.path.isdir(os.path.join(self.path, ".githooks")):
+                shutil.copytree(os.path.join(self.path, ".githooks"), self.hooks)
+            else:
+                os.makedirs(self.hooks)
+        except OSError as failure:
+            raise Stop("cannot copy %s's .githooks: %s" % (self.default, failure))
+        self.base += ["-c", "core.hooksPath=" + self.hooks]
+
+    def hook_problem(self):
+        """Why a commit now would not get the default branch's scan, or None.
+        git skips a missing or non-executable hook with no more than a hint."""
+        hook = os.path.join(self.hooks, "pre-commit")
+        if not (os.path.isfile(hook) and os.access(hook, os.X_OK)):
+            return "%s has no executable .githooks/pre-commit, so nothing was committed" % self.default
+        if self.git("diff", "--quiet", "origin/" + self.default, "HEAD", "--", *HOOK_INPUTS)[0] != 0:
+            return "the branch changes %s from %s, which the pre-commit hook runs, so nothing was committed" % (
+                " or ".join(HOOK_INPUTS), self.default)
+        return None
 
 
 def open_prs(slug):
@@ -980,7 +1008,7 @@ def publish_host(path, name, repo, prs, args, log, today):
             f.write(new_script)
 
     title = pr_title(info, today)
-    body = pr_body(info, record, len(settings), len(missing), report)
+    body = pr_body(info, record, len(settings), len(missing), report, repo.default)
     counts = "%d settings, %d Brewfile entries" % (len(settings), len(missing))
     if not repo.must("status", "--porcelain").strip():
         return {"host": info, "status": "unchanged", "branch": branch, "counts": counts}
@@ -990,6 +1018,9 @@ def publish_host(path, name, repo, prs, args, log, today):
         for line in report:
             log("DRYRUN  report: %s" % line)
         return {"host": info, "status": "dry-run", "branch": branch, "counts": counts}
+    problem = repo.hook_problem()
+    if problem:
+        raise Skip(problem)
     repo.must("add", SETTINGS_SCRIPT if root == repo.path else os.path.relpath(script_path, repo.path), BREWFILE)
     code, out, err = repo.git("commit", "-q", "-m", title)
     if code != 0:
