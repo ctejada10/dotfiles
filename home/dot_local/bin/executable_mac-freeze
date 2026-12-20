@@ -886,14 +886,19 @@ class Repo:
 
 
 def open_prs(slug):
-    code, out, err = run(["gh", "pr", "list", "--repo", slug, "--state", "open", "--json", "number,headRefName,url", "--limit", "100"], timeout=60)
+    """The open PRs whose head is a branch of this repo. A fork's PR can take
+    any branch name, so it is never one of the job's."""
+    code, out, err = run(["gh", "pr", "list", "--repo", slug, "--state", "open", "--json",
+                          "number,headRefName,url,isCrossRepository,headRepositoryOwner", "--limit", "100"], timeout=60)
     if code != 0:
         raise Skip("gh pr list failed: %s" % one_line(err or out))
     try:
         prs = json.loads(out)
     except ValueError:
         raise Skip("gh pr list gave something that is not JSON")
-    return [p for p in prs if isinstance(p, dict) and isinstance(p.get("headRefName"), str)]
+    owner = slug.split("/")[0].lower()
+    return [p for p in prs if isinstance(p, dict) and isinstance(p.get("headRefName"), str) and p.get("isCrossRepository") is False
+            and isinstance(p.get("headRepositoryOwner"), dict) and str(p["headRepositoryOwner"].get("login")).lower() == owner]
 
 
 def send_hermes(message, log):
@@ -926,12 +931,14 @@ def publish_host(path, name, repo, prs, args, log, today):
     words = private_words(info)
     managed, _ = managed_keys(root, info["role"], HOME.rstrip("/"))
     # The PR branch is checked out below; the config and managed keys above are main's.
-    existing = [p for p in prs if p["headRefName"].startswith("freeze/%s-" % name)]
+    # Only this host's own names: freeze/arnor-... must not take freeze/arnor-2-...
+    # An open PR whose branch is gone from the remote gets a new branch.
+    own = re.compile(r"freeze/%s-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?" % re.escape(name))
+    existing = [p for p in prs if own.fullmatch(p["headRefName"])
+                and repo.git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + p["headRefName"])[0] == 0]
     if existing and not args.dry_run:
         pr = existing[0]
         branch = pr["headRefName"]
-        if run(["git", "rev-parse", "--verify", "-q", "origin/" + branch], cwd=repo.path)[0] != 0:
-            raise Skip("the open PR's branch %s is not on the remote" % branch)
         repo.must("checkout", "-q", "-f", "-B", branch, "origin/" + branch)
         code, out, err = repo.git("pull", "--no-rebase", "--no-edit", "origin", repo.default, timeout=180)
         if code != 0:

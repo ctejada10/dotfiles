@@ -380,7 +380,8 @@ printf '\\n-----\\n' >>"$T/hermes.msgs"
 EOF
 chmod +x "$T/bin/gh" "$HOME/.local/bin/hermes"
 echo '[]' >"$T/gh-prlist.json"
-OPEN_PR='[{"number":7,"headRefName":"freeze/frodo-box-2026-12-19","url":"https://github.com/o/dotfiles/pull/7"}]'
+# gh's own fields say whose branch a PR's head is: a fork's PR can take any name.
+OPEN_PR='[{"number":7,"headRefName":"freeze/frodo-box-2026-12-19","isCrossRepository":false,"headRepositoryOwner":{"login":"o"},"url":"https://github.com/o/dotfiles/pull/7"}]'
 
 CLONE="$HOME/Library/Caches/mac-freeze/clone"
 publish() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/remote.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
@@ -626,6 +627,50 @@ git -C "$T/merged.git" show "$nb:$SCRIPT_PATH" | sed -n '/^# mac-freeze begin la
 [ "$RC" = 0 ] && [ "$(grep -c '^defaults_set' "$T/merged-section")" = 13 ] && grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 6' "$T/merged-section" \
   && [ "$(git -C "$T/merged.git" diff --numstat main "$nb" -- "$SCRIPT_PATH" | cut -f1,2)" = "$(printf '1\t1')" ] \
   && pass "and a changed value rewrites just its own line of the merged section" || fail "and a changed value rewrites just its own line of the merged section" "$(cat "$T/out"; git -C "$T/merged.git" diff main "$nb")"
+
+# fresh_remote NAME: another GitHub, $T/NAME.git, as the seed left it.
+fresh_remote() { rm -rf "$T/$1.git"; git clone -q --bare "$SEED" "$T/$1.git"; }
+# pub_to NAME [option...]: publish to $T/NAME.git.
+pub_to() { local r="$1"; shift; "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/$r.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+# commit_to NAME BRANCH MESSAGE COMMAND: a commit on BRANCH (made from main
+# when it is new) of what COMMAND changes, pushed to $T/NAME.git, as a person would.
+commit_to() {
+  local r=$1 b=$2 msg=$3; shift 3
+  rm -rf "$T/w2"; git clone -q "$T/$r.git" "$T/w2" || return 1
+  git -C "$T/w2" checkout -q "$b" 2>/dev/null || git -C "$T/w2" checkout -q -b "$b"
+  (cd "$T/w2" && eval "$*") && git -C "$T/w2" add -A && git -C "$T/w2" commit -q --allow-empty -m "$msg" && git -C "$T/w2" push -q origin "$b"
+}
+# pr_list JSON...: what gh pr list answers, one PR per argument: NUMBER BRANCH [fork].
+pr_list() {
+  "$PY" -I -c 'import json, sys
+print(json.dumps([{"number": int(n), "headRefName": b, "isCrossRepository": f == "fork", "url": "https://github.com/o/dotfiles/pull/" + n,
+                   "headRepositoryOwner": {"login": "stranger" if f == "fork" else "o"}} for n, b, f in (a.split(" ") + [""] * (3 - len(a.split(" "))) for a in sys.argv[1:])]))' "$@" >"$T/gh-prlist.json"
+}
+has_branch() { git -C "$T/$1.git" rev-parse -q --verify "refs/heads/$2" >/dev/null; }
+
+section "publish: which open PR is the host's"
+fresh_remote forks; : >"$T/gh.log"
+pr_list "9 freeze/frodo-box-x fork"
+pub_to forks
+[ "$RC" = 0 ] && has_branch forks "$BRANCH" && [ "$(calls 'pr create')" = 1 ] && [ "$(calls 'pr edit')" = 0 ] \
+  && pass "a fork's PR whose head is named freeze/<host>-... is not the host's: it gets its own branch and PR" \
+  || fail "a fork's PR whose head is named freeze/<host>-... is not the host's: it gets its own branch and PR" "$(cat "$T/out" "$T/gh.log")"
+fresh_remote gone; : >"$T/gh.log"
+pr_list "8 freeze/frodo-box-2026-12-01"
+pub_to gone
+[ "$RC" = 0 ] && has_branch gone "$BRANCH" && [ "$(calls 'pr create')" = 1 ] && [ "$(calls 'pr edit')" = 0 ] \
+  && pass "an open PR whose branch is gone from the remote gets a new branch, not a failure" \
+  || fail "an open PR whose branch is gone from the remote gets a new branch, not a failure" "$(cat "$T/out" "$T/gh.log")"
+fresh_remote prefix; : >"$T/gh.log"
+commit_to prefix freeze/frodo-box-2-2026-12-12 "Freeze another Mac" 'echo x >marker'
+other=$(git -C "$T/prefix.git" rev-parse freeze/frodo-box-2-2026-12-12)
+pr_list "5 freeze/frodo-box-2-2026-12-12"
+pub_to prefix
+[ "$RC" = 0 ] && [ "$(git -C "$T/prefix.git" rev-parse freeze/frodo-box-2-2026-12-12)" = "$other" ] && has_branch prefix "$BRANCH" && [ "$(calls 'pr edit')" = 0 ] \
+  && pass "host frodo-box leaves the PR of host frodo-box-2 alone" \
+  || fail "host frodo-box leaves the PR of host frodo-box-2 alone" "$(cat "$T/out" "$T/gh.log")"
+grep -q '^pr list .*isCrossRepository' "$T/gh.log" && pass "and gh is asked whose branch each PR's head is" || fail "and gh is asked whose branch each PR's head is" "$(cat "$T/gh.log")"
+echo '[]' >"$T/gh-prlist.json"
 
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
