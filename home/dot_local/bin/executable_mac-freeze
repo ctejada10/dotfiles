@@ -59,6 +59,10 @@ R_MANAGED = "managed"
 R_NOT_PLAIN = "not a plain value"
 R_KEY = "key on the denylist"
 R_VALUE = "value filtered"
+REASONS = (R_APPLE, R_BOX, R_IGNORED, R_MANAGED, R_NOT_PLAIN, R_KEY, R_VALUE)
+# A display name as macOS writes one: letters, digits and a little
+# punctuation, so it can sit in a PR title and body as plain text.
+DISPLAY_NAME = re.compile(r"[\w '\u2019.,&()-]{1,63}")
 
 # Key names that carry state, positions, counters, identities or accounts
 # rather than a choice. Matched anywhere in the key, case-insensitively.
@@ -763,7 +767,9 @@ def brew_changes(text, role, lines):
         entry = parse_entry(line)
         word = line.split()[0] if line.split() else ""
         if entry is None:
-            skipped["kind " + word if word and word not in KINDS else "unreadable line"] += 1
+            # The kind is named only when it reads as one, such as uv or whalebrew.
+            known = re.fullmatch(r"[a-z_]{1,20}", word) and word not in KINDS
+            skipped["kind " + word if known else "unreadable line"] += 1
             continue
         kind, name, key, app_id = entry
         if not SAFE_NAME[kind].fullmatch(name) or (kind == "mas" and not app_id):
@@ -789,7 +795,7 @@ def load_capture(path, name):
     if not isinstance(host, dict) or record.get("version") != 1:
         raise Skip("the capture file is not one this version reads")
     if host.get("hostname") != name or host.get("role") not in ROLES or not isinstance(host.get("displayName"), str) \
-            or not 0 < len(host["displayName"]) < 64 or re.search(r"[\x00-\x1f]", host["displayName"]):
+            or not DISPLAY_NAME.fullmatch(host["displayName"]):
         raise Skip("the capture file's host is not %s with a known role and a plain display name" % name)
     try:
         record["_when"] = parse_time(record["captured_at"])
@@ -799,6 +805,9 @@ def load_capture(path, name):
                         ("brew", (list, type(None))), ("apps", (list, type(None))), ("skipped", dict)):
         if not isinstance(record.get(field), kind):
             raise Skip("the capture file's %s is missing or malformed" % field)
+    # The counts go into the PR body, so only the reasons capture itself uses.
+    if not all(k in REASONS and type(v) is int and v >= 0 for k, v in record["skipped"].items()):
+        raise Skip("the capture file's skipped counts are not under the reasons capture uses")
     return record
 
 
@@ -882,7 +891,7 @@ def report_lines(record, absent, skipped_brew, apps_nothing):
     if record["candidates"]:
         lines.append("Third-party domains with plain values, to add to `freeze.yaml` if wanted: %s" % names(record["candidates"]))
     if skipped_brew:
-        lines.append("Brewfile dump lines skipped: %s" % ", ".join("%s: %d" % kv for kv in sorted(skipped_brew.items())))
+        lines.append("Brewfile dump lines skipped: %s" % names("%s: %d" % kv for kv in sorted(skipped_brew.items())))
     return lines
 
 

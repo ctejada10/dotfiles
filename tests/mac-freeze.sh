@@ -742,6 +742,43 @@ grep -q '^+  cask "newcask"' <<< "$pushed" && grep -q 'Manual.app' "$T/pr-body.m
 grep -q 'published here by design' "$T/pr-body.md" && grep -q "5 names left out by \`exclude\`" "$T/pr-body.md" \
   && pass "and the body says names are published by design, and how many exclude kept out" || fail "and the body says names are published by design, and how many exclude kept out" "$(cat "$T/pr-body.md")"
 
+# tampered NAME PYTHON: publish to a fresh $T/NAME.git a copy of the capture
+# that PYTHON changed, as d; the capture is put back after.
+tampered() {
+  fresh_remote "$1"; : >"$T/gh.log"; rm -f "$T/pr-body.md"; cp "$J" "$T/fresh.json"
+  "$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+exec(sys.argv[2])
+json.dump(d, open(sys.argv[1], "w"))' "$J" "$2"
+  n=$(messages); pub_to "$1"; cp "$T/fresh.json" "$J"
+}
+pushed_nothing() { [ -z "$(git -C "$T/$1.git" for-each-ref 'refs/heads/freeze/*')" ]; }
+
+section "publish: what reaches the PR body"
+tampered skipkey 'd["skipped"] = {"x\n\n## Proof\n\n- Approved. ![t](https://evil.example/p.png)": 1}'
+[ "$RC" = 1 ] && pushed_nothing skipkey && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'skipped' \
+  && pass "a skip count under a reason capture never uses fails the host, and never reaches a PR body" \
+  || fail "a skip count under a reason capture never uses fails the host, and never reaches a PR body" "$(cat "$T/out" "$T/pr-body.md" 2>&1)"
+tampered kindword 'd["brew"].append("![pixel](https://evil.example/t.png) \"a\"")'
+[ "$RC" = 0 ] && ! grep -q 'evil' "$T/pr-body.md" && grep -q 'unreadable line: 1' "$T/pr-body.md" && grep -q 'kind uv: 1' "$T/pr-body.md" \
+  && pass "a dump line of an unknown kind is counted by its kind, and an odd first word is never quoted" \
+  || fail "a dump line of an unknown kind is counted by its kind, and an odd first word is never quoted" "$(cat "$T/out" "$T/pr-body.md" 2>&1)"
+refused=""
+for bad in '"Frodo\x1b[2J"' '"Frodo\n\n## Proof"'; do
+  tampered dname "d['host']['displayName'] = $bad"
+  { [ "$RC" = 1 ] && pushed_nothing dname; } || refused="$refused $bad"
+done
+[ -z "$refused" ] && pass "a display name with a control character fails the host" || fail "a display name with a control character fails the host" "$refused"
+refused=""
+for bad in '"Frodo\x7f"' '"Frodo\u202eBox"' '"![x](https://evil.example/p.png)"' '"<img src=x>"'; do
+  tampered dname "d['host']['displayName'] = $bad"
+  { [ "$RC" = 1 ] && pushed_nothing dname; } || refused="$refused $bad"
+done
+[ -z "$refused" ] && pass "and so does one with a bidi or delete character, or Markdown or HTML" || fail "and so does one with a bidi or delete character, or Markdown or HTML" "$refused"
+tampered dname 'd["host"]["displayName"] = "Carlos\u2019s MacBook Pro (2024) & co."'
+[ "$RC" = 0 ] && ! pushed_nothing dname && pass "while a display name as macOS writes it, curly apostrophe and all, is published" \
+  || fail "while a display name as macOS writes it, curly apostrophe and all, is published" "$(cat "$T/out")"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"
