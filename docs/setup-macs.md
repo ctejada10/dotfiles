@@ -430,8 +430,10 @@ PR's lines or move one out of the markers to keep it.
 
 Only the domains listed in `home/.chezmoidata/freeze.yaml` are read, and only
 plain values from them, because the repo is public. To capture another app, add
-its domain there; to stop one key, add `"<domain> <key>"` to `ignore`. Both
-take effect after the next `chezmoi update`. To see what a run would find, with
+its domain there; to stop one key, add `"<domain> <key>"` to `ignore`. The PR
+names installed packages and apps by design; a glob pattern under `exclude`
+keeps a package, app or candidate domain out. All of it takes effect after the
+next `chezmoi update`. To see what a run would find, with
 no setting values shown and nothing written:
 
 ```sh

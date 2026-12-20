@@ -408,7 +408,10 @@ a Mac looks like after you have changed it by hand.
 
 To capture another app's settings, add its domain to `domains` in `freeze.yaml`
 (the PR body lists third-party domains with plain values as candidates). To stop
-one setting appearing, add `"<domain> <key>"` to `ignore`. To make a captured
+one setting appearing, add `"<domain> <key>"` to `ignore`. The names of
+installed packages and apps, and candidate domains, are published by design;
+to keep one out, add a glob pattern under `exclude` (`packages`, `apps` or
+`domains`). To make a captured
 line permanent, merge the PR, then move it out of the generated section.
 Both files are read from the checkout, so a change takes effect after the next
 `chezmoi update`.

@@ -711,6 +711,37 @@ grep -qF '`.githooks/pre-commit` from `main` ran on the commit and passed' "$T/p
   && pass "the PR body names the hook that ran, and claims no scan it did not see" || fail "the PR body names the hook that ran, and claims no scan it did not see" "$(cat "$T/pr-body.md")"
 echo '[]' >"$T/gh-prlist.json"
 
+section "publish: names kept out by exclude"
+fresh_remote exclude
+commit_to exclude main "Exclude work names" 'cat >>home/.chezmoidata/freeze.yaml <<"YAML"
+  exclude:
+    packages:
+      - "acmecorp/*"
+      - acme-*
+    apps: ["AcmeCorp *"]
+    domains:
+      - com.acmecorp.*
+YAML'
+cp "$J" "$T/fresh.json"
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["brew"] += ["tap \"acmecorp/internal-tools\", \"https://example.com/acmecorp/homebrew-internal-tools.git\"",
+              "brew \"acmecorp/internal-tools/vpn-split\"", "cask \"acme-mdm-agent\""]
+d["apps"].append({"name": "AcmeCorp Secure Vault.app", "mas": False})
+d["candidates"].append("com.acmecorp.internal.dashboard")
+json.dump(d, open(sys.argv[1], "w"))' "$J"
+: >"$T/gh.log"
+pub_to exclude
+cp "$T/fresh.json" "$J"
+pushed=$(git -C "$T/exclude.git" diff "main..$BRANCH" 2>/dev/null)
+[ "$RC" = 0 ] && [ -n "$pushed" ] && ! grep -qi 'acme' <<< "$pushed" && ! grep -qi 'acme' "$T/pr-body.md" \
+  && pass "a tap, formula, cask, app or domain that matches exclude reaches neither the branch nor the PR body" \
+  || fail "a tap, formula, cask, app or domain that matches exclude reaches neither the branch nor the PR body" "$(cat "$T/out"; grep -i acme <<< "$pushed"; grep -i acme "$T/pr-body.md")"
+grep -q '^+  cask "newcask"' <<< "$pushed" && grep -q 'Manual.app' "$T/pr-body.md" && grep -q 'com.example.App' "$T/pr-body.md" \
+  && pass "while the names it does not match still are" || fail "while the names it does not match still are" "$pushed"
+grep -q 'published here by design' "$T/pr-body.md" && grep -q "5 names left out by \`exclude\`" "$T/pr-body.md" \
+  && pass "and the body says names are published by design, and how many exclude kept out" || fail "and the body says names are published by design, and how many exclude kept out" "$(cat "$T/pr-body.md")"
+
 section "publish: the real settings script and Brewfile"
 git clone -q --bare "$REPO" "$T/real.git" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/gitleaks"; chmod +x "$T/bin/gitleaks"

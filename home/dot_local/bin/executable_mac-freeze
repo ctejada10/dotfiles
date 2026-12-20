@@ -26,6 +26,7 @@ Logs go to ~/Library/Logs/mac-freeze/mac-freeze.log.
 import argparse
 import collections
 import datetime
+import fnmatch
 import getpass
 import json
 import math
@@ -163,27 +164,40 @@ def unquote(text):
 
 def parse_freeze_yaml(text):
     """The one shape freeze.yaml has: a freeze: map of lists of plain strings,
-    as block lists or [a, b]."""
+    as block lists or [a, b], and of maps of such lists (exclude), nested by
+    indentation."""
     out, current = {}, None
+    parents = []  # (indent, the map, the key) of each key whose value is still open
     for raw in text.splitlines():
         line = strip_comment(raw).rstrip()
         stripped = line.strip()
         if not stripped or stripped == "freeze:":
             continue
+        indent = len(line) - len(line.lstrip())
         item = re.fullmatch(r"-\s+(.*)", stripped)
         key = re.fullmatch(r"([A-Za-z_]+):\s*(.*)", stripped)
         if item and current is not None:
-            out[current].append(unquote(item.group(1)))
-        elif key and not item:
-            name, rest = key.groups()
-            if rest.startswith("["):
-                out[name] = [unquote(x) for x in rest.strip("[] ").split(",") if x.strip()]
-                current = None
-            else:
-                out[name] = []
-                current = name
-        else:
+            current.append(unquote(item.group(1)))
+            continue
+        if not key or item:
             raise Stop("freeze.yaml has a line this reader does not take: %s" % stripped)
+        while parents and parents[-1][0] >= indent:
+            parents.pop()
+        into = out
+        if parents:
+            _, holder, parent = parents[-1]
+            if holder[parent] == []:
+                holder[parent] = {}
+            if not isinstance(holder[parent], dict):
+                raise Stop("freeze.yaml has a key under a list: %s" % stripped)
+            into = holder[parent]
+        name, rest = key.groups()
+        if rest.startswith("["):
+            into[name] = [unquote(x) for x in rest.strip("[] ").split(",") if x.strip()]
+            current = None
+        else:
+            into[name] = current = []
+            parents.append((indent, into, name))
     return out
 
 
@@ -198,7 +212,21 @@ def load_config(source):
         raise Stop("%s lists no domains, so nothing is captured" % path)
     for name in ("host_domains", "ignore", "hosts"):
         config.setdefault(name, [])
+    exclude = config.setdefault("exclude", {})
+    if exclude == []:
+        exclude = config["exclude"] = {}
+    if not isinstance(exclude, dict) or not all(isinstance(v, list) for v in exclude.values()):
+        raise Stop("%s has an exclude that is not lists of patterns" % path)
+    for name in ("packages", "apps", "domains"):
+        exclude.setdefault(name, [])
     return config
+
+
+def excluded(name, patterns):
+    """Whether a name matches one of exclude's glob patterns, case ignored. A
+    tapped package also matches by its bare name."""
+    names = {name.lower(), name.split("/")[-1].lower()}
+    return any(fnmatch.fnmatchcase(n, p.lower()) for n in names for p in patterns)
 
 
 # ----------------------------------------------------- the settings script
@@ -816,7 +844,8 @@ def pr_body(info, record, section_count, brew_count, report, default):
     out = ["## Why", "",
            "mac-freeze captured %s's live settings and installed packages on %s, so a new or rebuilt Mac can be set up the way this one is. "
            "The job runs once a week on each Mac and opens or updates one draft PR for it. Only the domains in "
-           "`home/.chezmoidata/freeze.yaml` are read, and only plain values from them." % (info["displayName"], record["captured_at"]),
+           "`home/.chezmoidata/freeze.yaml` are read, and only plain values from them. Names of installed packages and apps are "
+           "published here by design; a pattern under `exclude` in that file keeps one out." % (info["displayName"], record["captured_at"]),
            "", "## What changed", ""]
     out.append("- `run_after_30-macos-settings.sh.tmpl`: %s." % (
         "the generated section for the %s role now holds %d settings" % (info["role"], section_count) if section_count
@@ -827,9 +856,9 @@ def pr_body(info, record, section_count, brew_count, report, default):
     out += ["", "Not applied, for review (names only):", ""]
     out += ["- %s" % line for line in report] or ["- Nothing."]
     out += ["", "## Proof", "",
-            "- Captured %s on `%s` (%s), %s old when published; %d settings kept, skipped %s." % (
+            "- Captured %s on `%s` (%s), %s old when published; %d settings kept, skipped %s; %d names left out by `exclude`." % (
                 record["captured_at"], info["hostname"], info["role"], record["_age"], len(record["settings"]),
-                ", ".join("%s: %d" % kv for kv in sorted(record["skipped"].items())) or "nothing"),
+                ", ".join("%s: %d" % kv for kv in sorted(record["skipped"].items())) or "nothing", record["_excluded"]),
             "- Every value was checked again against the list and the filters before it was written, and "
             "`.githooks/pre-commit` from `%s` ran on the commit and passed." % default]
     if record["drift"]:
@@ -992,11 +1021,23 @@ def publish_host(path, name, repo, prs, args, log, today):
     new_script = set_settings_section(script, info["role"], settings_block(info["role"], settings) if settings else None)
     brew_lines = record["brew"] or []
     missing, absent, skipped_brew = brew_changes(brewfile, info["role"], brew_lines) if record["brew"] is not None else ([], [], collections.Counter())
+    # Names exclude matches stay out of the Brewfile block and the PR body.
+    exclude = config["exclude"]
+    kept = [e for e in missing if not excluded(e[1], exclude["packages"])]
+    left_out = len(missing) - len(kept)
+    missing = kept
     new_brewfile = set_brew_block(brewfile, info["role"], brew_block(info["role"], missing))
     apps_nothing = []
     if record["apps"] is not None and record["cask_apps"] is not None:
         apps_nothing = sorted(a["name"] for a in record["apps"]
                               if isinstance(a, dict) and not a.get("mas") and a.get("name") not in record["cask_apps"])
+    kept = [a for a in apps_nothing if not excluded(a, exclude["apps"])]
+    left_out += len(apps_nothing) - len(kept)
+    apps_nothing = kept
+    kept = [d for d in record["candidates"] if not excluded(d, exclude["domains"])]
+    left_out += len(record["candidates"]) - len(kept)
+    record["candidates"] = kept
+    record["_excluded"] = left_out
     report = report_lines(record, absent, skipped_brew, apps_nothing)
     if dropped:
         log("WARN    %s: %d captured settings did not pass the checks and were left out" % (name, dropped))
