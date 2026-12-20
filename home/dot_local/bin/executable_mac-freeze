@@ -773,7 +773,7 @@ def brew_block(role, missing):
         else:
             lines += ['  %s "%s"' % (kind, e[1]) for e in group]
     lines.append("end")
-    return ("# mac-freeze begin %s: installed on this Mac and listed nowhere above; the job rewrites everything down to the end marker\n"
+    return ("# mac-freeze begin %s: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker\n"
             "%s\n# mac-freeze end %s\n") % (role, "\n".join(lines), role)
 
 
@@ -788,9 +788,11 @@ def set_brew_block(text, role, block):
 
 def brew_changes(text, role, lines):
     """(missing entries to list, entries the Brewfile has for this role that are
-    not installed, kinds skipped, unsafe lines skipped)."""
+    not installed, kinds skipped, unsafe lines skipped). Only entries for
+    both Macs or for this role count as listed: one under the other role's
+    block does not install here."""
     base = block_pattern(role).sub("", text)
-    listed = {(e[0], e[2]) for _, e in brewfile_scopes(base)}
+    wanted = {(e[0], e[2]): e for scope, e in brewfile_scopes(base) if scope in (None, role)}
     installed = {}
     skipped = collections.Counter()
     for line in lines:
@@ -806,9 +808,8 @@ def brew_changes(text, role, lines):
             skipped["unsafe name"] += 1
             continue
         installed[(kind, key)] = entry
-    missing = sorted((e for k, e in installed.items() if k not in listed),
+    missing = sorted((e for k, e in installed.items() if k not in wanted),
                      key=lambda e: (KINDS.index(e[0]), e[1].lower()))
-    wanted = {(e[0], e[2]): e for scope, e in brewfile_scopes(base) if scope in (None, role)}
     absent = sorted(e[1] for k, e in wanted.items() if k not in installed and e[0] != "tap")
     return missing, absent, skipped
 
@@ -935,7 +936,7 @@ def pr_body(info, record, section_count, brew_count, report, default):
         "the generated section for the %s role now holds %d settings" % (info["role"], section_count) if section_count
         else "no generated section for the %s role" % info["role"]))
     out.append("- `Brewfile`: %s." % (
-        "the generated block for the %s role lists %d entries installed here and listed nowhere else" % (info["role"], brew_count)
+        "the generated block for the %s role lists %d entries installed here and not listed for this role" % (info["role"], brew_count)
         if brew_count else "no generated block for the %s role" % info["role"]))
     out += ["", "Not applied, for review (names only):", ""]
     out += ["- %s" % line for line in report] or ["- Nothing."]

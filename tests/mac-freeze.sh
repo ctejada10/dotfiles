@@ -201,6 +201,7 @@ brew "sshpass", restart_service: :changed
 brew "unrar"
 brew "ripgrep"
 brew "foo", args: ["HEAD"]
+brew "colima"
 cask "ghostty"
 cask "newcask"
 cask "claude"
@@ -283,7 +284,7 @@ rm -rf "$DBX/backups/mini"
 
 section "capture: packages, apps and dotfiles"
 pk=$(jq_py 'print(len(d["brew"]), d["brew"][0], sorted(d["cask_apps"]))')
-[ "$pk" = "15 tap \"carlocab/personal\" ['Claude.app', 'Ghostty.app']" ] \
+[ "$pk" = "16 tap \"carlocab/personal\" ['Claude.app', 'Ghostty.app']" ] \
   && pass "the Brewfile dump, minus its comments, and the apps the installed casks provide" || fail "the Brewfile dump, minus its comments, and the apps the installed casks provide" "$pk"
 apps=$(jq_py 'print(*(a["name"] + ":" + str(a["mas"]) for a in d["apps"]))')
 [ "$apps" = "Claude.app:False Manual.app:False Numbers.app:True" ] \
@@ -348,6 +349,7 @@ if role == "laptop"
 end
 
 if role == "agent-mini"
+  brew "colima"
   brew "shellcheck"
 end
 RUBY
@@ -474,6 +476,7 @@ git -C "$T/remote.git" show "$BRANCH:Brewfile" >"$T/Brewfile.new"
 want_block='# mac-freeze begin laptop
 if role == "laptop"
   tap "newtap/x"
+  brew "colima"
   brew "foo"
   brew "ripgrep"
   cask "newcask"
@@ -484,8 +487,10 @@ if role == "laptop"
 end
 # mac-freeze end laptop'
 got_block=$(sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' "$T/Brewfile.new" | sed '1s/:.*//')
-[ "$got_block" = "$want_block" ] && pass "the Brewfile block holds only what is installed and listed nowhere, without options, in its own role's if" \
-  || fail "the Brewfile block holds only what is installed and listed nowhere, without options, in its own role's if" "$(diff <(echo "$want_block") <(echo "$got_block"))"
+[ "$got_block" = "$want_block" ] && pass "the Brewfile block holds only what is installed and not listed for its role, without options, in its own role's if" \
+  || fail "the Brewfile block holds only what is installed and not listed for its role, without options, in its own role's if" "$(diff <(echo "$want_block") <(echo "$got_block"))"
+grep -qx '  brew "colima"' <<< "$got_block" && pass "a package listed only under the other role's block is still captured for this one" \
+  || fail "a package listed only under the other role's block is still captured for this one" "$got_block"
 cat >"$T/entries.rb" <<'RUBY'
 $e = []
 %w[tap brew cask mas vscode].each { |k| Object.send(:define_method, k) { |name, **o| $e << "#{k} #{name}" } }
@@ -500,7 +505,7 @@ for role in laptop agent-mini; do
   extra=$(comm -13 <(echo "$old") <(echo "$new") | tr '\n' ',')
   lost=$(comm -23 <(echo "$old") <(echo "$new"))
   case $role in
-    laptop) [ "$extra" = 'brew foo,brew ripgrep,cask newcask,mas NewApp,tap newtap/x,vscode new.ext,' ] && [ -z "$lost" ] \
+    laptop) [ "$extra" = 'brew colima,brew foo,brew ripgrep,cask newcask,mas NewApp,tap newtap/x,vscode new.ext,' ] && [ -z "$lost" ] \
       && pass "$role: the Brewfile loads and gains exactly its block" || fail "$role: the Brewfile loads and gains exactly its block" "extra=$extra lost=$lost old=$old"
       ;;
     *) [ -z "$extra" ] && [ -z "$lost" ] && [ -n "$new" ] \
