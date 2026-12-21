@@ -85,6 +85,8 @@ JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.|[A-Za-z0-9_-]{10,}\
 # A cloud access key id, such as AWS's AKIA and ASIA ones.
 KEY_ID = re.compile(r"(A3T[A-Z0-9]|AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}")
 # A file share or a mounted volume, which names a server or a disk.
+# An IPv4 address, or a name on a tailnet, which points at a machine.
+IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
 SHARE = re.compile(r"(smb|afp|nfs|cifs)://|/Volumes/", re.I)
 URL_PATH = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s]*(\S*)")
 # Words of a Mac's display name too common to say whose Mac it is.
@@ -401,6 +403,8 @@ def bad_string(value, words):
         return "url with a query or credentials"
     if SHARE.search(bare):
         return "file share or volume"
+    if IPV4.search(bare) or ".ts.net" in bare.lower():
+        return "network address"
     if any(len(part) > 20 for url in URL_PATH.finditer(bare) for part in url.group(1).split("/")):
         return "url with a long path segment"
     if JWT.search(bare) or KEY_ID.search(bare):
@@ -474,7 +478,9 @@ def read_settings(config, managed, ignore, words, skipped):
                 continue
             data = export_domain(domain, host)
             if data is None:
-                continue
+                # A domain that is not there exports as an empty dict, so this
+                # is a failure; going on would drop its lines from the section.
+                raise Stop("defaults could not export %s, so no capture was written" % domain)
             for key in sorted(data):
                 value = data[key]
                 if "%s %s" % (domain, key) in ignore:
@@ -717,18 +723,27 @@ def render_setting(s):
                                shlex.quote(s["key"]), kind, text)
 
 
+SETTINGS_BEGIN = "# mac-freeze begin %s: captured from the live Mac; the job rewrites everything down to the end marker\n"
+BREW_BEGIN = "# mac-freeze begin %s: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker\n"
+
+
+def markers(begin, role):
+    """A section with nothing in it. Its markers stay in the file, so each
+    Mac's PR changes only the lines between its own and the two never conflict."""
+    return begin % role + "# mac-freeze end %s\n" % role
+
+
 def settings_block(role, settings):
     lines = [render_setting(s) for s in sorted(settings, key=lambda s: (s["domain"], s["key"], s["host"]))]
-    return ("# mac-freeze begin %s: captured from the live Mac; the job rewrites everything down to the end marker\n"
-            "{{- if eq .role \"%s\" }}\n%s\n{{- end }}\n# mac-freeze end %s\n") % (role, role, "\n".join(lines), role)
+    return SETTINGS_BEGIN % role + "{{- if eq .role \"%s\" }}\n%s\n{{- end }}\n# mac-freeze end %s\n" % (role, "\n".join(lines), role)
 
 
 def set_settings_section(text, role, block):
     """The script with this role's generated section replaced, added before
-    restart_touched, or removed when there is nothing to put in it."""
+    restart_touched, or emptied to its markers when there is nothing to put in it."""
     own = re.compile(r"^# mac-freeze begin %s[^\n]*\n.*?^# mac-freeze end %s\n\n" % (re.escape(role), re.escape(role)), re.S | re.M)
     if own.search(text):
-        return own.sub(lambda m: block + "\n" if block else "", text, count=1)
+        return own.sub(lambda m: (block or markers(SETTINGS_BEGIN, role)) + "\n", text, count=1)
     if not block:
         return text
     anchor = "\nrestart_touched\n"
@@ -808,14 +823,13 @@ def brew_block(role, missing):
         else:
             lines += ['  %s "%s"%s' % (kind, e[1], ", " + e[4] if e[4] else "") for e in group]
     lines.append("end")
-    return ("# mac-freeze begin %s: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker\n"
-            "%s\n# mac-freeze end %s\n") % (role, "\n".join(lines), role)
+    return BREW_BEGIN % role + "%s\n# mac-freeze end %s\n" % ("\n".join(lines), role)
 
 
 def set_brew_block(text, role, block):
     pattern = block_pattern(role)
     if pattern.search(text):
-        return pattern.sub(lambda m: "\n" + block if block else "", text, count=1)
+        return pattern.sub(lambda m: "\n" + (block or markers(BREW_BEGIN, role)), text, count=1)
     if not block:
         return text
     return text.rstrip("\n") + "\n\n" + block
@@ -1153,7 +1167,8 @@ def publish_host(path, name, repo, prs, args, log, today):
     kept = [e for e in missing if not excluded(e[1], exclude["packages"])]
     left_out = len(missing) - len(kept)
     missing = kept
-    new_brewfile = set_brew_block(brewfile, info["role"], brew_block(info["role"], missing))
+    # With no dump, the Brewfile block stays as it is rather than going empty.
+    new_brewfile = brewfile if record["brew"] is None else set_brew_block(brewfile, info["role"], brew_block(info["role"], missing))
     apps_nothing = []
     if record["apps"] is not None and record["cask_apps"] is not None:
         apps_nothing = sorted(a["name"] for a in record["apps"]
@@ -1169,6 +1184,8 @@ def publish_host(path, name, repo, prs, args, log, today):
             % (name, len(kept) - len(record["candidates"])))
     record["_excluded"] = left_out
     report = report_lines(record, absent, skipped_brew, apps_nothing)
+    if record["brew"] is None:
+        report.append("brew bundle dump failed on this Mac, so the Brewfile block was left as it is")
     if dropped:
         log("WARN    %s: %d captured settings did not pass the checks and were left out" % (name, dropped))
     if brewfile != new_brewfile:

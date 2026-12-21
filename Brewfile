@@ -204,3 +204,9 @@ if role == "agent-mini"
 
   cask "openscad@snapshot"
 end
+
+# mac-freeze begin laptop: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker
+# mac-freeze end laptop
+
+# mac-freeze begin agent-mini: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker
+# mac-freeze end agent-mini
