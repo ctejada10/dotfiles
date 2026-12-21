@@ -1,4 +1,5 @@
-# The tests, on Ubuntu on every push and pull request, and weekly on macOS.
+# The tests, on Ubuntu on every pull request and push to main, and weekly on
+# macOS.
 # GitHub has no macOS 27 runner yet, so the Mac job tests one version behind
 # the laptop. Nothing here reads a secret: the tests work in throwaway homes,
 # and the token can only read the repo.
@@ -10,7 +11,9 @@
 name: tests
 
 on:
+  # Only main: a branch's pull request already runs everything.
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "17 9 * * 1"
@@ -88,6 +91,9 @@ jobs:
   # two runs (the second must change nothing), then sshd, UFW, /tmp,
   # authorized_keys and a login with a device key.
   # It hardens the runner, which GitHub throws away after the job.
+  # It takes about ten minutes, so a pull request that can't reach a server,
+  # such as one for the Macs alone, passes without it. The job itself always
+  # runs, since main requires it. A push to main always runs the playbook.
   playbook:
     name: Server playbook on Ubuntu 24.04
     if: github.event_name != 'schedule'
@@ -96,9 +102,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A pull request's merge commit and main, its first parent.
+          fetch-depth: 2
           persist-credentials: false
 
+      # chezmoi stays off PATH, so the playbook still installs its own. Only
+      # against main: a pull request stacked on another branch, then moved to
+      # main, keeps the check it passed there.
+      - name: See whether this pull request can reach a server
+        id: reach
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: |
+          mkdir "$RUNNER_TEMP/reach" && cd "$RUNNER_TEMP/reach"
+          chezmoi="chezmoi_${CHEZMOI_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "https://github.com/twpayne/chezmoi/releases/download/v${CHEZMOI_VERSION}/$chezmoi"
+          echo "$CHEZMOI_SHA256  $chezmoi" | sha256sum -c -
+          tar -xzf "$chezmoi" chezmoi
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP/reach:$PATH" bash tests/reaches-server.sh HEAD^1 >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        if: steps.reach.outputs.server != 'false'
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
@@ -106,6 +130,7 @@ jobs:
       # Galaxy now and then resets the connection, so three tries. A failed
       # try's collections go, or the next would skip a missing dependency.
       - name: Install the playbook's collections
+        if: steps.reach.outputs.server != 'false'
         working-directory: ansible
         run: |
           for try in 1 2 3; do
@@ -116,6 +141,7 @@ jobs:
           exit 1
 
       - name: Run the server playbook here and check the result
+        if: steps.reach.outputs.server != 'false'
         run: bash tests/server-playbook.sh
 
   macos:

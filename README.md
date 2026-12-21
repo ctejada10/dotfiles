@@ -137,20 +137,24 @@ server. It checks:
 On the mini, where this repo is edited, the apply turns the hook on. In any
 other clone: `git config core.hooksPath .githooks`.
 
-CI (`.github/workflows/tests.yml`) runs these on `ubuntu-24.04` on every push
-and pull request, after a gitleaks scan of the whole history, and weekly on
-`macos-26`, which can also be started by hand from the Actions tab. GitHub has
-no macOS 27 runner yet, so the Mac job tests one version behind the laptop. On
-Ubuntu the Mac-only tests exit early, and the roles are `ci` and `server`.
+CI (`.github/workflows/tests.yml`) runs these on `ubuntu-24.04` on every pull
+request and push to `main`, after a gitleaks scan of the whole history, and
+weekly on `macos-26`, which can also be started by hand from the Actions tab.
+GitHub has no macOS 27 runner yet, so the Mac job tests one version behind the
+laptop. On Ubuntu the Mac-only tests exit early, and the roles are `ci` and
+`server`.
 
 Two more run only in CI, because they change the machine they run on:
 
-- `tests/server-playbook.sh`, on every push and pull request, runs the server
-  playbook for real on a second Ubuntu runner, as a server called `ci-runner`
-  that no list here names: the device-key guard, a `--check`, then two real
-  runs, the second changing nothing, and checks of sshd, UFW, `/tmp` and
-  `authorized_keys`, a login with a stand-in device key, and a login without a
-  key turned down.
+- `tests/server-playbook.sh`, on every push to `main` and every pull request
+  that can reach a server, runs the server playbook for real on a second Ubuntu
+  runner, as a server called `ci-runner` that no list here names: the
+  device-key guard, a `--check`, then two real runs, the second changing
+  nothing, and checks of sshd, UFW, `/tmp` and `authorized_keys`, a login with
+  a stand-in device key, and a login without a key turned down.
+  `tests/reaches-server.sh` decides: a pull request reaches a server when it
+  changes a file the playbook reads, or the home folder chezmoi gives a server.
+  One for the Macs alone passes this check in seconds.
 - `tests/macos-ci.sh`, in the weekly Mac job, checks that every formula and
   cask the Brewfile lists for each Mac still exists in Homebrew, installs a
   few, then applies both Macs' settings for real and expects a dry run right
