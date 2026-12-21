@@ -381,8 +381,8 @@ without closing, as Electron apps such as Beeper do on close.
 Glass tile at the bottom of the screen for a second. Nothing else shows it.
 ⌥⌃/ restarts Amethyst.
 
-**Apps on their Spaces.** Zen opens on Space 1; Messages, Beeper, Mimestream
-and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
+**Apps on their Spaces.** Orion and Zen open on Space 1; Messages, Beeper,
+Mimestream and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
 4. The table is in `home/.chezmoitemplates/space-pins.py`. macOS keeps each
 pin as its desktop's UUID, and a desktop removed and added again gets a new
 one, so a pin can point at a desktop that's gone, and the app then lands on

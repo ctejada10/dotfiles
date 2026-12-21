@@ -77,6 +77,7 @@ print('counts=' + ' '.join(f'{kind}:{len(ls)}' for kind, ls in sorted(space.item
 pinned = next(ast.literal_eval(n.value) for n in ast.parse(open(sys.argv[4]).read()).body
               if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'PINS')
 mains = conf.get('space-main-windows', [])
+print('first=' + ''.join(mains[:1]))
 print('mains=' + str(len(mains)) + ' of ' + str(max(pinned)))
 print('unpinned=' + ' '.join(f'{i}:{a}' for i, a in enumerate(mains, 1) if a.lower() not in pinned.get(i, [])))
 print('hud=' + ' '.join(f"{k}:{bound[k]['mod']}+{bound[k]['key']}" for k in ('display-current-layout', 'relaunch-amethyst') if k in bound))
@@ -86,6 +87,8 @@ val() { sed -n "s/^$1=//p" <<< "$out"; }
 [ -z "$(val dupes)" ] && pass "binds every key once" || fail "binds every key once" "$(val dupes)"
 m=$(val mains); [ "${m% of *}" = "${m#* of }" ] && [ -z "$(val unpinned)" ] \
   && pass "names a main app for each Space it pins there" || fail "names a main app for each Space it pins there" "mains: $(val mains), not pinned: $(val unpinned)"
+[ "$(val first)" = com.kagi.kagimacOS ] && pass "gives Orion Space 1's main pane, not Zen, which is pinned there too" \
+  || fail "gives Orion Space 1's main pane, not Zen, which is pinned there too" "$(val first)"
 [ -z "$(val leaks)" ] && pass "leaves no built-in key to come back" || fail "leaves no built-in key to come back" "$(val leaks)"
 [ -z "$(val unknown)" ] && pass "names only layouts that exist" || fail "names only layouts that exist" "$(val unknown)"
 [ -z "$(val selects)" ] && pass "has a key only for layouts in its list" || fail "has a key only for layouts in its list" "$(val selects)"
@@ -147,6 +150,7 @@ want="app.zen-browser.zen=
 com.apple.mobilesms=$s2
 com.automattic.beeper.desktop=$s2
 com.flexibits.fantastical2.mac=$s4
+com.kagi.kagimacos=
 com.mimestream.mimestream=$s2
 com.mitchellh.ghostty=$s3
 com.t3tools.t3code=$s3
@@ -175,7 +179,7 @@ grep -qx "com.example.mine=$s3" <<< "$out" && grep -qx "md.obsidian=$s4" <<< "$o
 edit "$T/pinned.plist" "$T/chrome.plist" "d['app-bindings']['com.google.chrome'] = ''"
 out=$(python3 -I "$pins" < "$T/chrome.plist")
 [ -n "$out" ] && ! grep -q '^com.google.chrome=' <<< "$out" \
-  && pass "takes out Chrome's pin, now that Zen has Space 1" || fail "takes out Chrome's pin, now that Zen has Space 1" "$out"
+  && pass "takes out Chrome's pin, which is no longer used" || fail "takes out Chrome's pin, which is no longer used" "$out"
 
 edit "$fixture" "$T/second.plist" "mons.insert(0, {'Display Identifier': 'ABCD', 'Spaces': [{'type': 0, 'uuid': 'X%d' % i} for i in range(5)]})"
 out=$(python3 -I "$pins" < "$T/second.plist")
