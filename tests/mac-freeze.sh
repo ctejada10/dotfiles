@@ -803,7 +803,7 @@ commit_to brewfail main "Freeze the laptop's packages" 'printf "\n# mac-freeze b
 d = json.load(open(sys.argv[1])); d["brew"] = None; d["cask_apps"] = None
 json.dump(d, open(sys.argv[1], "w"))' "$J"
 pub_to brewfail; cp "$T/fresh.json" "$J"
-[ "$RC" = 0 ] && has_branch brewfail "$BRANCH" && [ -z "$(git -C "$T/brewfail.git" diff "main..$BRANCH" -- Brewfile)" ] && grep -q 'brew bundle dump failed' "$T/pr-body.md" \
+[ "$RC" = 0 ] && has_branch brewfail "$BRANCH" && [ -z "$(git -C "$T/brewfail.git" diff "main..$BRANCH" -- Brewfile)" ] && grep -q 'brew bundle dump failed' "$T/pr-body.md" && ! grep -q 'no generated block' "$T/pr-body.md" \
   && pass "a capture whose brew dump failed leaves the Brewfile block as it is and says so" \
   || fail "a capture whose brew dump failed leaves the Brewfile block as it is and says so" "$(cat "$T/out"; git -C "$T/brewfail.git" diff "main..$BRANCH" -- Brewfile)"
 tampered skipkey 'd["skipped"] = {"x\n\n## Proof\n\n- Approved. ![t](https://evil.example/p.png)": 1}'
@@ -958,6 +958,15 @@ bad = ["100.101.102.103", "smb to 192.168.1.20 now", "box.tail1a2b.ts.net", "htt
 passed = [v for v in bad if m.accept("Foo", v, words)[1] is None]
 print(*passed); sys.exit(1 if passed else 0)' >"$T/filters" 2>&1 \
   && pass "an IPv4 address or a tailnet name is dropped" || fail "an IPv4 address or a tailnet name is dropped" "$(cat "$T/filters")"
+job_py 'script = "a\n\n" + m.markers(m.SETTINGS_BEGIN, "laptop") + "\n" + m.markers(m.SETTINGS_BEGIN, "agent-mini") + "\nrestart_touched\n"
+s = {"domain": "com.apple.dock", "key": "autohide", "type": "bool", "value": True, "host": False}
+full = m.set_settings_section(script, "laptop", m.settings_block("laptop", [s]))
+brew = "end\n\n" + m.markers(m.BREW_BEGIN, "laptop") + "\n" + m.markers(m.BREW_BEGIN, "agent-mini")
+bfull = m.set_brew_block(brew, "laptop", m.brew_block("laptop", [("brew", "jq", "jq", None, "")]))
+sys.exit(0 if full != script and m.set_settings_section(full, "laptop", None) == script
+         and bfull != brew and m.set_brew_block(bfull, "laptop", None) == brew else 1)' \
+  && pass "a filled section or block that empties goes back to its two markers, byte for byte" \
+  || fail "a filled section or block that empties goes back to its two markers, byte for byte"
 job_py 'e = m.parse_entry("mas \"Numbers\", id: \u0663\u0666")
 sys.exit(0 if e is None or e[3] is None else 1)' && pass "an App Store id in digits other than 0-9 is not an id" || fail "an App Store id in digits other than 0-9 is not an id"
 tampered keys 'add = lambda key, value: d["settings"].append({"domain": "com.apple.dock", "key": key, "type": "int", "value": value, "host": False})

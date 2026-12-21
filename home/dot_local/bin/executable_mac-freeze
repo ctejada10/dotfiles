@@ -988,6 +988,7 @@ def pr_body(info, record, section_count, brew_count, report, default):
         "the generated section for the %s role now holds %d settings" % (info["role"], section_count) if section_count
         else "no generated section for the %s role" % info["role"]))
     out.append("- `Brewfile`: %s." % (
+        "left as it is, since brew bundle dump failed on this Mac" if record["brew"] is None else
         "the generated block for the %s role lists %d entries installed here and not listed for this role" % (info["role"], brew_count)
         if brew_count else "no generated block for the %s role" % info["role"]))
     out += ["", "Not applied, for review (names only):", ""]
@@ -1184,8 +1185,6 @@ def publish_host(path, name, repo, prs, args, log, today):
             % (name, len(kept) - len(record["candidates"])))
     record["_excluded"] = left_out
     report = report_lines(record, absent, skipped_brew, apps_nothing)
-    if record["brew"] is None:
-        report.append("brew bundle dump failed on this Mac, so the Brewfile block was left as it is")
     if dropped:
         log("WARN    %s: %d captured settings did not pass the checks and were left out" % (name, dropped))
     if brewfile != new_brewfile:
