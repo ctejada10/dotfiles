@@ -10,7 +10,7 @@ Morwen decides everything about its own events: what a reply means, which option
 
 ## At the start
 
-Call `hermes_contract` on `morwen_read`. If its `version` is not 2, 3 or 4, this skill was written for another contract: tell Carlos so, and call nothing else from Morwen.
+Call `hermes_contract` on `morwen_read`. If its `version` is not 2, 3, 4 or 5, this skill was written for another contract: tell Carlos so, and call nothing else from Morwen.
 
 ## A reply
 

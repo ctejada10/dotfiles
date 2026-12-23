@@ -84,10 +84,12 @@
 {{-   end -}}
 {{-   $_ := set $routes "rivendell" $route -}}
 {{- /* The relay's state snapshots. Its script stores each one and answers
-         [SILENT], so Hermes starts no agent run and delivers nothing. */ -}}
+         [SILENT], so Hermes starts no agent run and delivers nothing. Should a
+         run ever start, it holds clarify alone and no MCP server. */ -}}
 {{-   $_ := set $routes "rivendell-state" (dict
         "secret" "${RIVENDELL_WEBHOOK_SECRET}"
-        "script" "rivendell-state.py") -}}
+        "script" "rivendell-state.py"
+        "toolsets" (list "clarify")) -}}
 {{- end -}}
 {{- /* Morwen on dor-lomin: it sends every message to Carlos on morwen-say,
        starts an agent run on morwen-investigate (private facts, no web) or
