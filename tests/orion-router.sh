@@ -132,6 +132,12 @@ on run argv
 		run fake
 		return ((fake's activity) is not missing value) & " " & (fake's rulesFile)
 	end if
+	if what is "running" then
+		tell (load script routerFile)
+			set its orionID to item 4 of argv
+			return its orionRunning()
+		end tell
+	end if
 	if what is "broken" then
 		set fake's broken to true
 		tell fake to idle
@@ -229,6 +235,8 @@ showing private; is "nothing moves out of a private window" "$(move "preview gon
 
 section "running"
 is "starts, finds its files and holds off App Nap" "$(ask start | tr -d ',' | tr -s ' ')" "true $HOME/.local/share/dotfiles/orion-router/rules.txt"
+is "sees an app that is running" "$(ask running com.apple.finder)" true
+is "and one that isn't installed as not running" "$(ask running com.example.none)" false
 is "logs an error that repeats once" "$(ask broken)" "log: error 1: something broke"
 
 section "the build"

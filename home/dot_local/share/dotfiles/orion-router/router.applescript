@@ -286,7 +286,7 @@ end browserState
 -- is on every Mac, so the build doesn't need Orion installed.
 
 on orionRunning()
-	return application id orionID is running
+	return ((current application's NSRunningApplication's runningApplicationsWithBundleIdentifier:orionID)'s |count|()) as integer > 0
 end orionRunning
 
 on previewShowing()
