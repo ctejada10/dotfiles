@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# Orion Router: its rules, how it reads Orion's data files, and whole moves,
+# run from the real router.applescript with stand-ins for Orion and the
+# keyboard. Then its build script, on a throwaway laptop. Never touches Orion,
+# presses a key or changes this Mac's permissions.
+#
+#   bash tests/orion-router.sh
+
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+
+dir=$REPO/home/dot_local/share/dotfiles/orion-router
+builder=$REPO/home/.chezmoiscripts/run_after_58-orion-router.sh.tmpl
+
+section "rules.txt"
+odd=$(grep -vE '^(#.*|[A-Z][a-z]+: [^ ]+)?$' "$dir/rules.txt")
+[ -z "$odd" ] && pass "every line is a comment or Group: site" || fail "every line is a comment or Group: site" "$odd"
+[ "$(grep -v '^$' "$dir/rules.txt" | tail -1)" = "Personal: *" ] \
+  && pass "ends by sending everything else to Personal" || fail "ends by sending everything else to Personal"
+
+if [ "$(uname)" != Darwin ]; then
+  echo "orion-router: the rest needs macOS"
+  summary
+  exit
+fi
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/orion-router-test.XXXXXX")
+trap 'rm -rf "$T"; cleanup_sandbox' EXIT
+osacompile -o "$T/router.scpt" "$dir/router.applescript" 2>"$T/err" \
+  && pass "compiles without Orion installed" || { fail "compiles without Orion installed" "$(cat "$T/err")"; summary; exit 1; }
+
+# Orion's two files, shaped as on the laptop: four groups on Option-Shift-1 to
+# 4, a fifth with no shortcut, and Systems showing.
+python3 -I - "$T" <<'PY'
+import json, plistlib, sys
+def group(name, i, code=None):
+    info = {'name': name, 'emoji': '', 'icon': ''}
+    if code: info['shortcutInfo'] = json.dumps({'carbonKeyCode': code, 'carbonModifiers': 2560})
+    return {'namedWindowID': i, 'windowInfo': info,
+            'tabsInfo': [{'title': 'Personal', 'url': 'https://a.example', 'namedWindowID': i}]}
+def write(path, data): plistlib.dump(data, open(f'{sys.argv[1]}/{path}', 'wb'), fmt=plistlib.FMT_BINARY)
+write('.local_named_windows.plist', [group('Personal', 'ID-P', 18), group('Downtime', 'ID-D', 19),
+      group('Systems', 'ID-S', 20), group('Professional', 'ID-W', 21), group('Bare', 'ID-B')])
+state = lambda key='activeNamedWindowID', i='ID-S', private=False: {'windowID': 1, 'isPrivate': private, key: i}
+write('systems.plist', [state()])
+write('older.plist', [state('namedWindowID')])
+write('two.plist', [state(), state(i='ID-P')])
+write('private.plist', [state(private=True)])
+PY
+printf 'half a plist' > "$T/broken.plist"
+
+# The harness runs the real script with only the parts that touch Orion or
+# the keyboard replaced: did records what it does to them, in order.
+cat > "$T/harness.applescript" <<'AS'
+on run argv
+	set T to item 1 of argv
+	set routerFile to POSIX file (T & "/router.scpt")
+	script fake
+		property parent : load script routerFile
+		property did : {}
+		property preview : false
+		property tabs : {}
+		property reach : true
+		property keysWork : true
+		property keysFail : false
+		property broken : false
+		on orionRunning()
+			return true
+		end orionRunning
+		on previewShowing()
+			if broken then error "something broke" number 1
+			return preview
+		end previewShowing
+		on frontTabs()
+			-- A new list each time, as from Orion: tabs itself would change later.
+			copy tabs to tabsCopy
+			return {win:1, urls:tabsCopy}
+		end frontTabs
+		on closeTab(w, n, link)
+			if item n of tabs is not link then return false
+			set end of did to "close " & n
+			set kept to {}
+			repeat with i from 1 to count of tabs
+				if i is not n then set end of kept to item i of tabs
+			end repeat
+			set tabs to kept
+			return true
+		end closeTab
+		on bringForward()
+			set end of did to "front"
+		end bringForward
+		on readyForKeys()
+			return reach
+		end readyForKeys
+		on pressKeys(code, bits)
+			if keysFail then error "no permission" number -25211
+			set end of did to "keys " & code & "/" & bits
+			if keysWork then set tabs to {"https://other.example/"}
+		end pressKeys
+		on openAgain(link)
+			set end of did to "open " & link
+			set end of tabs to link
+		end openAgain
+		on writeLog(message)
+			set end of did to "log: " & message
+		end writeLog
+	end script
+
+	set text item delimiters to ", "
+	set fake's rulesFile to item 2 of argv
+	set fake's orionData to T & "/"
+	set what to item 3 of argv
+	if what is "group" then return (fake's groupFor(item 4 of argv)) as text
+	if what is "saved" then
+		set g to fake's savedGroup(item 4 of argv)
+		if g is missing value then return "none"
+		set {a, b, c} to {groupID of g, keyCode of g, carbonModifiers of g}
+		return a & ", " & b & ", " & c
+	end if
+	if what is "state" then
+		set s to fake's browserState()
+		set {a, b} to {hasPrivate of s, activeID of s}
+		return (a as text) & ", " & b
+	end if
+	if what is "added" then
+		set text item delimiters to " "
+		set a to text items of item 4 of argv
+		set b to text items of item 5 of argv
+		return fake's addedTab({win:1, urls:a}, {win:1, urls:b}) as text
+	end if
+	if what is "start" then
+		run fake
+		return ((fake's activity) is not missing value) & " " & (fake's rulesFile)
+	end if
+	if what is "broken" then
+		set fake's broken to true
+		tell fake to idle
+		tell fake to idle
+		return (fake's did) as text
+	end if
+	-- move: the tabs, then one word per check: a word that starts with + adds
+	-- a tab, preview and gone say whether a preview shows, and wait only checks.
+	set text item delimiters to " "
+	set fake's tabs to text items of item 4 of argv
+	set steps to text items of item 5 of argv
+	set mode to item 6 of argv
+	if mode is "deaf" then set fake's keysWork to false
+	if mode is "denied" then set fake's keysFail to true
+	if mode is "unready" then set fake's reach to false
+	repeat with s in steps
+		set s to contents of s
+		if s is "preview" then
+			set fake's preview to true
+		else if s is "gone" then
+			set fake's preview to false
+		else if s starts with "+" then
+			set end of fake's tabs to text 2 thru -1 of s
+		end if
+		fake's checkOnce()
+	end repeat
+	set text item delimiters to ", "
+	return (fake's did) as text
+end run
+AS
+osacompile -o "$T/harness.scpt" "$T/harness.applescript" 2>"$T/err" || { fail "the harness compiles" "$(cat "$T/err")"; summary; exit 1; }
+ask() { osascript "$T/harness.scpt" "$T" "$dir/rules.txt" "$@" 2>&1; }
+is() { [ "$2" = "$3" ] && pass "$1" || fail "$1" "wanted: $3
+got:    $2"; }
+showing() { cp "$T/$1.plist" "$T/browser_state.plist"; }
+
+section "which group a link belongs to"
+while read -r want link; do
+  is "$link is $want" "$(ask group "$link")" "$want"
+done <<'EOF'
+Professional https://github.com/cad-accessibility/cad-a11y/pull/12
+Professional https://github.com/cad-accessibility/cad-a11y?tab=readme
+Systems https://github.com/cad-accessibility/cad-a11y-docs
+Systems https://github.com/ctejada10/dotfiles
+Systems https://gist.github.com/x
+Systems https://app.todoist.com/app/today
+Systems https://dor-lomin.middlearth.io:8443/system
+Professional https://boards.greenhouse.io/acme/jobs/1
+Downtime https://www.instagram.com/p/abc/
+Downtime https://WWW.YouTube.com/watch?v=1
+Personal https://notgithub.com/
+Personal https://github.com.evil.example/
+Personal https://example.com/?next=https://github.com/
+Personal https://user:pw@example.org/github.com
+EOF
+
+section "Orion's data files"
+is "finds a group's ID and shortcut" "$(ask saved Downtime)" "ID-D, 19, 2560"
+is "a group with no shortcut can't be a target" "$(ask saved Bare)" none
+is "neither can one that isn't there" "$(ask saved Nowhere)" none
+showing systems; is "reads the group showing" "$(ask state)" "false, ID-S"
+showing older; is "reads it under Orion 1.1.4's name" "$(ask state)" "false, ID-S"
+showing two; is "doesn't guess between two windows" "$(ask state)" "false, missing value"
+showing private; is "sees a private window" "$(ask state)" "true, ID-S"
+showing broken; is "takes a half-written file as not knowing" "$(ask state)" "false, missing value"
+rm "$T/browser_state.plist"; is "and a missing one" "$(ask state)" "false, missing value"
+
+section "which tab is new"
+is "one at the end" "$(ask added 'a b' 'a b x')" 3
+is "one in the middle" "$(ask added 'a b' 'a x b')" 2
+is "one at the start" "$(ask added 'a b' 'x a b')" 1
+is "none when another tab changed address too" "$(ask added 'a b' 'z b x')" 0
+is "none when two were added" "$(ask added 'a b' 'a b x y')" 0
+is "none when one closed" "$(ask added 'a b' 'a')" 0
+is "addresses differ by case" "$(ask added 'a/b' 'a/B a/b')" 1
+
+section "whole moves, with Systems showing"
+showing systems
+insta=https://www.instagram.com/p/1
+move() { ask move "https://a.example/ https://b.example/" "$1" "${2:-ok}"; }
+moved="close 3, front, keys 19/2560, open $insta, log: www.instagram.com to Downtime"
+stayed="log: www.instagram.com stayed: Downtime didn't show"
+is "an expanded preview goes to its group, once" "$(move "preview wait gone +$insta wait wait")" "$moved"
+is "also when the tab shows up before the preview has gone" "$(move "preview +$insta gone wait")" "$moved"
+is "a preview does nothing by itself" "$(move "preview wait gone wait")" ""
+is "a tab opened by hand is left alone" "$(move "wait +$insta wait")" ""
+is "so is one opened well after a preview closed" "$(move "preview gone wait wait wait wait wait wait wait wait wait wait wait wait wait wait wait +$insta wait")" ""
+is "a tab already in its group stays" "$(move "preview gone +https://github.com/x wait")" ""
+is "Orion's own pages stay" "$(move "preview gone +orion://newtab/ wait")" ""
+is "the link opens again when the shortcut does nothing" "$(move "preview gone +$insta" deaf)" "close 3, front, keys 19/2560, open $insta, $stayed"
+is "and when pressing it fails" "$(move "preview gone +$insta" denied)" "close 3, front, log: couldn't switch groups: no permission, open $insta, $stayed"
+is "and when Orion never takes keys, which presses none" "$(move "preview gone +$insta" unready)" "close 3, front, open $insta, $stayed"
+is "a window's only tab isn't closed" "$(ask move "" "preview gone +$insta wait" ok)" ""
+showing private; is "nothing moves out of a private window" "$(move "preview gone +$insta wait")" ""
+
+section "running"
+is "starts, finds its files and holds off App Nap" "$(ask start | tr -d ',' | tr -s ' ')" "true $HOME/.local/share/dotfiles/orion-router/rules.txt"
+is "logs an error that repeats once" "$(ask broken)" "log: error 1: something broke"
+
+section "the build"
+sandbox laptop >/dev/null 2>&1
+H=$SANDBOX/home
+cz execute-template < "$builder" > "$T/build.sh"
+src=$H/.local/share/dotfiles/orion-router
+mkdir -p "$src" "$T/bin" "$H/Library/Logs/orion-router"
+cp "$dir/router.applescript" "$src/"
+# A stand-in that records: the real one would reset this Mac's permissions.
+printf '#!/bin/sh\necho "$*" >> "%s/tccutil"\n' "$T" > "$T/bin/tccutil"
+chmod +x "$T/bin/tccutil"
+app="$H/Applications/Orion Router.app"
+build() { HOME="$H" DOTFILES_ORION_ROUTER_APP="$app" PATH="$T/bin:$PATH" bash "$T/build.sh" 2>&1; }
+hash_of() { codesign -dvvv "$app" 2>&1 | sed -n 's/^CDHash=//p'; }
+touch "$H/Library/Logs/orion-router/.loaded"
+out=$(DOTFILES_CHECK=1 build)
+[ ! -e "$app" ] && [[ $out == *"would build"* ]] && pass "a check only says so" || fail "a check only says so" "$out"
+out=$(build)
+codesign --verify --strict "$app" 2>/dev/null && pass "builds a signed app" || fail "builds a signed app" "$out"
+is "under its own name for permissions" "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" com.carlosetejada.orion-router
+is "with no Dock icon" "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" true
+is "that stays open" "$(plutil -extract OSAAppletStayOpen raw "$app/Contents/Info.plist")" true
+[ -x "$app/Contents/MacOS/applet" ] && pass "with the program the LaunchAgent runs" || fail "with the program the LaunchAgent runs"
+[ ! -w "$app/Contents/Resources/Scripts/main.scpt" ] && pass "and a script it can't write to" || fail "and a script it can't write to"
+[ ! -e "$H/Library/Logs/orion-router/.loaded" ] && pass "and has the job reloaded" || fail "and has the job reloaded"
+first=$(hash_of)
+rm -f "$T/tccutil"
+out=$(build)
+[ -z "$out" ] && [ "$(hash_of)" = "$first" ] && [ ! -e "$T/tccutil" ] \
+  && pass "a second run keeps the app and its permissions" || fail "a second run keeps the app and its permissions" "$out"
+echo 'this is not AppleScript (' > "$src/router.applescript"
+out=$(build); code=$?
+[ "$code" -ne 0 ] && [ "$(hash_of)" = "$first" ] && [ ! -e "$T/tccutil" ] \
+  && pass "a failed build keeps the old app and says so" || fail "a failed build keeps the old app and says so" "$out"
+{ cat "$dir/router.applescript"; echo '-- changed'; } > "$src/router.applescript"
+out=$(build)
+[ "$(hash_of)" != "$first" ] && grep -q 'reset Accessibility com.carlosetejada.orion-router' "$T/tccutil" \
+  && pass "a changed source builds again and clears the stale permissions" || fail "a changed source builds again and clears the stale permissions" "$out"
+[ -z "$(find "$H/Applications" -maxdepth 1 -name '.orion-router.*')" ] && pass "leaves no build folder behind" || fail "leaves no build folder behind"
+cleanup_sandbox
+
+section "only the laptop"
+for role in laptop agent-mini; do
+  sandbox "$role" >/dev/null 2>&1
+  got=$(cz managed --include=files | grep -c 'orion-router')
+  script=$(cz execute-template < "$builder" | tr -d '[:space:]')
+  cleanup_sandbox
+  if [ "$role" = laptop ]; then
+    [ "$got" = 3 ] && [ -n "$script" ] && pass "the laptop gets the source, the rules and the job" || fail "the laptop gets the source, the rules and the job" "$got files"
+  else
+    [ "$got" = 0 ] && [ -z "$script" ] && pass "$role gets nothing of it" || fail "$role gets nothing of it" "$got files"
+  fi
+done
+
+summary

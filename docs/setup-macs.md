@@ -417,6 +417,28 @@ release, or the install fails, the old setup keeps running. Then allow the
 fork under Accessibility. Hammerspoon's own login item may stay in
 System Settings → General → Login Items; remove it there.
 
+## Sorting links into Orion's tab groups
+
+Orion Router, on the laptop, moves a link to the tab group its site belongs
+to when you expand Orion's preview of it into a full tab. Previews, tabs you
+open yourself and links you Shift-click straight into a tab stay where they
+are. So does a tab whose group is already showing.
+
+The rules are in `home/dot_local/share/dotfiles/orion-router/rules.txt`, one
+`Group: site` a line, first match wins; an edit counts from the next apply,
+with no rebuild. Each group needs a keyboard shortcut in Orion, which the
+router reads from Orion's own data and presses, so a changed shortcut needs
+no edit here. Orion's scripting can't move a tab, so a moved page is closed
+and loaded again.
+
+The first apply builds `~/Applications/Orion Router.app` and starts it, at
+every login too. Allow it under System Settings → Privacy & Security →
+Accessibility, and let it control Orion and System Events when macOS asks.
+An apply that changes `router.applescript` builds it again, and macOS then
+asks again. What it moved, and why it left a tab alone, is in
+`~/Library/Logs/orion-router/router.log`. To stop it until the next login,
+run `launchctl bootout gui/$(id -u)/com.carlosetejada.orion-router`.
+
 ## Freezing this Mac's setup
 
 Every Friday at 21:07 `~/.local/bin/mac-freeze run` captures this Mac's live

@@ -40,6 +40,7 @@ run tests/mac-freeze.sh
 run tests/storage-watch.sh
 run tests/dock.sh
 run tests/amethyst.sh
+run tests/orion-router.sh
 run tests/hermes.sh
 run tests/personal-backup.sh
 run tests/amonsul-ssh.sh
