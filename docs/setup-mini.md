@@ -1193,8 +1193,9 @@ network after a reboot until someone unlocks it.
   each service is up) every few minutes. That route has no skill or delivery:
   its script, `~/.hermes/scripts/rivendell-state.py`, stores the snapshot in
   `~/.hermes/rivendell/state.json` and answers `[SILENT]`, so no agent run
-  starts and nothing reaches Telegram. The skill reads that file when Carlos
-  asks about Rivendell. Neither route has a tool that acts on Rivendell.
+  starts and nothing reaches Telegram. It names `clarify` as its only toolset,
+  so a run that did start would hold no MCP server. The skill reads that file
+  when Carlos asks about Rivendell. Neither route has a tool that acts on Rivendell.
   Before turning them on:
 
   1. Make one random value and store it twice in 1Password, on the laptop: in
