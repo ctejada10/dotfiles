@@ -28,19 +28,16 @@ property lastProblem : ""
 property activity : missing value
 
 on run
-	setPaths(POSIX path of (path to home folder))
+	set homeFolder to POSIX path of (path to home folder)
+	set rulesFile to homeFolder & ".local/share/dotfiles/orion-router/rules.txt"
+	set orionData to homeFolder & "Library/Application Support/Orion/Defaults/"
+	set logFile to homeFolder & "Library/Logs/orion-router/router.log"
 	set tabsBefore to missing value
 	set lastProblem to ""
 	-- NSActivityUserInitiatedAllowingIdleSystemSleep: without it App Nap
 	-- stretches the checks to seconds apart.
 	set activity to current application's NSProcessInfo's processInfo()'s beginActivityWithOptions:15728639 reason:"Watching for Orion's link previews"
 end run
-
-on setPaths(homeFolder)
-	set rulesFile to homeFolder & ".local/share/dotfiles/orion-router/rules.txt"
-	set orionData to homeFolder & "Library/Application Support/Orion/Defaults/"
-	set logFile to homeFolder & "Library/Logs/orion-router/router.log"
-end setPaths
 
 on idle
 	try
@@ -98,12 +95,15 @@ on sortTab(tabsNow, n)
 	if (count of urls of tabsNow) < 2 then return
 	if not my closeTab(win of tabsNow, n, link) then return
 	set switched to false
+	set trouble to ""
 	try
 		set switched to my switchGroup(target)
 	on error problem
-		my writeLog("couldn't switch groups: " & problem)
+		set trouble to problem
 	end try
+	-- Before anything else that can fail: the tab is closed by now.
 	my openAgain(link)
+	if trouble is not "" then my writeLog("couldn't switch groups: " & trouble)
 	if switched then
 		my writeLog(hostOf(link) & " to " & groupName)
 	else
@@ -165,8 +165,7 @@ end hostOf
 on groupFor(link)
 	set theHost to hostOf(link)
 	set thePath to ""
-	set theURL to current application's NSURL's URLWithString:link
-	if theURL is not missing value and theURL's |path|() is not missing value then set thePath to theURL's |path|() as text
+	if theHost is not "" then set thePath to ((current application's NSURL's URLWithString:link)'s |path|()) as text
 	set rules to current application's NSString's stringWithContentsOfFile:(my rulesFile) encoding:(current application's NSUTF8StringEncoding) |error|:(missing value)
 	if rules is missing value then error "can't read " & my rulesFile
 	repeat with theLine in paragraphs of (rules as text)

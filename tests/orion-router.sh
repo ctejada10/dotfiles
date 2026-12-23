@@ -64,6 +64,7 @@ on run argv
 		property keysWork : true
 		property keysFail : false
 		property broken : false
+		property diskFull : false
 		on orionRunning()
 			return true
 		end orionRunning
@@ -102,6 +103,7 @@ on run argv
 			set end of tabs to link
 		end openAgain
 		on writeLog(message)
+			if diskFull then error "no space"
 			set end of did to "log: " & message
 		end writeLog
 	end script
@@ -152,6 +154,7 @@ on run argv
 	set mode to item 6 of argv
 	if mode is "deaf" then set fake's keysWork to false
 	if mode is "denied" then set fake's keysFail to true
+	if mode is "full disk" then set {fake's keysFail, fake's diskFull} to {true, true}
 	if mode is "unready" then set fake's reach to false
 	repeat with s in steps
 		set s to contents of s
@@ -162,7 +165,11 @@ on run argv
 		else if s starts with "+" then
 			set end of fake's tabs to text 2 thru -1 of s
 		end if
-		fake's checkOnce()
+		try
+			fake's checkOnce()
+		on error problem
+			if mode is not "full disk" then error problem
+		end try
 	end repeat
 	set text item delimiters to ", "
 	return (fake's did) as text
@@ -228,7 +235,8 @@ is "so is one opened well after a preview closed" "$(move "preview gone wait wai
 is "a tab already in its group stays" "$(move "preview gone +https://github.com/x wait")" ""
 is "Orion's own pages stay" "$(move "preview gone +orion://newtab/ wait")" ""
 is "the link opens again when the shortcut does nothing" "$(move "preview gone +$insta" deaf)" "close 3, front, keys 19/2560, open $insta, $stayed"
-is "and when pressing it fails" "$(move "preview gone +$insta" denied)" "close 3, front, log: couldn't switch groups: no permission, open $insta, $stayed"
+is "and when pressing it fails" "$(move "preview gone +$insta" denied)" "close 3, front, open $insta, log: couldn't switch groups: no permission, $stayed"
+is "and when even the log can't be written" "$(move "preview gone +$insta" "full disk")" "close 3, front, open $insta"
 is "and when Orion never takes keys, which presses none" "$(move "preview gone +$insta" unready)" "close 3, front, open $insta, $stayed"
 is "a window's only tab isn't closed" "$(ask move "" "preview gone +$insta wait" ok)" ""
 showing private; is "nothing moves out of a private window" "$(move "preview gone +$insta wait")" ""
