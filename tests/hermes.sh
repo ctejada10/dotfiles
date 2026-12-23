@@ -275,7 +275,7 @@ assert d["command_allowlist"]==[] and not any("hurin" in k for k in d), d
 ' <<<"$riv" && pass "config has only the rivendell routes, signed with its own secret, to Carlos's chat" || fail "config has only the rivendell routes, signed with its own secret, to Carlos's chat" "$riv"
 # The state route runs only its script, which answers [SILENT]: no skill, no
 # prompt and no delivery, so a snapshot never starts an agent run or a message.
-python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell-state"]; assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","script":"rivendell-state.py"}, r' <<<"$riv" \
+python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell-state"]; assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","script":"rivendell-state.py","toolsets":["clarify"]}, r' <<<"$riv" \
   && pass "the rivendell-state route runs only its script, with the same secret" || fail "the rivendell-state route runs only its script, with the same secret" "$riv"
 riv_script=$(cz --override-data "$RIV" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q '^RIVENDELL_WEBHOOK_SECRET=op://Hermes/Rivendell/webhook-secret$' <<<"$riv_script" && pass "renders the Rivendell secret" || fail "renders the Rivendell secret"
