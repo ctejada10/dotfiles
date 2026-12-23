@@ -56,7 +56,11 @@ on idle
 		if problem is not my lastProblem then
 			set my lastProblem to problem
 			my writeLog("error " & code & ": " & problem)
-			if code is in {-25211, -1743} then display notification "Allow it in System Settings > Privacy & Security, under Accessibility and Automation." with title "Orion Router can't see Orion"
+			if code is in {-25211, -1743} then
+				try
+					display notification "Allow it in System Settings > Privacy & Security, under Accessibility and Automation." with title "Orion Router can't see Orion"
+				end try
+			end if
 		end if
 		return 5
 	end try
@@ -105,7 +109,11 @@ on sortTab(tabsNow, n)
 	end if
 	-- Closing a window's only tab closes the window.
 	if (count of urls of tabsNow) < 2 then return
-	if not my closeTab(win of tabsNow, n, link) then return
+	try
+		if not my closeTab(win of tabsNow, n, link) then return
+	on error problem
+		if not my tabGone(tabsNow) then error problem
+	end try
 	set switched to false
 	set trouble to ""
 	try
@@ -122,6 +130,15 @@ on sortTab(tabsNow, n)
 		my writeLog(hostOf(link) & " stayed: " & groupName & " didn't show")
 	end if
 end sortTab
+
+-- Orion can close a tab and still report an error. When it won't say which, a
+-- link opened twice beats one that is lost.
+on tabGone(tabsThen)
+	try
+		return (count of urls of my frontTabs()) < (count of urls of tabsThen)
+	end try
+	return true
+end tabGone
 
 -- Presses the group's shortcut once Orion takes keys. True when its tabs changed.
 on switchGroup(target)
@@ -196,6 +213,7 @@ on siteMatches(site, theHost, thePath)
 	if site is "" or theHost is "" then return false
 	if site is "*" then return true
 	set sitePath to ""
+	if site is "/" then return false
 	if site ends with "/" then set site to text 1 thru -2 of site
 	set slash to offset of "/" in site
 	if slash > 1 then
@@ -268,13 +286,26 @@ on shortcutOf(info)
 	set theModifiers to parsed's objectForKey:"carbonModifiers"
 	if theCode is missing value or theModifiers is missing value then return missing value
 	if not isA(theCode, "NSNumber") or not isA(theModifiers, "NSNumber") then return missing value
-	-- A bare key would type into the page.
-	if (theModifiers as integer) is 0 then return missing value
-	return {keyCode:theCode as integer, carbonModifiers:theModifiers as integer}
+	try
+		set theCode to theCode as integer
+		set theModifiers to theModifiers as integer
+	on error
+		return missing value
+	end try
+	if theCode < 0 or theCode > 127 then return missing value
+	-- Only the four pressKeys knows, and at least one: a bare key would type
+	-- into the page.
+	set unknown to theModifiers
+	repeat with bit in {4096, 2048, 512, 256}
+		if unknown ≥ bit then set unknown to unknown - bit
+	end repeat
+	if theModifiers is 0 or unknown is not 0 then return missing value
+	return {keyCode:theCode, carbonModifiers:theModifiers}
 end shortcutOf
 
 -- The group showing, as far as Orion has saved it: missing value when there is
--- more than one window, since nothing says which of them is in front.
+-- more than one window, since nothing says which of them is in front, or when
+-- the file doesn't say whether the window is private.
 on browserState()
 	set state to {hasPrivate:false, activeID:missing value}
 	set saved to readPlist((my orionData) & "browser_state.plist")
@@ -284,11 +315,12 @@ on browserState()
 		set w to saved's objectAtIndex:i
 		if isA(w, "NSDictionary") then
 			set isPrivate to w's objectForKey:"isPrivate"
-			if isPrivate is not missing value and (isPrivate as boolean) then set hasPrivate of state to true
+			set known to isPrivate is not missing value and isA(isPrivate, "NSNumber")
+			if known and (isPrivate as boolean) then set hasPrivate of state to true
 			-- Orion 1.1.4 calls it namedWindowID, later ones activeNamedWindowID.
 			repeat with keyName in {"namedWindowID", "activeNamedWindowID"}
 				set theID to w's objectForKey:(contents of keyName)
-				if n is 1 and theID is not missing value then set activeID of state to theID as text
+				if n is 1 and known and theID is not missing value and isA(theID, "NSString") and (theID as text) is not "" then set activeID of state to theID as text
 			end repeat
 		end if
 	end repeat
@@ -335,7 +367,10 @@ on closeTab(windowID, n, link)
 			considering case
 				if URL of tab n of front window is not link then return false
 			end considering
-			close tab n of front window
+			-- A page can hold a close up by asking whether to leave it.
+			with timeout of 5 seconds
+				close tab n of front window
+			end timeout
 		end tell
 	end using terms from
 	return true

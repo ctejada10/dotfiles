@@ -7,7 +7,8 @@
 # contents, so every build needs them again. rules.txt isn't part of the
 # build. run_after_59 starts the app, and starts it again after a build.
 #
-# A build that fails leaves the app that's there. With DOTFILES_CHECK=1 it
+# A build that fails leaves the app that's there, says so, and lets the apply
+# go on to the laptop's other jobs. With DOTFILES_CHECK=1 it
 # says what it would do and changes nothing.
 
 set -uo pipefail
@@ -19,7 +20,7 @@ src=$HOME/.local/share/dotfiles/orion-router/router.applescript
 app=${DOTFILES_ORION_ROUTER_APP:-$HOME/Applications/Orion Router.app}
 id=com.carlosetejada.orion-router
 
-[ -f "$src" ] || { warn "$src is missing; left $app alone"; exit 1; }
+[ -f "$src" ] || { warn "$src is missing; left $app alone"; exit 0; }
 want=$(shasum -a 256 "$src" | awk '{print $1}')
 have=$(/usr/libexec/PlistBuddy -c 'Print :OrionRouterSource' "$app/Contents/Info.plist" 2>/dev/null)
 [ "$have" = "$want" ] && codesign --verify --strict "$app" >/dev/null 2>&1 && exit 0
@@ -28,8 +29,8 @@ if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
   exit 0
 fi
 
-mkdir -p "$(dirname "$app")" || { warn "couldn't make $(dirname "$app")"; exit 1; }
-tmp=$(mktemp -d "$(dirname "$app")/.orion-router.XXXXXX") || { warn "couldn't make a folder to build in"; exit 1; }
+mkdir -p "$(dirname "$app")" || { warn "couldn't make $(dirname "$app")"; exit 0; }
+tmp=$(mktemp -d "$(dirname "$app")/.orion-router.XXXXXX") || { warn "couldn't make a folder to build in"; exit 0; }
 trap 'rm -rf "$tmp"' EXIT
 new="$tmp/Orion Router.app"
 plist="$new/Contents/Info.plist"
@@ -44,16 +45,16 @@ if ! { osacompile -s -o "$new" "$src" \
     && codesign --force --sign - --identifier "$id" "$new" \
     && codesign --verify --strict "$new"; } >"$tmp/log" 2>&1; then
   warn "FAILED to build Orion Router, so $app was left as it was: $(tail -1 "$tmp/log")"
-  exit 1
+  exit 0
 fi
 
 if [ -e "$app" ]; then
-  mv "$app" "$tmp/old.app" || { warn "FAILED to move the old $app aside"; exit 1; }
+  mv "$app" "$tmp/old.app" || { warn "FAILED to move the old $app aside"; exit 0; }
 fi
 if ! mv "$new" "$app"; then
   [ -e "$tmp/old.app" ] && mv "$tmp/old.app" "$app"
   warn "FAILED to put the new build at $app"
-  exit 1
+  exit 0
 fi
 # The old build's permissions no longer apply but would still look switched on.
 for service in Accessibility AppleEvents; do

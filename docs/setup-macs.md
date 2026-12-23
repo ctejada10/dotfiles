@@ -422,7 +422,9 @@ System Settings → General → Login Items; remove it there.
 Orion Router, on the laptop, moves a link to the tab group its site belongs
 to when you expand Orion's preview of it into a full tab. Previews, tabs you
 open yourself and links you Shift-click straight into a tab stay where they
-are. So does a tab whose group is already showing, and any tab while Orion
+are, except that a tab you open within about 1.5 seconds of closing a preview
+is taken for that preview, expanded. A tab whose group is already showing
+stays too, and any tab while Orion
 has a second or a private window open, since the router then can't tell which
 group is in front.
 
