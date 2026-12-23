@@ -39,9 +39,17 @@ on run
 	set activity to current application's NSProcessInfo's processInfo()'s beginActivityWithOptions:15728639 reason:"Watching for Orion's link previews"
 end run
 
+on quit
+	-- An app saves its variables when it quits, and this one can't be saved.
+	set activity to missing value
+	continue quit
+end quit
+
 on idle
 	try
-		return my checkOnce()
+		set untilNext to my checkOnce()
+		set my lastProblem to ""
+		return untilNext
 	on error problem number code
 		set my tabsBefore to missing value
 		-- Once, not on every check, for as long as the same thing is wrong.
@@ -91,6 +99,10 @@ on sortTab(tabsNow, n)
 	end if
 	set showing to my browserState()
 	if hasPrivate of showing or activeID of showing is groupID of target then return
+	if activeID of showing is missing value then
+		my writeLog("can't tell which tab group is showing, so the tab was left alone")
+		return
+	end if
 	-- Closing a window's only tab closes the window.
 	if (count of urls of tabsNow) < 2 then return
 	if not my closeTab(win of tabsNow, n, link) then return
@@ -118,8 +130,8 @@ on switchGroup(target)
 		if my readyForKeys() then exit repeat
 		delay 0.03
 	end repeat
-	if not my readyForKeys() then return false
 	set tabsThen to my frontTabs()
+	if not my readyForKeys() then return false
 	my pressKeys(keyCode of target, carbonModifiers of target)
 	repeat 50 times
 		if my frontTabs() is not tabsThen then return true
@@ -181,9 +193,10 @@ end groupFor
 
 -- A site matches its subdomains too, and with a path, that path and below it.
 on siteMatches(site, theHost, thePath)
-	if site is "*" then return true
 	if site is "" or theHost is "" then return false
+	if site is "*" then return true
 	set sitePath to ""
+	if site ends with "/" then set site to text 1 thru -2 of site
 	set slash to offset of "/" in site
 	if slash > 1 then
 		set sitePath to text slash thru -1 of site
@@ -254,6 +267,9 @@ on shortcutOf(info)
 	set theCode to parsed's objectForKey:"carbonKeyCode"
 	set theModifiers to parsed's objectForKey:"carbonModifiers"
 	if theCode is missing value or theModifiers is missing value then return missing value
+	if not isA(theCode, "NSNumber") or not isA(theModifiers, "NSNumber") then return missing value
+	-- A bare key would type into the page.
+	if (theModifiers as integer) is 0 then return missing value
 	return {keyCode:theCode as integer, carbonModifiers:theModifiers as integer}
 end shortcutOf
 
@@ -366,6 +382,9 @@ on openAgain(link)
 	end try
 end openAgain
 
+-- Readable by its owner only. Never fails: nothing it says is worth stopping for.
 on writeLog(message)
-	do shell script "f=" & quoted form of my logFile & "; mkdir -p \"$(dirname \"$f\")\"; printf '%s %s\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" " & quoted form of message & " >> \"$f\""
+	try
+		do shell script "umask 077; f=" & quoted form of my logFile & "; mkdir -p \"$(dirname \"$f\")\"; printf '%s %s\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" " & quoted form of message & " >> \"$f\""
+	end try
 end writeLog

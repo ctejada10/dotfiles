@@ -38,14 +38,21 @@ def group(name, i, code=None):
     if code: info['shortcutInfo'] = json.dumps({'carbonKeyCode': code, 'carbonModifiers': 2560})
     return {'namedWindowID': i, 'windowInfo': info,
             'tabsInfo': [{'title': 'Personal', 'url': 'https://a.example', 'namedWindowID': i}]}
+def odd(name, code, mods):
+    g = group(name, 'ID-O', 1)
+    g['windowInfo']['shortcutInfo'] = json.dumps({'carbonKeyCode': code, 'carbonModifiers': mods})
+    return g
 def write(path, data): plistlib.dump(data, open(f'{sys.argv[1]}/{path}', 'wb'), fmt=plistlib.FMT_BINARY)
 write('.local_named_windows.plist', [group('Personal', 'ID-P', 18), group('Downtime', 'ID-D', 19),
-      group('Systems', 'ID-S', 20), group('Professional', 'ID-W', 21), group('Bare', 'ID-B')])
+      group('Systems', 'ID-S', 20), group('Professional', 'ID-W', 21), group('Bare', 'ID-B'),
+      odd('Null', None, 2560), odd('Text', 'x', 2560), odd('Plain', 0, 0)])
 state = lambda key='activeNamedWindowID', i='ID-S', private=False: {'windowID': 1, 'isPrivate': private, key: i}
 write('systems.plist', [state()])
 write('older.plist', [state('namedWindowID')])
 write('two.plist', [state(), state(i='ID-P')])
 write('private.plist', [state(private=True)])
+write('unnamed.plist', [{'windowID': 1, 'isPrivate': False}])
+write('changed.plist', {'windows': [state(private=True)]})
 PY
 printf 'half a plist' > "$T/broken.plist"
 
@@ -134,6 +141,14 @@ on run argv
 		run fake
 		return ((fake's activity) is not missing value) & " " & (fake's rulesFile)
 	end if
+	if what is in {"unwritable", "logged"} then
+		tell (load script routerFile)
+			set its logFile to T & "/logs/router.log"
+			if what is "unwritable" then set its logFile to "/dev/null/router.log"
+			its writeLog("a line")
+		end tell
+		return "carried on"
+	end if
 	if what is "running" then
 		tell (load script routerFile)
 			set its orionID to item 4 of argv
@@ -143,6 +158,10 @@ on run argv
 	if what is "broken" then
 		set fake's broken to true
 		tell fake to idle
+		tell fake to idle
+		set fake's broken to false
+		tell fake to idle
+		set fake's broken to true
 		tell fake to idle
 		return (fake's did) as text
 	end if
@@ -204,6 +223,7 @@ EOF
 section "Orion's data files"
 is "finds a group's ID and shortcut" "$(ask saved Downtime)" "ID-D, 19, 2560"
 is "a group with no shortcut can't be a target" "$(ask saved Bare)" none
+for odd in Null Text Plain; do is "nor one whose shortcut makes no sense ($odd)" "$(ask saved $odd)" none; done
 is "neither can one that isn't there" "$(ask saved Nowhere)" none
 showing systems; is "reads the group showing" "$(ask state)" "false, ID-S"
 showing older; is "reads it under Orion 1.1.4's name" "$(ask state)" "false, ID-S"
@@ -233,6 +253,7 @@ is "a preview does nothing by itself" "$(move "preview wait gone wait")" ""
 is "a tab opened by hand is left alone" "$(move "wait +$insta wait")" ""
 is "so is one opened well after a preview closed" "$(move "preview gone wait wait wait wait wait wait wait wait wait wait wait wait wait wait wait +$insta wait")" ""
 is "a tab already in its group stays" "$(move "preview gone +https://github.com/x wait")" ""
+is "a rule's path may end in a slash" "$(printf 'Systems: a.example/x/\n' > "$T/slash"; osascript "$T/harness.scpt" "$T" "$T/slash" group https://a.example/x/y 2>&1)" Systems
 is "Orion's own pages stay" "$(move "preview gone +orion://newtab/ wait")" ""
 is "the link opens again when the shortcut does nothing" "$(move "preview gone +$insta" deaf)" "close 3, front, keys 19/2560, open $insta, $stayed"
 is "and when pressing it fails" "$(move "preview gone +$insta" denied)" "close 3, front, open $insta, log: couldn't switch groups: no permission, $stayed"
@@ -241,11 +262,21 @@ is "and when Orion never takes keys, which presses none" "$(move "preview gone +
 is "a window's only tab isn't closed" "$(ask move "" "preview gone +$insta wait" ok)" ""
 showing private; is "nothing moves out of a private window" "$(move "preview gone +$insta wait")" ""
 
+unsure="log: can't tell which tab group is showing, so the tab was left alone"
+for state in two broken unnamed changed; do
+  showing $state; is "nothing moves when Orion's state is $state" "$(move "preview gone +$insta wait")" "$unsure"
+done
+rm "$T/browser_state.plist"; is "or missing" "$(move "preview gone +$insta wait")" "$unsure"
+showing systems
+is "an address with no host stays" "$(move "preview gone +https://[invalid wait")" ""
+
 section "running"
 is "starts, finds its files and holds off App Nap" "$(ask start | tr -d ',' | tr -s ' ')" "true $HOME/.local/share/dotfiles/orion-router/rules.txt"
 is "sees an app that is running" "$(ask running com.apple.finder)" true
 is "and one that isn't installed as not running" "$(ask running com.example.none)" false
-is "logs an error that repeats once" "$(ask broken)" "log: error 1: something broke"
+is "logs an error that repeats once, and again if it comes back" "$(ask broken)" "log: error 1: something broke, log: error 1: something broke"
+is "carries on when the log can't be written" "$(ask unwritable)" carried\ on
+ask logged >/dev/null; is "keeps its log to its owner" "$(stat -f %Lp "$T/logs/router.log" 2>/dev/null)" 600
 
 section "the build"
 sandbox laptop >/dev/null 2>&1
