@@ -1,0 +1,37 @@
+{{- if eq .role "laptop" -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.carlosetejada.orion-router</string>
+
+	<!-- Sorts expanded link previews into Orion's tab groups. launchd runs
+	     the app's own binary, not open(1), so macOS asks for permissions in
+	     the app's name. run_after_58-orion-router builds the app. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>{{ .chezmoi.homeDir }}/Applications/Orion Router.app/Contents/MacOS/applet</string>
+	</array>
+
+	<!-- From login on, and again after a crash, but not after it is quit. -->
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+
+	<!-- The app writes its own log, router.log, beside this one. -->
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/orion-router/stderr.log</string>
+</dict>
+</plist>
+{{ end -}}
