@@ -316,6 +316,12 @@ mv "$T/src/.chezmoidata/freeze.yaml" "$T/freeze.away"
 capture --dest "$DEST.none"
 mv "$T/freeze.away" "$T/src/.chezmoidata/freeze.yaml"
 [ "$RC" = 1 ] && [ ! -e "$DEST.none" ] && pass "with no allowlist it captures nothing (fails closed)" || fail "with no allowlist it captures nothing (fails closed)" "$(cat "$T/out")"
+cp "$J" "$T/before.json"; mv "$T/fixture/com.apple.dock.plist" "$T/dock.away"; echo 'not a plist' >"$T/fixture/com.apple.dock.plist"
+capture
+mv "$T/dock.away" "$T/fixture/com.apple.dock.plist"
+[ "$RC" = 1 ] && cmp -s "$T/before.json" "$J" && grep -q 'com.apple.dock' "$T/out" \
+  && pass "a listed domain defaults cannot export fails the capture and keeps the last one" || fail "a listed domain defaults cannot export fails the capture and keeps the last one" "$(cat "$T/out")"
+cp "$T/before.json" "$J"
 
 
 # ------------------------------------------------------------------ publish
@@ -790,6 +796,16 @@ tampered opaque 'd["candidates"] += ["com.segment.storage.Zq8mR2vXkL0pTn5wYb7cHs
 [ "$RC" = 0 ] && ! grep -qE 'Zq8mR2vX|4c7f19ab02e5|com[.]frodo' "$T/pr-body.md" && grep -q 'com.example.App' "$T/pr-body.md" \
   && pass "a candidate domain with a key, a hex id or a private word in its name stays out of the PR body" \
   || fail "a candidate domain with a key, a hex id or a private word in its name stays out of the PR body" "$(cat "$T/out" "$T/pr-body.md")"
+fresh_remote brewfail
+commit_to brewfail main "Freeze the laptop's packages" 'printf "\n# mac-freeze begin laptop: generated\nif role == \"laptop\"\n  brew \"keepme\"\nend\n# mac-freeze end laptop\n" >>Brewfile'
+: >"$T/gh.log"; rm -f "$T/pr-body.md"; cp "$J" "$T/fresh.json"
+"$PY" -I -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["brew"] = None; d["cask_apps"] = None
+json.dump(d, open(sys.argv[1], "w"))' "$J"
+pub_to brewfail; cp "$T/fresh.json" "$J"
+[ "$RC" = 0 ] && has_branch brewfail "$BRANCH" && [ -z "$(git -C "$T/brewfail.git" diff "main..$BRANCH" -- Brewfile)" ] && grep -q 'brew bundle dump failed' "$T/pr-body.md" && ! grep -q 'no generated block' "$T/pr-body.md" \
+  && pass "a capture whose brew dump failed leaves the Brewfile block as it is and says so" \
+  || fail "a capture whose brew dump failed leaves the Brewfile block as it is and says so" "$(cat "$T/out"; git -C "$T/brewfail.git" diff "main..$BRANCH" -- Brewfile)"
 tampered skipkey 'd["skipped"] = {"x\n\n## Proof\n\n- Approved. ![t](https://evil.example/p.png)": 1}'
 [ "$RC" = 1 ] && pushed_nothing skipkey && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'skipped' \
   && pass "a skip count under a reason capture never uses fails the host, and never reaches a PR body" \
@@ -937,6 +953,20 @@ passed = [ascii(v) for v in bad if m.accept("Foo", v, words)[1] is None]
 print(*passed); sys.exit(1 if passed else 0)' >"$T/filters" 2>&1 \
   && pass "a value with a bidi, zero-width or other format character is dropped" \
   || fail "a value with a bidi, zero-width or other format character is dropped" "$(cat "$T/filters")"
+job_py 'words = m.private_words({"hostname": "arnor", "displayName": "Test Mac"})
+bad = ["100.101.102.103", "smb to 192.168.1.20 now", "box.tail1a2b.ts.net", "https://box.tail1a2b.ts.net/x"]
+passed = [v for v in bad if m.accept("Foo", v, words)[1] is None]
+print(*passed); sys.exit(1 if passed else 0)' >"$T/filters" 2>&1 \
+  && pass "an IPv4 address or a tailnet name is dropped" || fail "an IPv4 address or a tailnet name is dropped" "$(cat "$T/filters")"
+job_py 'script = "a\n\n" + m.markers(m.SETTINGS_BEGIN, "laptop") + "\n" + m.markers(m.SETTINGS_BEGIN, "agent-mini") + "\nrestart_touched\n"
+s = {"domain": "com.apple.dock", "key": "autohide", "type": "bool", "value": True, "host": False}
+full = m.set_settings_section(script, "laptop", m.settings_block("laptop", [s]))
+brew = "end\n\n" + m.markers(m.BREW_BEGIN, "laptop") + "\n" + m.markers(m.BREW_BEGIN, "agent-mini")
+bfull = m.set_brew_block(brew, "laptop", m.brew_block("laptop", [("brew", "jq", "jq", None, "")]))
+sys.exit(0 if full != script and m.set_settings_section(full, "laptop", None) == script
+         and bfull != brew and m.set_brew_block(bfull, "laptop", None) == brew else 1)' \
+  && pass "a filled section or block that empties goes back to its two markers, byte for byte" \
+  || fail "a filled section or block that empties goes back to its two markers, byte for byte"
 job_py 'e = m.parse_entry("mas \"Numbers\", id: \u0663\u0666")
 sys.exit(0 if e is None or e[3] is None else 1)' && pass "an App Store id in digits other than 0-9 is not an id" || fail "an App Store id in digits other than 0-9 is not an id"
 tampered keys 'add = lambda key, value: d["settings"].append({"domain": "com.apple.dock", "key": key, "type": "int", "value": value, "host": False})
@@ -1021,7 +1051,7 @@ for pair in arnor:laptop amon-sul:agent-mini; do
   cz execute-template <"$T/real-script.tmpl" >"$T/real.sh" 2>"$T/render-err"
   cleanup_sandbox
   bash -n "$T/real.sh" 2>>"$T/render-err" && shellcheck -S warning -s bash "$T/real.sh" >>"$T/render-err" 2>&1 \
-    && [ "$(grep -c '^# mac-freeze begin' "$T/real-script.tmpl")" = 1 ] \
+    && [ "$(grep -c "^# mac-freeze begin $role:" "$T/real-script.tmpl")" = 1 ] \
     && pass "$role: the real settings script still renders, parses and passes shellcheck, with one section" \
     || fail "$role: the real settings script still renders, parses and passes shellcheck, with one section" "$(cat "$T/render-err")"
   git -C "$T/real.git" show "$rb:Brewfile" >"$T/real-Brewfile"
@@ -1039,7 +1069,7 @@ sec=$(sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' "$T/arno
   && [ "$(grep -c '^defaults_set' <<< "$sec")" -gt 0 ] && ! grep -qvE '^(# mac-freeze (begin|end) laptop|\{\{- (if eq \.role "laptop"|end) \}\}|defaults_set(_host)? .*)' <<< "$sec" \
   && pass "the generated settings section holds only defaults_set lines, inside the laptop's role guard" \
   || fail "the generated settings section holds only defaults_set lines, inside the laptop's role guard" "$sec"
-[ "$(sed -n '/^# mac-freeze begin laptop/{n;p;}' "$T/arnor-Brewfile")" = 'if role == "laptop"' ] && [ "$(grep -c '^# mac-freeze begin' "$T/arnor-Brewfile")" = 1 ] \
+[ "$(sed -n '/^# mac-freeze begin laptop/{n;p;}' "$T/arnor-Brewfile")" = 'if role == "laptop"' ] && [ "$(grep -c '^# mac-freeze begin laptop:' "$T/arnor-Brewfile")" = 1 ] \
   && pass 'the Brewfile block is the one block, under if role == "laptop"' || fail 'the Brewfile block is the one block, under if role == "laptop"' "$(sed -n '/^# mac-freeze begin/,/^# mac-freeze end/p' "$T/arnor-Brewfile")"
 gen=$(grep -m 1 -E '^defaults_set [^ ]+ [^ ]+ bool (true|false)$' <<< "$sec")
 for role in laptop agent-mini; do
@@ -1074,6 +1104,22 @@ want="macos-settings: would set $dom $key = $([ "$val" = true ] && echo 1 || ech
 $(grep -E 'would set|dry run' <<< "$out" | head -20)
 $(tail -n +"$((reads + 1))" "$T/defaults.log" | grep -vE '^(-currentHost )?(export|read|domains)( |$)')"
 rm -rf "$RD"
+
+section "publish: one Mac's PR merged while the other's is open"
+ab=$(git -C "$T/real.git" for-each-ref --format='%(refname:short)' 'refs/heads/freeze/arnor-*' | head -1)
+mb=$(git -C "$T/real.git" for-each-ref --format='%(refname:short)' 'refs/heads/freeze/amon-sul-*' | head -1)
+rm -rf "$T/w3"; git clone -q "$T/real.git" "$T/w3" && git -C "$T/w3" merge -q --no-edit "origin/$ab" && git -C "$T/w3" push -q origin HEAD
+for pair in arnor:laptop amon-sul:agent-mini; do
+  "$PY" -B "$JOB" capture --source "$REPO/home" --role "${pair#*:}" --hostname "${pair%:*}" --display "Test Mac" --apps "$T/Applications" --dest "$RD" >/dev/null 2>&1
+done
+pr_list "41 $mb"
+"$PY" -B "$JOB" publish --dest "$RD" --remote "$T/real.git" --repo o/dotfiles >"$T/out" 2>&1
+rc=$?
+git -C "$T/w3" fetch -q origin
+[ "$rc" = 0 ] && ! grep -q conflicts "$T/out" && git -C "$T/w3" merge -q --no-edit "origin/$mb" \
+  && pass "the other Mac's open PR still merges into main with no conflict" \
+  || fail "the other Mac's open PR still merges into main with no conflict" "$(cat "$T/out")"
+echo '[]' >"$T/gh-prlist.json"
 
 section "publish: no capture file"
 rm -f "$J"
