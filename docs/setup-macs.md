@@ -93,6 +93,21 @@ signing in also publishes this Mac's `node_exporter` to the tailnet, and Manwë
 lists the Mac within 5 minutes ([Metrics](setup-servers.md#metrics) says what
 to check if it shows down).
 
+**Obsidian.** The Brewfile installs Obsidian, but the armenelos vault and its
+look (the Armenelos theme, the snippets and fonts, the armenelos-look plugin
+and the other plugins) come from Obsidian Sync, not from here: the vault's
+`.obsidian` folder holds API tokens and stays out of git. Open Obsidian, choose
+to open a vault from Obsidian Sync, sign in, pick **armenelos**, and put it at
+`~/Documents/armenelos`, the path the vault guard expects. When it asks which
+vault configuration to sync, turn on every option: main settings, appearance
+settings, themes and snippets, hotkeys, the active core plugin list, core plugin
+settings, the active community plugin list and installed community plugins.
+These options are kept per device, so a new Mac gets the notes without the look
+until they're on (later they're under Settings → Sync). Once the first sync
+finishes, quit and reopen Obsidian, and turn the community plugins on if it
+asks. Each computer also keeps its own window layout; the armenelos-look plugin
+puts the Calendar at the bottom of the left sidebar on its own at startup.
+
 **First launches.** The first time you open Ghostty, or any other app the
 Brewfile installed, macOS asks whether to open an app downloaded from the
 internet: open it.
