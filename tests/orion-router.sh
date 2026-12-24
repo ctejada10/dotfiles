@@ -84,13 +84,15 @@ on run argv
 			if broken then error "something broke" number 1
 			return preview
 		end previewShowing
-		on frontTabs()
+		-- As recorded on the laptop under Orion 1.1.6, where a hidden window
+		-- with one tab came ahead of the one in use.
+		on allTabs()
 			-- A new list each time, as from Orion: tabs itself would change later.
 			copy tabs to tabsCopy
-			return {win:1, urls:tabsCopy}
-		end frontTabs
+			return {{win:21337, urls:{"https://hidden.example/"}}, {win:12851, urls:tabsCopy}}
+		end allTabs
 		on closeTab(w, n, link)
-			if item n of tabs is not link then return false
+			if w is not 12851 or item n of tabs is not link then return false
 			if closeFails is "before" then error "Orion is busy"
 			set end of did to "close " & n
 			set kept to {}
@@ -143,6 +145,11 @@ on run argv
 		set a to text items of item 4 of argv
 		set b to text items of item 5 of argv
 		return fake's addedTab({win:1, urls:a}, {win:1, urls:b}) as text
+	end if
+	if what is "preview" then
+		set {theID, theSubrole} to {item 4 of argv, item 5 of argv}
+		if theID is "none" then set theID to missing value
+		return fake's isPreview(theID, theSubrole)
 	end if
 	if what is "start" then
 		run fake
@@ -256,6 +263,12 @@ is "none when another tab changed address too" "$(ask added 'a b' 'z b x')" 0
 is "none when two were added" "$(ask added 'a b' 'a b x y')" 0
 is "none when one closed" "$(ask added 'a b' 'a')" 0
 is "addresses differ by case" "$(ask added 'a/b' 'a/B a/b')" 1
+
+section "which window is a preview, as recorded under Orion 1.1.6"
+is "a standard window with no identifier" "$(ask preview none AXStandardWindow)" true
+is "or an empty one" "$(ask preview "" AXStandardWindow)" true
+is "not a browser window" "$(ask preview _NS:10 AXStandardWindow)" false
+is "not a dialog" "$(ask preview none AXDialog)" false
 
 section "whole moves, with Systems showing"
 showing systems

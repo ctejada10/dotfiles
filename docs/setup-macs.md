@@ -441,7 +441,9 @@ are, except that a tab you open within about 1.5 seconds of closing a preview
 is taken for that preview, expanded. A tab whose group is already showing
 stays too, and any tab while Orion
 has a second or a private window open, since the router then can't tell which
-group is in front.
+group is in front. It knows a preview by its window having no accessibility
+identifier, as in Orion 1.1.6. If another Orion window has none either, a tab
+opened while that window is up can move when it closes.
 
 The rules are in `home/dot_local/share/dotfiles/orion-router/rules.txt`, one
 `Group: site` a line, first match wins; an edit counts from the next apply,
