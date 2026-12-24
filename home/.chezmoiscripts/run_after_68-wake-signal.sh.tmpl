@@ -1,0 +1,142 @@
+{{- if and (eq .role "laptop") (eq .hostname "arnor") -}}
+#!/bin/bash
+# Tells Morwen when arnor is unlocked and which app is first in front in the
+# morning: keeps the LaunchAgent that runs ~/.local/bin/wake-signal, vendored
+# from ctejada10/morwen, every minute with Homebrew's Python 3.14. Its key is
+# the laptop's ingest key, from 1Password. The key goes in a file only its
+# owner can read, outside ~/.config, which on the laptop is a link into
+# Dropbox; it never goes in the plist, a command line or the log. When
+# 1Password can't answer without a prompt, or an answer doesn't look right,
+# the key in place stays and the job is still kept loaded, once there is one.
+# A second run with the same answer changes nothing.
+
+set -uo pipefail
+SCRIPT=wake-signal
+{{ template "script-lib.sh" . }}
+
+label=com.carlosetejada.wake-signal
+plist=$HOME/Library/LaunchAgents/$label.plist
+folder=$HOME/.local/share/wake-signal
+key_file=$folder/key
+logs=$HOME/Library/Logs/wake-signal
+log=$logs/wake-signal.log
+# Touched once launchd holds the plist as written, and removed when this
+# script rewrites it, so a reload that fails is tried again on the next run.
+marker=$logs/.loaded
+# Homebrew's opt link, which stays put across patch releases. The script uses
+# 3.14-only syntax, so macOS's own python3 can't parse it.
+python=/opt/homebrew/opt/python@3.14/bin/python3.14
+key_ref="op://Morwen/Sign-In - Morwen laptop ingest/password"
+domain="gui/$(id -u)"
+
+# put FILE MODE TEXT: writes TEXT to FILE when FILE doesn't already hold it,
+# and sets CHANGED; either way FILE ends up with MODE. The text is never an
+# argument to a command. The temporary file is made in the private folder,
+# so a run cut short leaves nothing in ~/Library/LaunchAgents.
+CHANGED=
+put() {
+  local file=$1 mode=$2 text=$3 tmp
+  CHANGED=
+  if [ -f "$file" ] && [ "$(cat "$file")" = "$text" ]; then
+    chmod "$mode" "$file"
+    return
+  fi
+  tmp=$(mktemp "$folder/.put.XXXXXX") || return 1
+  if printf '%s\n' "$text" > "$tmp" && chmod "$mode" "$tmp" && mv -f "$tmp" "$file"; then
+    CHANGED=1
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+# The job's plist. The log is cut to its last 2000 lines once it
+# passes 512 KB, before each run appends to it.
+plist_text() {
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$label</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>l=\$1; shift; [ -n "\$(find "\$l" -size +512k 2&gt;/dev/null)" ] &amp;&amp; tail -n 2000 "\$l" &gt; "\$l.cut" &amp;&amp; mv -f "\$l.cut" "\$l"; exec "\$@" &gt;&gt; "\$l" 2&gt;&amp;1</string>
+		<string>wake-signal</string>
+		<string>$log</string>
+		<string>$python</string>
+		<string>$HOME/.local/bin/wake-signal</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>MORWEN_URL</key>
+		<string>https://dor-lomin.middlearth.io</string>
+		<key>MORWEN_KEY_FILE</key>
+		<string>$key_file</string>
+		<key>WAKE_STATE_FILE</key>
+		<string>$folder/state.json</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
+EOF
+}
+
+( umask 077; mkdir -p "$folder" ) && chmod 700 "$folder" || warn "couldn't make $folder"
+if ! op_usable; then
+  warn "1Password's CLI isn't available without a prompt; the laptop's Morwen key waits for the next attended apply"
+elif key=$(timeout_run 30 op read "$key_ref" 2>/dev/null) && [[ "$key" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+  put "$key_file" 600 "$key" \
+    || warn "couldn't write $key_file"
+  [ -n "$CHANGED" ] && say "wrote the laptop's Morwen key to $key_file"
+else
+  warn "$key_ref gave no key (make it with morwen-keys rotate laptop --scope ingest), so $key_file was left as it was"
+fi
+unset key
+# No plist until there is a key: launchd loads whatever is in
+# ~/Library/LaunchAgents at the next login.
+if [ -s "$key_file" ]; then
+  mkdir -p "$(dirname "$plist")" && put "$plist" 644 "$(plist_text)" \
+    || warn "couldn't write $plist"
+  [ -n "$CHANGED" ] && rm -f "$marker"
+fi
+
+[ -d "$folder" ] && chmod 700 "$folder"
+[ -f "$key_file" ] && chmod 600 "$key_file"
+[ -f "$plist" ] || exit 0
+if [ ! -s "$key_file" ]; then
+  warn "there is no Morwen key in $key_file yet, so the wake signal isn't loaded"
+  exit 0
+fi
+if ! launchctl print "$domain" >/dev/null 2>&1; then
+  warn "no login session to load the wake signal into; the next apply at the laptop's own session loads it"
+  exit 0
+fi
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  [ -e "$marker" ] && exit 0
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  # Bootout returns before launchd lets go of a running job, and bootstrap
+  # fails while the label is still loaded.
+  tries=0
+  while launchctl print "$domain/$label" >/dev/null 2>&1 && [ "$tries" -lt 30 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+fi
+[ -x "$python" ] || warn "there is no $python, so the wake signal fails until the Brewfile installs python@3.14"
+if mkdir -p "$logs" && launchctl bootstrap "$domain" "$plist"; then
+  touch "$marker"
+  say "loaded the wake signal (every minute)"
+else
+  warn "couldn't load $plist, so Morwen doesn't hear this Mac wake until the next apply, which tries again"
+fi
+exit 0
+{{ end -}}

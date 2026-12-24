@@ -57,6 +57,7 @@ run tests/finder-view.sh
 run tests/downloads-links.sh
 run tests/ssh-local.sh
 run tests/meeting-signal.sh
+run tests/wake-signal.sh
 run tests/takku-auto.sh
 run tests/retire-worktree-clones.sh
 run tests/firstmate.sh

@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# Vendored from ctejada10/morwen, clients/macos/wake-signal/wake_signal.py
+# at 9ecffeaf, unchanged below this comment. Change it there, then copy it here.
+# It needs Python 3.14 (PEP 758), which arnor's LaunchAgent runs it with.
+"""wake-signal: tells Morwen when this Mac is unlocked, and which apps come to the front
+in the morning, so a morning that starts on the Mac is a wake Morwen can see.
+
+Run it every minute from launchd. It asks macOS whether the screen is locked and which
+app is in front, compares that with what it saw a minute ago, and posts what is new to
+`POST /signals/wake` under the laptop's ingest key:
+
+- `mac-wake` when the screen is unlocked and was locked at the last look, or when the
+  last look is minutes old, which is a Mac that slept.
+- `app-open` the first time an app is in front on a morning, from 4:00 to noon. Morwen
+  matches the name against `wake.morning_apps` and keeps only whether it matched.
+
+It decides nothing: Morwen judges each signal. A signal Morwen did not answer is sent
+again at the next look with the time it happened, until Morwen would call it too old.
+
+Settings come from the environment: MORWEN_URL, MORWEN_KEY_FILE (a file holding the
+key, never the command line) and WAKE_STATE_FILE, where it keeps its last look. The
+standard library only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+from xml.parsers.expat import ExpatError
+
+# Looks are a minute apart, so a longer gap is a Mac that slept.
+SLEPT = timedelta(minutes=5)
+# Morwen takes a signal up to 10 minutes old (WAKE_BEHIND in web/inbound.py).
+TOO_OLD = timedelta(minutes=9)
+MORNING = range(4, 12)
+APP_MAX = 64
+USER_AGENT = "morwen-wake-signal/1"
+
+Run = Callable[[Sequence[str]], bytes]
+Post = Callable[[str, dict[str, str], bytes], int]
+
+
+@dataclass(frozen=True)
+class Signal:
+    """One post to come. Its nonce is made with it, so a post Morwen took and could not
+    say so is refused as a repeat, not counted twice."""
+
+    kind: str
+    at: str
+    app: str = ""
+    nonce: str = field(default_factory=lambda: str(uuid.uuid4()))
+
+
+@dataclass(frozen=True)
+class Look:
+    """What one look saw, and the signals Morwen has not answered yet."""
+
+    at: str
+    locked: bool
+    apps: tuple[str, ...] = ()
+    waiting: tuple[Signal, ...] = ()
+
+
+def run(args: Sequence[str]) -> bytes:
+    """A command's output, or nothing when it fails or is missing."""
+    try:
+        return subprocess.run(  # noqa: S603
+            list(args), capture_output=True, timeout=10, check=False
+        ).stdout
+    except OSError, subprocess.TimeoutExpired:
+        return b""
+
+
+def is_locked(read: Run = run) -> bool | None:
+    """Whether the screen is locked, as the window server tells IOKit; None when macOS
+    does not say, which is never taken as unlocked."""
+    try:
+        root = plistlib.loads(read(["/usr/sbin/ioreg", "-n", "Root", "-d1", "-a"]))
+    except ValueError, ExpatError, plistlib.InvalidFileException:
+        return None
+    if not isinstance(root, dict):
+        return None
+    users = root.get("IOConsoleUsers")
+    if not isinstance(users, list) or not users:
+        return None
+    return bool(root.get("IOConsoleLocked")) or any(
+        isinstance(u, dict) and u.get("CGSSessionScreenIsLocked") for u in users
+    )
+
+
+def front_app(read: Run = run) -> str:
+    """The name of the app in front, or "" when macOS does not say."""
+    front = read(["/usr/bin/lsappinfo", "front"]).decode(errors="replace").strip()
+    if not front:
+        return ""
+    told = read(["/usr/bin/lsappinfo", "info", "-only", "name", front])
+    found = re.search(r'="(.*)"', told.decode(errors="replace"))
+    return found[1].strip()[:APP_MAX] if found else ""
+
+
+def look(now: datetime, last: Look | None, locked: bool, app: str) -> Look:
+    """This look, with what is new since the last one waiting to be sent. The first
+    look ever has nothing to compare with, so it says nothing."""
+    at = now.isoformat(timespec="seconds")
+    if last is None:
+        return Look(at, locked)
+    before = datetime.fromisoformat(last.at)
+    same_day = before.astimezone(now.tzinfo).date() == now.date()
+    seen = last.apps if same_day else ()
+    fresh: list[Signal] = []
+    if not locked and (last.locked or now - before > SLEPT):
+        fresh.append(Signal("mac-wake", at))
+    if not locked and app and now.hour in MORNING and app not in seen:
+        fresh.append(Signal("app-open", at, app))
+        seen = (*seen, app)
+    young = (s for s in last.waiting if now - datetime.fromisoformat(s.at) < TOO_OLD)
+    return Look(at, locked, seen, (*young, *fresh))
+
+
+def post(url: str, headers: dict[str, str], body: bytes) -> int:
+    """Morwen's status for the post. A refusal is an answer too."""
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:  # noqa: S310
+            return int(reply.status)
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def send(signal: Signal, *, url: str, key: str, deliver: Post = post) -> int | None:
+    """Morwen's status, or None when it gave no answer."""
+    said: dict[str, Any] = {"kind": signal.kind, "at": signal.at, "nonce": signal.nonce}
+    if signal.app:
+        said["app"] = signal.app
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+    }
+    try:
+        return deliver(
+            f"{url.rstrip('/')}/signals/wake", headers, json.dumps(said).encode()
+        )
+    except OSError:
+        return None
+
+
+def load(path: Path) -> Look | None:
+    """The last look, or None when there is none or it does not read."""
+    try:
+        kept = json.loads(path.read_text())
+        waiting = tuple(Signal(**s) for s in kept["waiting"])
+        datetime.fromisoformat(kept["at"])
+        return Look(kept["at"], bool(kept["locked"]), tuple(kept["apps"]), waiting)
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+
+
+def keep(path: Path, found: Look) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(path.name + ".new")
+    new.write_text(json.dumps(asdict(found)))
+    new.replace(path)
+
+
+def main(
+    env: dict[str, str] | None = None,
+    read: Run = run,
+    deliver: Post = post,
+    now: datetime | None = None,
+) -> int:
+    env = dict(os.environ if env is None else env)
+    names = ("MORWEN_URL", "MORWEN_KEY_FILE", "WAKE_STATE_FILE")
+    if not all(env.get(name) for name in names):
+        print("wake-signal: set " + ", ".join(names), file=sys.stderr)
+        return 2
+    now = now or datetime.now().astimezone()
+    locked = is_locked(read)
+    if locked is None:
+        print("wake-signal: macOS did not say whether the screen is locked")
+        return 1
+    path = Path(env["WAKE_STATE_FILE"])
+    found = look(now, load(path), locked, "" if locked else front_app(read))
+    # Kept before anything is sent, so a run cut short sends it at the next look.
+    keep(path, found)
+    if not found.waiting:
+        return 0
+    key = Path(env["MORWEN_KEY_FILE"]).read_text().strip()
+    unanswered = []
+    for signal in found.waiting:
+        status = send(signal, url=env["MORWEN_URL"], key=key, deliver=deliver)
+        # The app's name stays out of the log.
+        print(f"wake-signal: {signal.kind} at {signal.at}: {status or 'no answer'}")
+        if status is None:
+            unanswered.append(signal)
+    keep(path, replace(found, waiting=tuple(unanswered)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
