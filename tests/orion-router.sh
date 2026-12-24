@@ -77,6 +77,9 @@ on run argv
 		property broken : false
 		property diskFull : false
 		property closeFails : ""
+		property cameForward : false
+		property windowGoes : false
+		property windowGone : false
 		on orionRunning()
 			return true
 		end orionRunning
@@ -84,13 +87,19 @@ on run argv
 			if broken then error "something broke" number 1
 			return preview
 		end previewShowing
-		on frontTabs()
+		-- As recorded on the laptop under Orion 1.1.6: a hidden window with one
+		-- tab comes ahead of the one in use until Orion comes forward.
+		on allTabs()
 			-- A new list each time, as from Orion: tabs itself would change later.
 			copy tabs to tabsCopy
-			return {win:1, urls:tabsCopy}
-		end frontTabs
+			set spare to {win:21337, urls:{"https://hidden.example/"}}
+			set inUse to {win:12851, urls:tabsCopy}
+			if windowGone then return {spare}
+			if cameForward then return {inUse, spare}
+			return {spare, inUse}
+		end allTabs
 		on closeTab(w, n, link)
-			if item n of tabs is not link then return false
+			if w is not 12851 or item n of tabs is not link then return false
 			if closeFails is "before" then error "Orion is busy"
 			set end of did to "close " & n
 			set kept to {}
@@ -103,6 +112,8 @@ on run argv
 		end closeTab
 		on bringForward()
 			set end of did to "front"
+			set cameForward to true
+			set windowGone to windowGoes
 		end bringForward
 		on readyForKeys()
 			return reach
@@ -143,6 +154,11 @@ on run argv
 		set a to text items of item 4 of argv
 		set b to text items of item 5 of argv
 		return fake's addedTab({win:1, urls:a}, {win:1, urls:b}) as text
+	end if
+	if what is "preview" then
+		set {theID, theSubrole} to {item 4 of argv, item 5 of argv}
+		if theID is "none" then set theID to missing value
+		return fake's isPreview(theID, theSubrole)
 	end if
 	if what is "start" then
 		run fake
@@ -190,6 +206,7 @@ on run argv
 	if mode is "denied" then set fake's keysFail to true
 	if mode is "full disk" then set {fake's keysFail, fake's diskFull} to {true, true}
 	if mode starts with "close fails " then set fake's closeFails to text 13 thru -1 of mode
+	if mode is "window goes" then set fake's windowGoes to true
 	if mode is "unready" then set fake's reach to false
 	repeat with s in steps
 		set s to contents of s
@@ -257,6 +274,12 @@ is "none when two were added" "$(ask added 'a b' 'a b x y')" 0
 is "none when one closed" "$(ask added 'a b' 'a')" 0
 is "addresses differ by case" "$(ask added 'a/b' 'a/B a/b')" 1
 
+section "which window is a preview, as recorded under Orion 1.1.6"
+is "a standard window with no identifier" "$(ask preview none AXStandardWindow)" true
+is "or an empty one" "$(ask preview "" AXStandardWindow)" true
+is "not a browser window" "$(ask preview _NS:10 AXStandardWindow)" false
+is "not a dialog" "$(ask preview none AXDialog)" false
+
 section "whole moves, with Systems showing"
 showing systems
 insta=https://www.instagram.com/p/1
@@ -276,6 +299,7 @@ is "the link opens again when the shortcut does nothing" "$(move "preview gone +
 is "and when pressing it fails" "$(move "preview gone +$insta" denied)" "close 3, front, open $insta, log: couldn't switch groups: no permission, $stayed"
 is "and when even the log can't be written" "$(move "preview gone +$insta" "full disk")" "close 3, front, open $insta"
 is "and when Orion never takes keys, which presses none" "$(move "preview gone +$insta" unready)" "close 3, front, open $insta, $stayed"
+is "and when the window goes, which presses none either" "$(move "preview gone +$insta" "window goes")" "close 3, front, open $insta, $stayed"
 is "and when Orion closes the tab but reports an error" "$(move "preview gone +$insta" "close fails after")" "$moved"
 is "a tab Orion couldn't close isn't opened twice" "$(move "preview gone +$insta wait" "close fails before")" "error: Orion is busy"
 is "a window's only tab isn't closed" "$(ask move "" "preview gone +$insta wait" ok)" ""

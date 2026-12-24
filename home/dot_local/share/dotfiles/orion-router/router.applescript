@@ -20,7 +20,7 @@ property rulesFile : missing value
 property orionData : missing value
 property logFile : missing value
 
--- The front window's tabs from when the preview was showing, or missing value
+-- Every window's tabs from when the preview was showing, or missing value
 -- when no preview has just been showing.
 property tabsBefore : missing value
 property checksLeft : 0
@@ -73,18 +73,17 @@ on checkOnce()
 		return 2
 	end if
 	if my previewShowing() then
-		set tabsNow to my frontTabs()
+		set tabsNow to my allTabs()
 		-- A tab that shows up before the preview has gone must still count as new.
-		if my tabsBefore is missing value or my addedTab(my tabsBefore, tabsNow) is 0 then set my tabsBefore to tabsNow
+		if my tabsBefore is missing value or my newTab(my tabsBefore, tabsNow) is missing value then set my tabsBefore to tabsNow
 		set my checksLeft to 15
 		return 0.1
 	end if
 	if my tabsBefore is missing value then return 0.25
-	set tabsNow to my frontTabs()
-	set n to my addedTab(my tabsBefore, tabsNow)
-	if n > 0 and my isWeb(item n of urls of tabsNow) then
+	set added to my newTab(my tabsBefore, my allTabs())
+	if added is not missing value and my isWeb(item (position of added) of urls of added) then
 		set my tabsBefore to missing value
-		my sortTab(tabsNow, n)
+		my sortTab(added, position of added)
 		return 0.25
 	end if
 	set my checksLeft to (my checksLeft) - 1
@@ -117,7 +116,7 @@ on sortTab(tabsNow, n)
 	set switched to false
 	set trouble to ""
 	try
-		set switched to my switchGroup(target)
+		set switched to my switchGroup(target, win of tabsNow)
 	on error problem
 		set trouble to problem
 	end try
@@ -135,27 +134,50 @@ end sortTab
 -- link opened twice beats one that is lost.
 on tabGone(tabsThen)
 	try
-		return (count of urls of my frontTabs()) < (count of urls of tabsThen)
+		return (count of my tabsOf(win of tabsThen)) < (count of urls of tabsThen)
 	end try
 	return true
 end tabGone
 
--- Presses the group's shortcut once Orion takes keys. True when its tabs changed.
-on switchGroup(target)
+-- Presses the group's shortcut once Orion takes keys. True when the window's
+-- tabs changed.
+on switchGroup(target, windowID)
 	my bringForward()
 	repeat 100 times
 		if my readyForKeys() then exit repeat
 		delay 0.03
 	end repeat
-	set tabsThen to my frontTabs()
-	if not my readyForKeys() then return false
+	set tabsThen to my tabsOf(windowID)
+	-- Without the window, the keys would go to another one.
+	if tabsThen is missing value or not my readyForKeys() then return false
 	my pressKeys(keyCode of target, carbonModifiers of target)
 	repeat 50 times
-		if my frontTabs() is not tabsThen then return true
+		set tabsNow to my tabsOf(windowID)
+		if tabsNow is not missing value and tabsNow is not tabsThen then return true
 		delay 0.02
 	end repeat
 	return false
 end switchGroup
+
+-- The window that gained a tab since, with the tab's position, or missing value.
+-- Not only the front one: Orion can list a hidden window ahead of it.
+on newTab(windowsThen, windowsNow)
+	repeat with w in windowsNow
+		repeat with old in windowsThen
+			set n to my addedTab(contents of old, contents of w)
+			if n > 0 then return {win:win of w, urls:urls of w, position:n}
+		end repeat
+	end repeat
+	return missing value
+end newTab
+
+-- Missing value when the window has gone.
+on tabsOf(windowID)
+	repeat with w in my allTabs()
+		if win of w is windowID then return urls of w
+	end repeat
+	return missing value
+end tabsOf
 
 -- The position of the one tab tabsNow has and tabsThen lacks, or 0 when that
 -- isn't the only difference between them.
@@ -337,43 +359,88 @@ on orionRunning()
 end orionRunning
 
 on previewShowing()
-	tell application "System Events"
-		repeat with w in (get windows of (first process whose bundle identifier is orionID))
-			try
-				if value of attribute "AXIdentifier" of w is "DetachedCustomPreviewWindow" then return true
-			end try
-		end repeat
-	end tell
+	with timeout of 2 seconds
+		tell application "System Events" to tell (first process whose bundle identifier is orionID)
+			repeat with i from 1 to count of windows
+				-- A window can go while it is being looked at. One too busy to
+				-- answer is another matter: that isn't having no identifier.
+				try
+					set theSubrole to subrole of window i
+					set theID to missing value
+					try
+						set theID to value of attribute "AXIdentifier" of window i
+					on error problem number code
+						if code is -1712 then error problem number code
+					end try
+					if my isPreview(theID, theSubrole) then return true
+				on error problem number code
+					if code is -1712 then error problem number code
+				end try
+			end repeat
+		end tell
+	end timeout
 	return false
 end previewShowing
 
-on frontTabs()
+-- Orion 1.1.6 gives its browser windows an identifier and its previews none.
+on isPreview(theID, theSubrole)
+	return (theID is missing value or theID is "") and theSubrole is "AXStandardWindow"
+end isPreview
+
+-- Every window's ID and tabs, leaving out windows that have none to read.
+on allTabs()
 	using terms from application "Safari"
 		with timeout of 2 seconds
 			tell application id orionID
-				if (count of windows) is 0 then return {win:missing value, urls:{}}
-				return {win:id of front window, urls:URL of tabs of front window}
+				repeat 3 times
+					set theIDs to id of windows
+					set found to {}
+					set trouble to "the windows keep changing"
+					repeat with i from 1 to count of theIDs
+						try
+							set theURLs to URL of tabs of window i
+							set end of found to {win:item i of theIDs, urls:theURLs}
+						on error problem number code
+							if code is -1712 then error problem number code
+							set trouble to problem
+						end try
+					end repeat
+					-- The order can change midway, when another window comes forward.
+					if (id of windows) is theIDs and (found is not {} or theIDs is {}) then return found
+				end repeat
 			end tell
 		end timeout
 	end using terms from
-end frontTabs
+	error "can't read Orion's tabs: " & trouble
+end allTabs
 
 -- False, with nothing closed, when tab n is no longer the one to move.
 on closeTab(windowID, n, link)
 	using terms from application "Safari"
 		tell application id orionID
-			if id of front window is not windowID then return false
-			if (count of tabs of front window) < n then return false
-			considering case
-				if URL of tab n of front window is not link then return false
-			end considering
-			-- A page can hold a close up by asking whether to leave it.
-			with timeout of 5 seconds
-				close tab n of front window
-			end timeout
+			repeat 3 times
+				set spot to 0
+				set theIDs to id of windows
+				repeat with i from 1 to count of theIDs
+					if item i of theIDs is windowID then set spot to i
+				end repeat
+				if spot is 0 then return false
+				considering case
+					set same to (count of tabs of window spot) ≥ n and URL of tab n of window spot is link
+				end considering
+				-- The order changes as the window comes forward, so look again.
+				if id of window spot is windowID then
+					if not same then return false
+					-- A page can hold a close up by asking whether to leave it.
+					with timeout of 5 seconds
+						close tab n of window spot
+					end timeout
+					return true
+				end if
+			end repeat
 		end tell
 	end using terms from
-	return true
+	return false
 end closeTab
 
 on bringForward()
