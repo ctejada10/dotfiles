@@ -40,6 +40,7 @@ run tests/mac-freeze.sh
 run tests/storage-watch.sh
 run tests/dock.sh
 run tests/amethyst.sh
+run tests/orion-router.sh
 run tests/hermes.sh
 run tests/personal-backup.sh
 run tests/amonsul-ssh.sh
@@ -48,6 +49,7 @@ run tests/deploy-age-key.sh
 run tests/rivendell-units.sh
 run tests/reboot-check.sh
 run tests/ansible.sh
+run tests/reaches-server-test.sh
 run tests/apply-twice.sh
 run tests/zsh-baseline.sh
 run tests/ssh-completion.sh

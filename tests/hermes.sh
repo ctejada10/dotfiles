@@ -275,7 +275,7 @@ assert d["command_allowlist"]==[] and not any("hurin" in k for k in d), d
 ' <<<"$riv" && pass "config has only the rivendell routes, signed with its own secret, to Carlos's chat" || fail "config has only the rivendell routes, signed with its own secret, to Carlos's chat" "$riv"
 # The state route runs only its script, which answers [SILENT]: no skill, no
 # prompt and no delivery, so a snapshot never starts an agent run or a message.
-python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell-state"]; assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","script":"rivendell-state.py"}, r' <<<"$riv" \
+python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell-state"]; assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","script":"rivendell-state.py","toolsets":["clarify"]}, r' <<<"$riv" \
   && pass "the rivendell-state route runs only its script, with the same secret" || fail "the rivendell-state route runs only its script, with the same secret" "$riv"
 riv_script=$(cz --override-data "$RIV" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q '^RIVENDELL_WEBHOOK_SECRET=op://Hermes/Rivendell/webhook-secret$' <<<"$riv_script" && pass "renders the Rivendell secret" || fail "renders the Rivendell secret"
@@ -370,8 +370,8 @@ grep -q 'skills/morwen/events/SKILL.md' <<<"$mor_script" && pass "installs the m
 bash -n <<<"$mor_script" && pass "its apply script parses" || fail "its apply script parses"
 mskill=$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md
 grep -q '^name: morwen-events$' "$mskill" && pass "the skill is morwen-events" || fail "the skill is morwen-events"
-grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3 or 4,' "$mskill" \
-  && pass "the skill replies through event_reply and takes contract versions 2, 3 and 4" || fail "the skill replies through event_reply and takes contract versions 2, 3 and 4"
+grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3, 4 or 5,' "$mskill" \
+  && pass "the skill replies through event_reply and takes contract versions 2, 3, 4 and 5" || fail "the skill replies through event_reply and takes contract versions 2, 3, 4 and 5"
 grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
   && fail "the morwen skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$mskill")" \
   || pass "the morwen skill names Carlos, never he or his"

@@ -1,0 +1,41 @@
+# Where Orion Router moves an expanded link preview, as "Group: site". The
+# first rule that matches wins. A site covers its subdomains, and a path covers
+# everything below it. Read on every move, so an edit needs no rebuild.
+
+Professional: github.com/cad-accessibility/cad-a11y
+Professional: trello.com
+Professional: linkedin.com
+Professional: indeed.com
+Professional: glassdoor.com
+Professional: greenhouse.io
+Professional: lever.co
+Professional: ashbyhq.com
+Professional: myworkdayjobs.com
+Professional: smartrecruiters.com
+
+Systems: github.com
+Systems: todoist.com
+Systems: toggl.com
+Systems: middlearth.io
+Systems: tailscale.com
+Systems: cloudflare.com
+
+Downtime: instagram.com
+Downtime: youtube.com
+Downtime: youtu.be
+Downtime: reddit.com
+Downtime: netflix.com
+Downtime: hulu.com
+Downtime: disneyplus.com
+Downtime: twitch.tv
+Downtime: tiktok.com
+Downtime: trakt.tv
+Downtime: letterboxd.com
+Downtime: imdb.com
+Downtime: goodreads.com
+Downtime: substack.com
+Downtime: medium.com
+Downtime: nytimes.com
+Downtime: theverge.com
+
+Personal: *

@@ -92,6 +92,9 @@ printf '# Required parameters: the base URL and the key\n' > "$repo/src/other.sh
 cr count | grep -qx $'1\tsrc/other.sh' && pass "a label with more text after it still counts" || fail "a label with more text after it still counts" "$(cr count)"
 git -C "$repo" rm -q -f src/today.sh src/other.sh
 
+# edit <sed script> <file>: in place. macOS's sed and GNU's take -i differently.
+edit() { local new; new=$(sed "$1" "$2") && printf '%s\n' "$new" > "$2"; }
+
 section "the ratchet"
 expect 1 "check needs a baseline" cr check
 expect 0 "baseline --init writes one" cr baseline --init
@@ -104,7 +107,7 @@ git -C "$repo" checkout -q src/job.sh
 printf 'x = 1  # set x\n' > "$repo/src/new.py"; git -C "$repo" add src/new.py
 expect 1 "a comment in a file the baseline doesn't name fails" cr check
 git -C "$repo" rm -q -f src/new.py
-sed -i '/Loop over the items/d' "$repo/src/app.py"
+edit '/Loop over the items/d' "$repo/src/app.py"
 expect 0 "fewer comments pass" cr check
 cr check | grep -q 'under their baseline' && pass "and it says to lock that in" || fail "and it says to lock that in"
 expect 0 "baseline lowers the count" cr baseline
@@ -117,7 +120,7 @@ git -C "$repo" checkout -q .comment-baseline.json 2>/dev/null || true
 
 section "excludes"
 printf '{"files": {}, "exclude": ["web/*"]}\n' > "$repo/.comment-baseline.json"
-sed -i '/Loop over the items/d' "$repo/src/app.py"
+edit '/Loop over the items/d' "$repo/src/app.py"
 cr count | grep -q 'web/app.ts' && fail "an exclude glob skips its files" || pass "an exclude glob skips its files"
 
 section "diff"
@@ -140,8 +143,8 @@ cr count | grep -qx $'1\tsrc/broken.py' && pass "falls back to whole-line commen
 section "same: only comments changed"
 git -C "$repo" switch -q main
 git -C "$repo" switch -q -c audit
-sed -i '/simplified for now/d; s/  # print it//' "$repo/src/app.py"
-sed -i '/Run the job/d' "$repo/src/job.sh"
+edit '/simplified for now/d; s/  # print it//' "$repo/src/app.py"
+edit '/Run the job/d' "$repo/src/job.sh"
 commit audit
 expect 0 "deleting comments only passes" cr same main
 printf 'echo extra\n' >> "$repo/src/job.sh"; commit code
