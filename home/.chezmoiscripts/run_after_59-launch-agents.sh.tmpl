@@ -2,7 +2,7 @@
 {{- $nodeExporter := not (has .hostname .nodeExporterOptOut) -}}
 #!/bin/bash
 # Keeps this Mac's LaunchAgents loaded: on the mini, the worktree cleanup job
-# and the repos' snapshot job; on the laptop, the personal backup; on both,
+# and the repos' snapshot job; on the laptop, the personal backup and Orion Router; on both,
 # the weekly freeze; on every Mac that hosts.yaml doesn't opt out,
 # node_exporter. Each is
 # reloaded when its own plist changes, judged against its own marker, so a
@@ -52,7 +52,7 @@ plists=0
 {{- if .isAgent }}
 jobs="worktree-ttl repo-snapshots mac-freeze hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- else }}
-jobs="personal-backup mac-freeze{{ if eq .hostname "arnor" }} takku-auto{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
+jobs="personal-backup mac-freeze orion-router{{ if eq .hostname "arnor" }} takku-auto{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- end }}
 for name in $jobs; do
   [ -f "$HOME/Library/LaunchAgents/com.carlosetejada.$name.plist" ] && plists=$((plists + 1))
@@ -62,7 +62,7 @@ if ! launchctl print "$domain" >/dev/null 2>&1; then
 {{- if .isAgent }}
   warn "no login session to load the cleanup, snapshot and freeze jobs into; the next apply at the mini's own session loads them"
 {{- else }}
-  warn "no login session to load the personal backup and the freeze job into; the next apply at the laptop's own session loads it"
+  warn "no login session to load the personal backup, the freeze job and Orion Router into; the next apply at the laptop's own session loads them"
 {{- end }}
   exit 0
 fi
@@ -77,6 +77,7 @@ load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"
 load mac-freeze "Mac freeze job" "Fridays at 21:07" "no capture is made"
+load orion-router "Orion Router" "always on" "expanded previews stay in the tab group they open in"
 {{- if eq .hostname "arnor" }}
 load takku-auto "Takku auto-recorder" "every minute" "Takku isn't started or stopped for meetings"
 {{- end }}

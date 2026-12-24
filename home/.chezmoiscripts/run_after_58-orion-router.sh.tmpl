@@ -1,0 +1,67 @@
+{{- if and (eq .role "laptop") (not .ci) -}}
+#!/bin/bash
+# Builds Orion Router, which sorts expanded link previews into Orion's tab
+# groups, from ~/.local/share/dotfiles/orion-router/router.applescript into
+# ~/Applications, only when the app there wasn't built from that source:
+# macOS ties the app's Accessibility and Automation permissions to its exact
+# contents, so every build needs them again. rules.txt isn't part of the
+# build. run_after_59 starts the app, and starts it again after a build.
+#
+# A build that fails leaves the app that's there, says so, and lets the apply
+# go on to the laptop's other jobs. With DOTFILES_CHECK=1 it
+# says what it would do and changes nothing.
+
+set -uo pipefail
+SCRIPT=orion-router
+{{ template "script-lib.sh" . }}
+
+src=$HOME/.local/share/dotfiles/orion-router/router.applescript
+# tests/orion-router.sh points it into a throwaway folder.
+app=${DOTFILES_ORION_ROUTER_APP:-$HOME/Applications/Orion Router.app}
+id=com.carlosetejada.orion-router
+
+[ -f "$src" ] || { warn "$src is missing; left $app alone"; exit 0; }
+want=$(shasum -a 256 "$src" | awk '{print $1}')
+have=$(/usr/libexec/PlistBuddy -c 'Print :OrionRouterSource' "$app/Contents/Info.plist" 2>/dev/null)
+[ "$have" = "$want" ] && codesign --verify --strict "$app" >/dev/null 2>&1 && exit 0
+if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
+  say "would build $app"
+  exit 0
+fi
+
+mkdir -p "$(dirname "$app")" || { warn "couldn't make $(dirname "$app")"; exit 0; }
+tmp=$(mktemp -d "$(dirname "$app")/.orion-router.XXXXXX") || { warn "couldn't make a folder to build in"; exit 0; }
+trap 'rm -rf "$tmp"' EXIT
+new="$tmp/Orion Router.app"
+plist="$new/Contents/Info.plist"
+# An AppleScript app writes its variables back into main.scpt when it quits,
+# which would break the signature, and with it the permissions. It can't
+# write to a read-only one, and doesn't mind.
+if ! { osacompile -s -o "$new" "$src" \
+    && plutil -replace CFBundleIdentifier -string "$id" "$plist" \
+    && plutil -replace LSUIElement -bool true "$plist" \
+    && plutil -replace OrionRouterSource -string "$want" "$plist" \
+    && chmod 444 "$new/Contents/Resources/Scripts/main.scpt" \
+    && codesign --force --sign - --identifier "$id" "$new" \
+    && codesign --verify --strict "$new"; } >"$tmp/log" 2>&1; then
+  warn "FAILED to build Orion Router, so $app was left as it was: $(tail -1 "$tmp/log")"
+  exit 0
+fi
+
+if [ -e "$app" ]; then
+  mv "$app" "$tmp/old.app" || { warn "FAILED to move the old $app aside"; exit 0; }
+fi
+if ! mv "$new" "$app"; then
+  [ -e "$tmp/old.app" ] && mv "$tmp/old.app" "$app"
+  warn "FAILED to put the new build at $app"
+  exit 0
+fi
+# The old build's permissions no longer apply but would still look switched on.
+for service in Accessibility AppleEvents; do
+  tccutil reset "$service" "$id" >/dev/null 2>&1
+done
+# With no marker, run_after_59 reloads the job, which starts the new build.
+rm -f "$HOME/Library/Logs/orion-router/.loaded"
+say "built $app; allow it under System Settings, Privacy & Security, Accessibility, and let it control Orion and System Events when macOS asks"
+exit 0
+{{ end -}}

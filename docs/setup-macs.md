@@ -93,6 +93,21 @@ signing in also publishes this Mac's `node_exporter` to the tailnet, and Manwë
 lists the Mac within 5 minutes ([Metrics](setup-servers.md#metrics) says what
 to check if it shows down).
 
+**Obsidian.** The Brewfile installs Obsidian, but the armenelos vault and its
+look (the Armenelos theme, the snippets and fonts, the armenelos-look plugin
+and the other plugins) come from Obsidian Sync, not from here: the vault's
+`.obsidian` folder holds API tokens and stays out of git. Open Obsidian, choose
+to open a vault from Obsidian Sync, sign in, pick **armenelos**, and put it at
+`~/Documents/armenelos`, the path the vault guard expects. When it asks which
+vault configuration to sync, turn on every option: main settings, appearance
+settings, themes and snippets, hotkeys, the active core plugin list, core plugin
+settings, the active community plugin list and installed community plugins.
+These options are kept per device, so a new Mac gets the notes without the look
+until they're on (later they're under Settings → Sync). Once the first sync
+finishes, quit and reopen Obsidian, and turn the community plugins on if it
+asks. Each computer also keeps its own window layout; the armenelos-look plugin
+puts the Calendar at the bottom of the left sidebar on its own at startup.
+
 **First launches.** The first time you open Ghostty, or any other app the
 Brewfile installed, macOS asks whether to open an app downloaded from the
 internet: open it.
@@ -381,8 +396,8 @@ without closing, as Electron apps such as Beeper do on close.
 Glass tile at the bottom of the screen for a second. Nothing else shows it.
 ⌥⌃/ restarts Amethyst.
 
-**Apps on their Spaces.** Zen opens on Space 1; Messages, Beeper, Mimestream
-and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
+**Apps on their Spaces.** Orion and Zen open on Space 1; Messages, Beeper,
+Mimestream and Slack on 2; Ghostty and T3 Code on 3; Fantastical, Todoist and Obsidian on
 4. The table is in `home/.chezmoitemplates/space-pins.py`. macOS keeps each
 pin as its desktop's UUID, and a desktop removed and added again gets a new
 one, so a pin can point at a desktop that's gone, and the app then lands on
@@ -416,6 +431,32 @@ only once the fork is in place and checked: while `pins.yaml` names no
 release, or the install fails, the old setup keeps running. Then allow the
 fork under Accessibility. Hammerspoon's own login item may stay in
 System Settings → General → Login Items; remove it there.
+
+## Sorting links into Orion's tab groups
+
+Orion Router, on the laptop, moves a link to the tab group its site belongs
+to when you expand Orion's preview of it into a full tab. Previews, tabs you
+open yourself and links you Shift-click straight into a tab stay where they
+are, except that a tab you open within about 1.5 seconds of closing a preview
+is taken for that preview, expanded. A tab whose group is already showing
+stays too, and any tab while Orion
+has a second or a private window open, since the router then can't tell which
+group is in front.
+
+The rules are in `home/dot_local/share/dotfiles/orion-router/rules.txt`, one
+`Group: site` a line, first match wins; an edit counts from the next apply,
+with no rebuild. Each group needs a keyboard shortcut in Orion, which the
+router reads from Orion's own data and presses, so a changed shortcut needs
+no edit here. Orion's scripting can't move a tab, so a moved page is closed
+and loaded again.
+
+The first apply builds `~/Applications/Orion Router.app` and starts it, at
+every login too. Allow it under System Settings → Privacy & Security →
+Accessibility, and let it control Orion and System Events when macOS asks.
+An apply that changes `router.applescript` builds it again, and macOS then
+asks again. What it moved, and why it left a tab alone, is in
+`~/Library/Logs/orion-router/router.log`. To stop it until the next login,
+run `launchctl bootout gui/$(id -u)/com.carlosetejada.orion-router`.
 
 ## Freezing this Mac's setup
 
