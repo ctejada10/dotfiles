@@ -77,6 +77,7 @@ on run argv
 		property broken : false
 		property diskFull : false
 		property closeFails : ""
+		property cameForward : false
 		property windowGoes : false
 		property windowGone : false
 		on orionRunning()
@@ -87,15 +88,15 @@ on run argv
 			return preview
 		end previewShowing
 		-- As recorded on the laptop under Orion 1.1.6: a hidden window with one
-		-- tab comes ahead of the one in use until a preview is expanded.
+		-- tab comes ahead of the one in use until Orion comes forward.
 		on allTabs()
 			-- A new list each time, as from Orion: tabs itself would change later.
 			copy tabs to tabsCopy
 			set spare to {win:21337, urls:{"https://hidden.example/"}}
 			set inUse to {win:12851, urls:tabsCopy}
 			if windowGone then return {spare}
-			if preview then return {spare, inUse}
-			return {inUse, spare}
+			if cameForward then return {inUse, spare}
+			return {spare, inUse}
 		end allTabs
 		on closeTab(w, n, link)
 			if w is not 12851 or item n of tabs is not link then return false
@@ -111,6 +112,7 @@ on run argv
 		end closeTab
 		on bringForward()
 			set end of did to "front"
+			set cameForward to true
 			set windowGone to windowGoes
 		end bringForward
 		on readyForKeys()

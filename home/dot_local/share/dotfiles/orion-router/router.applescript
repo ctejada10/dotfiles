@@ -149,11 +149,11 @@ on switchGroup(target, windowID)
 	end repeat
 	set tabsThen to my tabsOf(windowID)
 	-- Without the window, the keys would go to another one.
-	if tabsThen is {} or not my readyForKeys() then return false
+	if tabsThen is missing value or not my readyForKeys() then return false
 	my pressKeys(keyCode of target, carbonModifiers of target)
 	repeat 50 times
 		set tabsNow to my tabsOf(windowID)
-		if tabsNow is not {} and tabsNow is not tabsThen then return true
+		if tabsNow is not missing value and tabsNow is not tabsThen then return true
 		delay 0.02
 	end repeat
 	return false
@@ -171,11 +171,12 @@ on newTab(windowsThen, windowsNow)
 	return missing value
 end newTab
 
+-- Missing value when the window has gone.
 on tabsOf(windowID)
 	repeat with w in my allTabs()
 		if win of w is windowID then return urls of w
 	end repeat
-	return {}
+	return missing value
 end tabsOf
 
 -- The position of the one tab tabsNow has and tabsThen lacks, or 0 when that
@@ -358,21 +359,26 @@ on orionRunning()
 end orionRunning
 
 on previewShowing()
-	tell application "System Events" to tell (first process whose bundle identifier is orionID)
-		repeat with i from 1 to count of windows
-			-- A window can go while it is being looked at.
-			try
-				set theID to missing value
+	with timeout of 2 seconds
+		tell application "System Events" to tell (first process whose bundle identifier is orionID)
+			repeat with i from 1 to count of windows
+				-- A window can go while it is being looked at. One too busy to
+				-- answer is another matter: that isn't having no identifier.
 				try
-					set theID to value of attribute "AXIdentifier" of window i
+					set theSubrole to subrole of window i
+					set theID to missing value
+					try
+						set theID to value of attribute "AXIdentifier" of window i
+					on error problem number code
+						if code is -1712 then error problem number code
+					end try
+					if my isPreview(theID, theSubrole) then return true
 				on error problem number code
-					-- Too busy to answer isn't the same as having none.
 					if code is -1712 then error problem number code
 				end try
-				if my isPreview(theID, subrole of window i) then return true
-			end try
-		end repeat
-	end tell
+			end repeat
+		end tell
+	end timeout
 	return false
 end previewShowing
 
@@ -392,8 +398,10 @@ on allTabs()
 					set trouble to "the windows keep changing"
 					repeat with i from 1 to count of theIDs
 						try
-							set end of found to {win:item i of theIDs, urls:URL of tabs of window i}
-						on error problem
+							set theURLs to URL of tabs of window i
+							set end of found to {win:item i of theIDs, urls:theURLs}
+						on error problem number code
+							if code is -1712 then error problem number code
 							set trouble to problem
 						end try
 					end repeat
@@ -410,16 +418,22 @@ end allTabs
 on closeTab(windowID, n, link)
 	using terms from application "Safari"
 		tell application id orionID
-			set theIDs to id of windows
-			repeat with i from 1 to count of theIDs
-				if item i of theIDs is windowID then
-					if (count of tabs of window i) < n then return false
-					considering case
-						if URL of tab n of window i is not link then return false
-					end considering
+			repeat 3 times
+				set spot to 0
+				set theIDs to id of windows
+				repeat with i from 1 to count of theIDs
+					if item i of theIDs is windowID then set spot to i
+				end repeat
+				if spot is 0 then return false
+				considering case
+					set same to (count of tabs of window spot) ≥ n and URL of tab n of window spot is link
+				end considering
+				-- The order changes as the window comes forward, so look again.
+				if id of window spot is windowID then
+					if not same then return false
 					-- A page can hold a close up by asking whether to leave it.
 					with timeout of 5 seconds
-						close tab n of window i
+						close tab n of window spot
 					end timeout
 					return true
 				end if
