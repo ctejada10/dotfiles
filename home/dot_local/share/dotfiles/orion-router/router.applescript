@@ -148,10 +148,12 @@ on switchGroup(target, windowID)
 		delay 0.03
 	end repeat
 	set tabsThen to my tabsOf(windowID)
-	if not my readyForKeys() then return false
+	-- Without the window, the keys would go to another one.
+	if tabsThen is {} or not my readyForKeys() then return false
 	my pressKeys(keyCode of target, carbonModifiers of target)
 	repeat 50 times
-		if my tabsOf(windowID) is not tabsThen then return true
+		set tabsNow to my tabsOf(windowID)
+		if tabsNow is not {} and tabsNow is not tabsThen then return true
 		delay 0.02
 	end repeat
 	return false
@@ -363,6 +365,9 @@ on previewShowing()
 				set theID to missing value
 				try
 					set theID to value of attribute "AXIdentifier" of window i
+				on error problem number code
+					-- Too busy to answer isn't the same as having none.
+					if code is -1712 then error problem number code
 				end try
 				if my isPreview(theID, subrole of window i) then return true
 			end try
@@ -376,40 +381,52 @@ on isPreview(theID, theSubrole)
 	return (theID is missing value or theID is "") and theSubrole is "AXStandardWindow"
 end isPreview
 
+-- Every window's ID and tabs, leaving out windows that have none to read.
 on allTabs()
-	set found to {}
 	using terms from application "Safari"
 		with timeout of 2 seconds
 			tell application id orionID
-				repeat with windowID in (get id of windows)
-					try
-						set end of found to {win:contents of windowID, urls:URL of tabs of window id (contents of windowID)}
-					on error problem number code
-						-- Closed since, or a window that has no tabs.
-						if code is not in {-1719, -1728} then error problem number code
-					end try
+				repeat 3 times
+					set theIDs to id of windows
+					set found to {}
+					set trouble to "the windows keep changing"
+					repeat with i from 1 to count of theIDs
+						try
+							set end of found to {win:item i of theIDs, urls:URL of tabs of window i}
+						on error problem
+							set trouble to problem
+						end try
+					end repeat
+					-- The order can change midway, when another window comes forward.
+					if (id of windows) is theIDs and (found is not {} or theIDs is {}) then return found
 				end repeat
 			end tell
 		end timeout
 	end using terms from
-	return found
+	error "can't read Orion's tabs: " & trouble
 end allTabs
 
 -- False, with nothing closed, when tab n is no longer the one to move.
 on closeTab(windowID, n, link)
 	using terms from application "Safari"
 		tell application id orionID
-			if (count of tabs of window id windowID) < n then return false
-			considering case
-				if URL of tab n of window id windowID is not link then return false
-			end considering
-			-- A page can hold a close up by asking whether to leave it.
-			with timeout of 5 seconds
-				close tab n of window id windowID
-			end timeout
+			set theIDs to id of windows
+			repeat with i from 1 to count of theIDs
+				if item i of theIDs is windowID then
+					if (count of tabs of window i) < n then return false
+					considering case
+						if URL of tab n of window i is not link then return false
+					end considering
+					-- A page can hold a close up by asking whether to leave it.
+					with timeout of 5 seconds
+						close tab n of window i
+					end timeout
+					return true
+				end if
+			end repeat
 		end tell
 	end using terms from
-	return true
+	return false
 end closeTab
 
 on bringForward()

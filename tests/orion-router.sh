@@ -77,6 +77,8 @@ on run argv
 		property broken : false
 		property diskFull : false
 		property closeFails : ""
+		property windowGoes : false
+		property windowGone : false
 		on orionRunning()
 			return true
 		end orionRunning
@@ -84,12 +86,16 @@ on run argv
 			if broken then error "something broke" number 1
 			return preview
 		end previewShowing
-		-- As recorded on the laptop under Orion 1.1.6, where a hidden window
-		-- with one tab came ahead of the one in use.
+		-- As recorded on the laptop under Orion 1.1.6: a hidden window with one
+		-- tab comes ahead of the one in use until a preview is expanded.
 		on allTabs()
 			-- A new list each time, as from Orion: tabs itself would change later.
 			copy tabs to tabsCopy
-			return {{win:21337, urls:{"https://hidden.example/"}}, {win:12851, urls:tabsCopy}}
+			set spare to {win:21337, urls:{"https://hidden.example/"}}
+			set inUse to {win:12851, urls:tabsCopy}
+			if windowGone then return {spare}
+			if preview then return {spare, inUse}
+			return {inUse, spare}
 		end allTabs
 		on closeTab(w, n, link)
 			if w is not 12851 or item n of tabs is not link then return false
@@ -105,6 +111,7 @@ on run argv
 		end closeTab
 		on bringForward()
 			set end of did to "front"
+			set windowGone to windowGoes
 		end bringForward
 		on readyForKeys()
 			return reach
@@ -197,6 +204,7 @@ on run argv
 	if mode is "denied" then set fake's keysFail to true
 	if mode is "full disk" then set {fake's keysFail, fake's diskFull} to {true, true}
 	if mode starts with "close fails " then set fake's closeFails to text 13 thru -1 of mode
+	if mode is "window goes" then set fake's windowGoes to true
 	if mode is "unready" then set fake's reach to false
 	repeat with s in steps
 		set s to contents of s
@@ -289,6 +297,7 @@ is "the link opens again when the shortcut does nothing" "$(move "preview gone +
 is "and when pressing it fails" "$(move "preview gone +$insta" denied)" "close 3, front, open $insta, log: couldn't switch groups: no permission, $stayed"
 is "and when even the log can't be written" "$(move "preview gone +$insta" "full disk")" "close 3, front, open $insta"
 is "and when Orion never takes keys, which presses none" "$(move "preview gone +$insta" unready)" "close 3, front, open $insta, $stayed"
+is "and when the window goes, which presses none either" "$(move "preview gone +$insta" "window goes")" "close 3, front, open $insta, $stayed"
 is "and when Orion closes the tab but reports an error" "$(move "preview gone +$insta" "close fails after")" "$moved"
 is "a tab Orion couldn't close isn't opened twice" "$(move "preview gone +$insta wait" "close fails before")" "error: Orion is busy"
 is "a window's only tab isn't closed" "$(ask move "" "preview gone +$insta wait" ok)" ""
