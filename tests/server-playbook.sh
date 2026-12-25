@@ -137,7 +137,7 @@ else
     grep -q "no key yet for phone" "$work/guard.log" \
       && pass "refuses while a device has no key, naming it" \
       || fail "refuses while a device has no key, naming it" "$(tail -40 "$work/guard.log")"
-    recap "$work/guard.log" | grep -q ' changed=0 ' \
+    grep -q ' changed=0 ' < <(recap "$work/guard.log") \
       && pass "changes nothing first" || fail "changes nothing first" "$(recap "$work/guard.log")"
   fi
 fi
@@ -149,7 +149,7 @@ else
   grep -q "key for phone isn't a whole public key" "$work/cut.log" \
     && pass "refuses a device key that isn't whole, naming it" \
     || fail "refuses a device key that isn't whole, naming it" "$(tail -40 "$work/cut.log")"
-  recap "$work/cut.log" | grep -q ' changed=0 ' \
+  grep -q ' changed=0 ' < <(recap "$work/cut.log") \
     && pass "changes nothing first" || fail "changes nothing first" "$(recap "$work/cut.log")"
 fi
 
@@ -160,7 +160,7 @@ else
   grep -q "ssh.retiredLogin has an entry that isn't a whole public key" "$work/retired-cut.log" \
     && pass "refuses a retired login key that isn't whole" \
     || fail "refuses a retired login key that isn't whole" "$(tail -40 "$work/retired-cut.log")"
-  recap "$work/retired-cut.log" | grep -q ' changed=0 ' \
+  grep -q ' changed=0 ' < <(recap "$work/retired-cut.log") \
     && pass "changes nothing first" || fail "changes nothing first" "$(recap "$work/retired-cut.log")"
 fi
 
@@ -205,7 +205,7 @@ fi
 section "a second run"
 if play -e "@$work/keys.json" > "$work/run2.log" 2>&1; then
   pass "passes"
-  recap "$work/run2.log" | grep -qE ' changed=0 +unreachable=0 +failed=0 ' \
+  grep -qE ' changed=0 +unreachable=0 +failed=0 ' < <(recap "$work/run2.log") \
     && pass "changes nothing" \
     || fail "changes nothing" "$(recap "$work/run2.log")"$'\n'"$(changed_tasks "$work/run2.log")"
 else
@@ -230,8 +230,8 @@ grep -qx "kexalgorithms $want_kex" <<< "$effective" \
   && pass "sshd -T: kexalgorithms $want_kex" || fail "sshd -T: kexalgorithms $want_kex" "$(grep '^kexalgorithms ' <<< "$effective")"
 grep -qE '^kexalgorithms (mlkem768x25519-sha256|sntrup761x25519-sha512)' <<< "$effective" \
   && pass "sshd offers a post-quantum exchange first" || fail "sshd offers a post-quantum exchange first" "$(grep '^kexalgorithms ' <<< "$effective")"
-sudo ufw status | grep -qx 'Status: active' && pass "UFW is on" || fail "UFW is on" "$(sudo ufw status)"
-sudo ufw status | grep -qE '^22/tcp +ALLOW' && pass "UFW lets SSH in" || fail "UFW lets SSH in" "$(sudo ufw status)"
+grep -qx 'Status: active' < <(sudo ufw status) && pass "UFW is on" || fail "UFW is on" "$(sudo ufw status)"
+grep -qE '^22/tcp +ALLOW' < <(sudo ufw status) && pass "UFW lets SSH in" || fail "UFW lets SSH in" "$(sudo ufw status)"
 [ "$(systemctl is-enabled tmp.mount 2>&1)" = enabled ] \
   && pass "/tmp is a tmpfs from the next boot" || fail "/tmp is a tmpfs from the next boot" "$(systemctl is-enabled tmp.mount 2>&1)"
 [ "$(tmp_mount)" = "$tmp_before" ] \

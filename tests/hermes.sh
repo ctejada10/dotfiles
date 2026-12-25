@@ -992,7 +992,7 @@ out=$(apply); code=$?
   || fail "the next apply stops the bridge, removing its plist and tokens but not its venv or the plist made by hand" "$code: $out"
 calls=$(wc -l <"$F/launchctl")
 apply >/dev/null
-[ "$(grep -c restart "$F/restarts")" = $((restarts + 1)) ] && ! tail -n +"$((calls + 1))" "$F/launchctl" | grep -q bootout \
+[ "$(grep -c restart "$F/restarts")" = $((restarts + 1)) ] && ! grep -q bootout < <(tail -n +"$((calls + 1))" "$F/launchctl") \
   && [ "$(grep -c . "$F/webhook-removes")" = 1 ] \
   && pass "and does nothing more on the next run" || fail "and does nothing more on the next run"
 # A morwen-say subscription Hermes refuses to remove stays and fails the apply,
@@ -1014,7 +1014,7 @@ echo "hand-made plist" >"$bridge_plist"
 touch "$F/bridge-loaded"
 calls=$(wc -l <"$F/launchctl")
 apply >/dev/null
-[ -e "$bridge_plist" ] && [ -e "$F/bridge-loaded" ] && ! tail -n +"$((calls + 1))" "$F/launchctl" | grep -q bootout \
+[ -e "$bridge_plist" ] && [ -e "$F/bridge-loaded" ] && ! grep -q bootout < <(tail -n +"$((calls + 1))" "$F/launchctl") \
   && pass "morwen off leaves a bridge tilde never loaded alone" || fail "morwen off leaves a bridge tilde never loaded alone"
 # With no login session, launchctl can't see the bridge, so one tilde loaded
 # keeps its plist and tokens until an apply that can stop it.

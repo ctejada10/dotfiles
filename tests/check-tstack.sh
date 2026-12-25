@@ -42,7 +42,7 @@ grep -q "$commit" "$REPO/LICENSES/README.md" && pass "LICENSES/README.md names t
 section "only the mini"
 ignore="$REPO/home/.chezmoiignore"
 for skill in sol-loop council; do
-  awk '/^\{\{ if not \.isAgent -\}\}$/ {on=1} on && /^\{\{- end/ {on=0} on' "$ignore" | grep -qx ".claude/skills/$skill" \
+  grep -qx ".claude/skills/$skill" < <(awk '/^\{\{ if not \.isAgent -\}\}$/ {on=1} on && /^\{\{- end/ {on=0} on' "$ignore") \
     && pass "$skill is left off every other machine" || fail "$skill is left off every other machine"
 done
 

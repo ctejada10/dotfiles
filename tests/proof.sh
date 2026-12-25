@@ -36,8 +36,8 @@ grep -q "$head" "$index" && pass "records the full head SHA" || fail "records th
 log=$(find "$work/home/agent-drafts/repo/fix/proof" -name '001-suite.log')
 [ -n "$log" ] && grep -q '3 passed' "$log" && pass "keeps the output in its own log" || fail "keeps the output in its own log"
 expect 0 "a clean, green head passes the check" proof check
-proof summary | grep -q 'suite' && pass "summary names the label" || fail "summary names the label"
-proof summary | grep -q '3 passed' && pass "summary shows the output's last lines" || fail "summary shows the output's last lines"
+grep -q 'suite' < <(proof summary) && pass "summary names the label" || fail "summary names the label"
+grep -q '3 passed' < <(proof summary) && pass "summary shows the output's last lines" || fail "summary shows the output's last lines"
 
 section "what doesn't count"
 expect 7 "a failing run exits with its own code" proof run ui -- sh -c 'exit 7'

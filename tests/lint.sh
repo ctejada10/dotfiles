@@ -64,7 +64,7 @@ if [ -f "$rules" ]; then
   grep -n '<!--' "$rules" >/dev/null && fail "has no HTML comments" || pass "has no HTML comments"
   odd=$(LC_ALL=C grep -n '[^ -~]' "$rules" || true)
   [ -z "$odd" ] && pass "is plain ASCII: no en dashes or invisible characters" || fail "is plain ASCII: no en dashes or invisible characters" "$odd"
-  head -n 8 "$rules" | grep -q 'never co-authored by an AI agent' \
+  grep -q 'never co-authored by an AI agent' < <(head -n 8 "$rules") \
     && pass "opens with the no-AI-attribution rule" || fail "opens with the no-AI-attribution rule"
   stray=$(sed 's/`[^`]*`//g' "$rules" | grep -n '@' || true)
   [ -z "$stray" ] && pass "has no @ outside backticks" || fail "has no @ outside backticks" "$stray"

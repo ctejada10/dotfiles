@@ -30,7 +30,7 @@ else
 fi
 
 if command -v go >/dev/null 2>&1; then
-  if ! no-mistakes --version 2>/dev/null | grep -qF {{ .pins.noMistakes | trimPrefix "v" | squote }}; then
+  if ! grep -qF {{ .pins.noMistakes | trimPrefix "v" | squote }} < <(no-mistakes --version 2>/dev/null); then
     if GOBIN="$HOME/.local/bin" go install {{ printf "github.com/kunchenguid/no-mistakes/cmd/no-mistakes@%s" .pins.noMistakes | squote }}; then
       say "installed no-mistakes {{ .pins.noMistakes }}"
     else

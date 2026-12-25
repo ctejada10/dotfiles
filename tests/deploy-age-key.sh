@@ -2,8 +2,9 @@
 # deploy's post-quantum age key, the deploy role's own shell step, run on
 # throwaway keys files: none yet, a classical key, a classical key with no
 # final newline, and one already moved. Every key must still read after, and
-# a second run must change nothing. Needs age 1.3 or later; elsewhere it says
-# so and skips.
+# a second run must change nothing. Classical keys are asked for by name,
+# since age 1.4 makes a post-quantum one by default. Needs age 1.3 or later;
+# elsewhere it says so and skips.
 #
 #   bash tests/deploy-age-key.sh
 
@@ -44,9 +45,9 @@ for case in none classical no-newline moved; do
   d="$work/$case"
   mkdir -p "$d"
   case $case in
-    classical) age-keygen -o "$d/keys.txt" 2>/dev/null ;;
-    no-newline) printf '%s' "$(age-keygen 2>/dev/null)" > "$d/keys.txt" ;;
-    moved) age-keygen -o "$d/keys.txt" 2>/dev/null; age-keygen -pq 2>/dev/null >> "$d/keys.txt" ;;
+    classical) age-keygen -pq=false -o "$d/keys.txt" 2>/dev/null ;;
+    no-newline) printf '%s' "$(age-keygen -pq=false 2>/dev/null)" > "$d/keys.txt" ;;
+    moved) age-keygen -pq=false -o "$d/keys.txt" 2>/dev/null; age-keygen -pq 2>/dev/null >> "$d/keys.txt" ;;
   esac
   [ -e "$d/keys.txt" ] && chmod 644 "$d/keys.txt"
   before_classical=$(count "$d" "$classical")
@@ -77,7 +78,7 @@ done
 # as it was, with no temporary file left beside it.
 d="$work/bad-key"
 mkdir -p "$d"
-age-keygen -o "$d/keys.txt" 2>/dev/null
+age-keygen -pq=false -o "$d/keys.txt" 2>/dev/null
 before=$(cat "$d/keys.txt")
 printf '#!/bin/sh\nif [ "$1" = -pq ]; then echo "%sJUNK"; else exec "%s" "$@"; fi\n' "$pq" "$kg" > "$work/age-keygen"
 chmod +x "$work/age-keygen"

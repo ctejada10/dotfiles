@@ -57,7 +57,7 @@ run >/dev/null 2>&1
 [ "$(cat "$H/.ssh/config.local")" = "$before" ] && pass "a second run changes nothing" || fail "a second run changes nothing"
 printf '192.0.2.11\n' > "$answer"
 run >/dev/null 2>&1
-grep -c '^# >>> tilde' "$H/.ssh/config.local" | grep -qx 1 && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
+grep -qx 1 < <(grep -c '^# >>> tilde' "$H/.ssh/config.local") && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
   && pass "a new IP replaces the block, not adds one" || fail "a new IP replaces the block, not adds one" "$(cat "$H/.ssh/config.local")"
 printf 'not an address; rm -rf /\n' > "$answer"
 out=$(run 2>&1)

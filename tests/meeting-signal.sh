@@ -16,14 +16,14 @@ others=("ci")
 [ "$(uname)" = Darwin ] && others=("ci" "agent-mini" "agent-mini arnor" "laptop test-laptop")
 
 section "only arnor"
-head -4 "$REPO/home/dot_local/bin/executable_meeting-signal" | tr '\n' ' ' | grep -q 'ctejada10/morwen.*fd64e41' \
+grep -q 'ctejada10/morwen.*fd64e41' < <(head -4 "$REPO/home/dot_local/bin/executable_meeting-signal" | tr '\n' ' ') \
   && pass "the script names the morwen commit it came from" || fail "the script names the morwen commit it came from"
 for who in "${others[@]}"; do
   # shellcheck disable=SC2086
   sandbox $who >/dev/null 2>&1
   [ -z "$(cz execute-template < "$src" | tr -d '[:space:]')" ] \
     && pass "the setup script renders to nothing as $who" || fail "the setup script renders to nothing as $who"
-  cz managed --include=files 2>/dev/null | grep -q 'meeting-signal' \
+  grep -q 'meeting-signal' < <(cz managed --include=files 2>/dev/null) \
     && fail "manages nothing of it as $who" "$(cz managed --include=files | grep meeting-signal)" || pass "manages nothing of it as $who"
   rm -rf "$SANDBOX"
 done
@@ -35,7 +35,7 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 sandbox laptop arnor arnor >/dev/null 2>&1
-cz managed 2>/dev/null | grep -qx '.local/bin/meeting-signal' \
+grep -qx '.local/bin/meeting-signal' < <(cz managed 2>/dev/null) \
   && pass "arnor gets the script in ~/.local/bin" || fail "arnor gets the script in ~/.local/bin" "$(cz managed | grep meeting)"
 
 script="$SANDBOX/meeting-signal.sh"

@@ -155,7 +155,7 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
   grep -q -- '--setblockall on' <<< "$mini" && fail "the mini never turns block-all on" || pass "the mini never turns block-all on"
   # Stealth mode set while the firewall's own change is still landing never
   # takes effect, so every change waits before the next.
-  sed -n '/^fw_ensure() {$/,/^}$/p' <<< "$mini" | grep -qE '^ +sleep [1-9]' \
+  grep -qE '^ +sleep [1-9]' < <(sed -n '/^fw_ensure() {$/,/^}$/p' <<< "$mini") \
     && pass "the mini lets each firewall change land before the next" \
     || fail "the mini lets each firewall change land before the next"
   # Code, not comments: the laptop renders none of it.
@@ -248,7 +248,7 @@ sandbox ci >/dev/null 2>&1
 cz apply --exclude=scripts,externals >/dev/null 2>&1
 cfg="$SANDBOX/home/.ssh/config"
 # shellcheck disable=SC2088 # the config holds the ~ as written
-awk '/^Host \*$/ { f = 1; next } /^(Host|Match) / { f = 0 } f && $1 == "Include" { print $2 }' "$cfg" | grep -qxF '~/.ssh/kex.conf' \
+grep -qxF '~/.ssh/kex.conf' < <(awk '/^Host \*$/ { f = 1; next } /^(Host|Match) / { f = 0 } f && $1 == "Include" { print $2 }' "$cfg") \
   && pass "Host * includes ~/.ssh/kex.conf" || fail "Host * includes ~/.ssh/kex.conf" "$(cat "$cfg")"
 # ssh expands ~ from the account, not HOME, so the copy it reads names the
 # sandbox's kex.conf instead.
@@ -545,7 +545,7 @@ if [ "$(uname)" = Darwin ]; then
     && pass "keeps gh's empty helper lines exactly" || fail "keeps gh's empty helper lines exactly"
   grep -qx $'\thelper = !/opt/homebrew/bin/gh auth git-credential' <<< "$gitconfig" \
     && pass "uses gh as the credential helper" || fail "uses gh as the credential helper"
-  grep -c -F '[includeIf "gitdir/i:' <<< "$gitconfig" | grep -qx 1 \
+  grep -qx 1 < <(grep -c -F '[includeIf "gitdir/i:' <<< "$gitconfig") \
     && pass "has one includeIf, for Dropbox's old repositories folder" || fail "has one includeIf, for Dropbox's old repositories folder" "$(grep -A1 -F '[includeIf' <<< "$gitconfig")"
   grep -qx $'\tinsteadOf = git@github.com:' <<< "$gitconfig" \
     && pass "rewrites SSH GitHub URLs to HTTPS" || fail "rewrites SSH GitHub URLs to HTTPS"
@@ -596,7 +596,7 @@ fi
 
 section "Rust on both Macs"
 if [ "$(uname)" = Darwin ]; then
-  awk '/^if role ==/ {exit} 1' "$REPO/Brewfile" | grep -qx 'brew "rust"' \
+  grep -qx 'brew "rust"' < <(awk '/^if role ==/ {exit} 1' "$REPO/Brewfile") \
     && pass "the Brewfile installs rust on both Macs" || fail "the Brewfile installs rust on both Macs"
   sandbox agent-mini >/dev/null 2>&1
   cz apply --exclude=scripts,externals >/dev/null 2>&1
@@ -623,7 +623,7 @@ for role in $all_roles; do
     *) fail "role $role has node_exporter, or is ci" "give it node_exporter on :9100 for the tailnet only, then list it here" ;;
   esac
 done
-awk '/^if role ==/ {exit} 1' "$REPO/Brewfile" | grep -qx 'brew "node_exporter"' \
+grep -qx 'brew "node_exporter"' < <(awk '/^if role ==/ {exit} 1' "$REPO/Brewfile") \
   && pass "the Brewfile installs node_exporter on every Mac" || fail "the Brewfile installs node_exporter on every Mac"
 if [ "$(uname)" = Darwin ]; then
   for role in $mac_roles; do

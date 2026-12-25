@@ -206,7 +206,7 @@ defaults_set com.apple.commerce AutoUpdate bool true
 # Messages: no emoji or smart-quote substitution, no live spell check.
 messages=com.apple.messageshelper.MessageController
 for key in automaticEmojiSubstitutionEnablediMessage automaticQuoteSubstitutionEnabled continuousSpellCheckingEnabled; do
-  if defaults read "$messages" SOInputLineSettings 2>/dev/null | grep -q "\"\{0,1\}$key\"\{0,1\} = 0;"; then
+  if grep -q "\"\{0,1\}$key\"\{0,1\} = 0;" < <(defaults read "$messages" SOInputLineSettings 2>/dev/null); then
     UNCHANGED=$((UNCHANGED + 1))
   elif [ "$CHECK" = 1 ]; then
     say "would turn off Messages $key"; CHANGED=$((CHANGED + 1))
@@ -273,7 +273,7 @@ if [ -f "$freeze_marker" ]; then
 elif [ "$CHECK" = 1 ]; then
   say "would turn on restart after freeze"; CHANGED=$((CHANGED + 1))
 elif can_root && as_root systemsetup -setrestartfreeze on >/dev/null 2>&1 \
-     && sudo -n systemsetup -getrestartfreeze 2>/dev/null | grep -qi ': on'; then
+     && grep -qi ': on' < <(sudo -n systemsetup -getrestartfreeze 2>/dev/null); then
   mkdir -p "$(dirname "$freeze_marker")" && touch "$freeze_marker"
   say "turned on restart after freeze"; CHANGED=$((CHANGED + 1))
 else
@@ -621,11 +621,11 @@ fi
 fw=/usr/libexec/ApplicationFirewall/socketfilterfw
 # fw_ensure <get flag> <set flag> <on|off> <what the get prints when right> <name>
 fw_ensure() {
-  if "$fw" "$1" 2>/dev/null | grep -q "$4"; then
+  if grep -q "$4" < <("$fw" "$1" 2>/dev/null); then
     UNCHANGED=$((UNCHANGED + 1))
   elif [ "$CHECK" = 1 ]; then
     say "would turn $3 $5"; CHANGED=$((CHANGED + 1))
-  elif can_root && as_root "$fw" "$2" "$3" >/dev/null 2>&1 && "$fw" "$1" 2>/dev/null | grep -q "$4"; then
+  elif can_root && as_root "$fw" "$2" "$3" >/dev/null 2>&1 && grep -q "$4" < <("$fw" "$1" 2>/dev/null); then
     say "turned $3 $5"; CHANGED=$((CHANGED + 1))
     # The firewall's daemon applies a change after socketfilterfw returns,
     # seconds later on a busy Mac. Stealth mode set while it's still applying
