@@ -40,6 +40,7 @@
 .codex/auth.json
 .hermes/.env
 .local/share/meeting-signal
+.local/share/wake-signal
 .no-mistakes
 .colima
 .docker/config.json
@@ -91,10 +92,11 @@ Library/Application Support/Amethyst
 .amethyst.yml
 {{- end }}
 
-{{- /* arnor alone tells Morwen when it's in a meeting
-       (run_after_67-meeting-signal). */}}
+{{- /* arnor alone tells Morwen when it's in a meeting and when it wakes
+       (run_after_67-meeting-signal, run_after_68-wake-signal). */}}
 {{ if not (and (eq .role "laptop") (eq .hostname "arnor")) -}}
 .local/bin/meeting-signal
+.local/bin/wake-signal
 {{- end }}
 
 {{- /* arnor alone starts and stops Takku's recording by that signal. */}}

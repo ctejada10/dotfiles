@@ -13,7 +13,7 @@ managed() {
 }
 
 # Paths no role may ever manage: written by tools, or holding secrets.
-never='^((\.claude\.json|\.claude/(\.credentials\.json|backups|cache|file-history|history\.jsonl|ide|MAINTENANCE\.md|paste-cache|plans|plugins|projects|scheduled-tasks|session-env|sessions|settings\.local\.json|setup-intake\.md|shell-snapshots|skills/synced|spares|state|statsig|telemetry|todos|uploads)|\.claude/\.ponytail-[^/]*|\.claude/ponytail-statusline\.sh|\.claude/skills/no-mistakes|\.agents|\.no-mistakes|\.colima|\.docker/config\.json|firstmate|\.local/share/firstmate|\.treehouse|worktrees|Library/Application Support/email-workflow|\.claude-api|\.t3|\.codex/auth\.json|\.hermes/\.env|\.local/share/meeting-signal|\.config/(gh|op|rclone|sops)|Library/Application Support/sops|\.ssh/known_hosts|\.ssh/[^/]*_signing|\.ssh/id_[^/]*|\.ssh/arnor(_claude)?)(/.*)?|agent-drafts/.+)$'
+never='^((\.claude\.json|\.claude/(\.credentials\.json|backups|cache|file-history|history\.jsonl|ide|MAINTENANCE\.md|paste-cache|plans|plugins|projects|scheduled-tasks|session-env|sessions|settings\.local\.json|setup-intake\.md|shell-snapshots|skills/synced|spares|state|statsig|telemetry|todos|uploads)|\.claude/\.ponytail-[^/]*|\.claude/ponytail-statusline\.sh|\.claude/skills/no-mistakes|\.agents|\.no-mistakes|\.colima|\.docker/config\.json|firstmate|\.local/share/firstmate|\.treehouse|worktrees|Library/Application Support/email-workflow|\.claude-api|\.t3|\.codex/auth\.json|\.hermes/\.env|\.local/share/(meeting|wake)-signal|\.config/(gh|op|rclone|sops)|Library/Application Support/sops|\.ssh/known_hosts|\.ssh/[^/]*_signing|\.ssh/id_[^/]*|\.ssh/arnor(_claude)?)(/.*)?|agent-drafts/.+)$'
 
 has()   { grep -qxF "$2" <<< "$1"; }
 lacks() { ! grep -qxF "$2" <<< "$1"; }
