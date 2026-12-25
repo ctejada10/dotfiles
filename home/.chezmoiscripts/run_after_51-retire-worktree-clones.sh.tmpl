@@ -42,8 +42,8 @@ for repo in morwen manwe; do
   # A worktree of the new clone there means agents already work in that
   # folder, so a sweep at one day would reach their work: leave the rest to
   # the daily job.
-  if git -C "$real" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' |
-    grep -q -F -e "$old/" -e "$old_real/"; then
+  if grep -q -F -e "$old/" -e "$old_real/" \
+    < <(git -C "$real" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'); then
     touch "$marker"
     warn "$HOME/src/$repo already has worktrees in $old, so the old copies there are left to the daily job's 14 days"
     continue
