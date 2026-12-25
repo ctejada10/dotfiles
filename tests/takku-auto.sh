@@ -15,7 +15,7 @@ section "only arnor"
 for who in "${others[@]}"; do
   # shellcheck disable=SC2086
   sandbox $who >/dev/null 2>&1
-  cz managed --include=files 2>/dev/null | grep -q 'takku-auto' \
+  grep -q 'takku-auto' < <(cz managed --include=files 2>/dev/null) \
     && fail "manages nothing of it as $who" "$(cz managed --include=files | grep takku-auto)" || pass "manages nothing of it as $who"
   rm -rf "$SANDBOX"
 done
@@ -27,14 +27,14 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 sandbox laptop arnor arnor >/dev/null 2>&1
-cz managed 2>/dev/null | grep -qx '.local/bin/takku-auto' \
+grep -qx '.local/bin/takku-auto' < <(cz managed 2>/dev/null) \
   && pass "arnor gets the script in ~/.local/bin" || fail "arnor gets the script in ~/.local/bin"
 plist="$SANDBOX/takku-auto.plist"
 cz execute-template < "$REPO/home/private_Library/LaunchAgents/com.carlosetejada.takku-auto.plist.tmpl" > "$plist"
 plutil -lint "$plist" >/dev/null 2>&1 && pass "its plist is valid" || fail "its plist is valid" "$(plutil -lint "$plist")"
 [ "$(plutil -extract StartInterval raw -o - "$plist")" = 60 ] && [ "$(plutil -extract RunAtLoad raw -o - "$plist")" = true ] \
   && pass "it runs at load and every 60 seconds" || fail "it runs at load and every 60 seconds"
-cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl" | grep -q '^load takku-auto ' \
+grep -q '^load takku-auto ' < <(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl") \
   && pass "the launch-agents script loads it" || fail "the launch-agents script loads it"
 
 PY=/opt/homebrew/opt/python@3.14/bin/python3.14

@@ -103,7 +103,7 @@ refuses() {
   local err
   if err=$(hookrun remove "" "" "$2" 2>&1 >/dev/null); then
     fail "refuses one $1"
-  elif printf '%s\n' "$err" | grep -Fq -- "$3"; then
+  elif grep -Fq -- "$3" <<< "$err"; then
     pass "refuses one $1, saying what would be lost"
   else
     fail "refuses one $1, saying what would be lost" "$err"
@@ -149,7 +149,7 @@ g clone -q "$work/repo.origin.git" "$p/vendor/lib" 2>/dev/null
 g -C "$p/vendor/lib" commit -q --allow-empty -m "patch lib"
 [ -z "$(git -C "$p" status --porcelain)" ] || fail "git status hides the clone" "$(git -C "$p" status --porcelain)"
 refuses "with a clone in an ignored folder" "$p" "contains another repository or worktree ($(cd "$p" && pwd -P)/vendor/lib)"
-git -C "$p/vendor/lib" log -1 --format=%s 2>/dev/null | grep -q 'patch lib' && pass "keeps that clone" || fail "keeps that clone"
+grep -q 'patch lib' < <(git -C "$p/vendor/lib" log -1 --format=%s 2>/dev/null) && pass "keeps that clone" || fail "keeps that clone"
 # A commit reset away on a pushed branch, which only the branch's reflog holds.
 p=$(pushed rl)
 g -C "$p" commit -q --allow-empty -m "reset away"; x=$(git -C "$p" rev-parse HEAD)
@@ -159,7 +159,7 @@ err=$(hookrun remove "" "" "$p" 2>&1 >/dev/null) && [ ! -e "$p" ] \
   || fail "removes the worktree of a branch whose reflog alone holds a commit" "$err"
 git -C "$work/repo" rev-parse -q --verify refs/heads/worktree-rl >/dev/null && reach "$x" \
   && pass "keeps that branch, so its reflog keeps the commit" || fail "keeps that branch, so its reflog keeps the commit"
-printf '%s\n' "$err" | grep -Fq "kept branch worktree-rl: it or its reflog holds 1 commit(s)" \
+grep -Fq "kept branch worktree-rl: it or its reflog holds 1 commit(s)" <<< "$err" \
   && pass "says why it kept the branch" || fail "says why it kept the branch" "$err"
 # A commit amended before the push: the old one lives on in the new one.
 p=$(hookrun create amend "$work/repo" "" 2>/dev/null | tail -n 1)
@@ -287,7 +287,7 @@ else
   pass "refuses a repo in Dropbox reached through a link"
 fi
 err=$(hookrun create probe "$box/oldrepo" "" 2>&1 >/dev/null)
-printf '%s\n' "$err" | grep -Fq "oldrepo is in Dropbox's repositories folder, the repos' old home" \
+grep -Fq "oldrepo is in Dropbox's repositories folder, the repos' old home" <<< "$err" \
   && pass "says the repo is in the repos' old home" || fail "says the repo is in the repos' old home" "$err"
 [ -z "$(git -C "$box/oldrepo" branch --list worktree-probe)" ] && [ ! -e "$box/oldrepo/.git/FETCH_HEAD" ] \
   && [ ! -e "$HOME/worktrees/oldrepo/probe" ] \

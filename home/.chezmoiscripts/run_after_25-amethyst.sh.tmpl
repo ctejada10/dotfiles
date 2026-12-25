@@ -218,7 +218,7 @@ login_item() {
   if ! items=$(timeout_run 20 osascript -e 'tell application "System Events" to get the path of every login item' 2>&1); then
     warn "couldn't read the login items, so Amethyst may not start at login ($items). This terminal may need to be allowed to control System Events; the next apply tries again."
     return 1
-  elif tr ',' '\n' <<< "$items" | sed 's/^ *//' | grep -qxF "$app"; then
+  elif grep -qxF "$app" < <(tr ',' '\n' <<< "$items" | sed 's/^ *//'); then
     :
   elif [ "$CHECK" = 1 ]; then
     say "would start Amethyst at login"

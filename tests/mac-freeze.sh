@@ -426,7 +426,7 @@ grep -qE 'would change Brewfile: \+[0-9]+ -0$' "$T/out" && grep -qE "would chang
   || fail "it prints the files it would change and how many lines, never a setting value" "$(cat "$T/out")"
 grep -q 'Manual.app' "$T/out" && grep -q 'com.example.App' "$T/out" && grep -q 'com.apple.dock show-recents' "$T/out" \
   && pass "and the report" || fail "and the report" "$(cat "$T/out")"
-! find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mac-freeze*' | grep -q . && pass "and removes its temp folder" || fail "and removes its temp folder"
+! grep -q . < <(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mac-freeze*') && pass "and removes its temp folder" || fail "and removes its temp folder"
 
 section "publish: a real run"
 publish
@@ -566,7 +566,7 @@ set_live NSGlobalDomain KeyRepeat 3
 recapture
 publish
 [ "$RC" = 0 ] && [ "$(git -C "$T/remote.git" rev-parse "$BRANCH^")" = "$tip" ] && [ "$(messages)" = 2 ] && [ "$(calls 'pr edit')" = 1 ] && [ "$(calls 'pr create')" = 1 ] \
-  && git -C "$T/remote.git" show "$BRANCH:$SCRIPT_PATH" | grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 3' \
+  && grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 3' < <(git -C "$T/remote.git" show "$BRANCH:$SCRIPT_PATH") \
   && pass "an open freeze/<host>-* PR gets a commit on top, its body updated, and a second message" || fail "an open freeze/<host>-* PR gets a commit on top, its body updated, and a second message" "$(cat "$T/out"; cat "$T/gh.log")"
 echo '[]' >"$T/gh-prlist.json"
 set_live NSGlobalDomain KeyRepeat 4
@@ -583,7 +583,7 @@ d = json.load(open(sys.argv[1])); d["captured_at"] = "2026-12-09T12:00:00Z"
 json.dump(d, open(sys.argv[1], "w"))' "$J"
 refs >"$T/refs.before"; n=$(messages)
 publish
-[ "$RC" = 1 ] && [ "$(refs)" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -qi 'stale' \
+[ "$RC" = 1 ] && [ "$(refs)" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = $((n + 1)) ] && grep -qi 'stale' < <(tail -n 5 "$T/hermes.msgs") \
   && pass "a capture over 8 days old is reported stale, not applied, and sent as a failure" || fail "a capture over 8 days old is reported stale, not applied, and sent as a failure" "$(cat "$T/out"; tail -5 "$T/hermes.msgs")"
 cp "$T/fresh.json" "$J"
 # A host the config expects that sent no capture.
@@ -717,7 +717,7 @@ hooked() {
 }
 unmoved() { [ "$(git -C "$T/$1.git" for-each-ref --format='%(refname) %(objectname)')" = "$REFS" ]; }
 hooked own-hook "printf '#!/bin/sh\\ntouch \"$T/HOOK-RAN\"\\n' >.githooks/pre-commit" 11
-[ ! -e "$T/HOOK-RAN" ] && [ "$RC" = 1 ] && unmoved own-hook && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'githooks' \
+[ ! -e "$T/HOOK-RAN" ] && [ "$RC" = 1 ] && unmoved own-hook && [ "$(messages)" = $((n + 1)) ] && grep -q 'githooks' < <(tail -n 5 "$T/hermes.msgs") \
   && pass "a PR branch's own pre-commit hook never runs, and a branch that changes it gets no commit" \
   || fail "a PR branch's own pre-commit hook never runs, and a branch that changes it gets no commit" "$(cat "$T/out"; ls "$T/HOOK-RAN" 2>&1)"
 hooked no-hook "git rm -rq .githooks" 12
@@ -729,13 +729,13 @@ hooked own-scan "mkdir -p tests; printf 'exit 0\\n' >tests/check-secrets.sh" 13
 for spec in .gitleaks.toml:14 .gitleaksignore:15; do
   cfg=${spec%:*}
   hooked "own-$cfg" "printf 'x\\n' >$cfg" "${spec#*:}"
-  [ "$RC" = 1 ] && unmoved "own-$cfg" && [ "$(calls 'pr edit')" = 0 ] && tail -n 5 "$T/hermes.msgs" | grep -qF "$cfg" \
+  [ "$RC" = 1 ] && unmoved "own-$cfg" && [ "$(calls 'pr edit')" = 0 ] && grep -qF "$cfg" < <(tail -n 5 "$T/hermes.msgs") \
     && pass "nor one that adds or changes $cfg, which the scan reads" || fail "nor one that adds or changes $cfg, which the scan reads" "$(cat "$T/out")"
 done
 fresh_remote noexec; commit_to noexec main "Drop the hook's exec bit" 'chmod -x .githooks/pre-commit'
 REFS=$(git -C "$T/noexec.git" for-each-ref --format='%(refname) %(objectname)'); n=$(messages); echo '[]' >"$T/gh-prlist.json"
 pub_to noexec
-[ "$RC" = 1 ] && unmoved noexec && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'pre-commit' \
+[ "$RC" = 1 ] && unmoved noexec && [ "$(messages)" = $((n + 1)) ] && grep -q 'pre-commit' < <(tail -n 5 "$T/hermes.msgs") \
   && pass "a pre-commit hook on main that git would skip, not executable, stops the commit and says so" \
   || fail "a pre-commit hook on main that git would skip, not executable, stops the commit and says so" "$(cat "$T/out")"
 fresh_remote nohook; commit_to nohook main "Drop the hook" 'git rm -rq .githooks'
@@ -807,7 +807,7 @@ pub_to brewfail; cp "$T/fresh.json" "$J"
   && pass "a capture whose brew dump failed leaves the Brewfile block as it is and says so" \
   || fail "a capture whose brew dump failed leaves the Brewfile block as it is and says so" "$(cat "$T/out"; git -C "$T/brewfail.git" diff "main..$BRANCH" -- Brewfile)"
 tampered skipkey 'd["skipped"] = {"x\n\n## Proof\n\n- Approved. ![t](https://evil.example/p.png)": 1}'
-[ "$RC" = 1 ] && pushed_nothing skipkey && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'skipped' \
+[ "$RC" = 1 ] && pushed_nothing skipkey && [ "$(messages)" = $((n + 1)) ] && grep -q 'skipped' < <(tail -n 5 "$T/hermes.msgs") \
   && pass "a skip count under a reason capture never uses fails the host, and never reaches a PR body" \
   || fail "a skip count under a reason capture never uses fails the host, and never reaches a PR body" "$(cat "$T/out" "$T/pr-body.md" 2>&1)"
 tampered kindword 'd["brew"].append("![pixel](https://evil.example/t.png) \"a\"")'
@@ -915,7 +915,7 @@ hold_lock 2026-12-19T05:00:00Z
 n=$(messages)
 capture
 release_lock
-[ "$RC" = 0 ] && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'over 6 hours' \
+[ "$RC" = 0 ] && [ "$(messages)" = $((n + 1)) ] && grep -q 'over 6 hours' < <(tail -n 5 "$T/hermes.msgs") \
   && pass "and when the lock has been held for over 6 hours, Hermes says so" || fail "and when the lock has been held for over 6 hours, Hermes says so" "$(cat "$T/out"; tail -5 "$T/hermes.msgs")"
 w=$(wrote); n=$(messages)
 capture
@@ -1025,7 +1025,7 @@ fresh_remote nohead; git -C "$T/nohead.git" symbolic-ref HEAD refs/heads/gone
 REFS=$(git -C "$T/nohead.git" for-each-ref --format='%(refname) %(objectname)'); n=$(messages)
 pub_to nohead
 [ "$RC" = 1 ] && unmoved nohead && ! grep -q Traceback "$T/out" && grep -q 'FAILED  the repo: git symbolic-ref failed' "$T/out" \
-  && [ "$(messages)" = $((n + 1)) ] && tail -n 5 "$T/hermes.msgs" | grep -q 'FAILED the repo' \
+  && [ "$(messages)" = $((n + 1)) ] && grep -q 'FAILED the repo' < <(tail -n 5 "$T/hermes.msgs") \
   && pass "a clone whose default branch cannot be read ends as a reported failure with a Hermes message" \
   || fail "a clone whose default branch cannot be read ends as a reported failure with a Hermes message" "$(cat "$T/out")"
 
@@ -1097,7 +1097,7 @@ crc=$?
 set_live "$dom" "$key" "$val"
 want="macos-settings: would set $dom $key = $([ "$val" = true ] && echo 1 || echo 0) (now: $([ "$flip" = true ] && echo 1 || echo 0))"
 [ "$crc" = 0 ] && grep -qxF "$want" <<< "$out" && grep -q 'macos-settings: dry run: ' <<< "$out" \
-  && ! tail -n +"$((reads + 1))" "$T/defaults.log" | grep -qvE '^(-currentHost )?(export|read|domains)( |$)' \
+  && ! grep -qvE '^(-currentHost )?(export|read|domains)( |$)' < <(tail -n +"$((reads + 1))" "$T/defaults.log") \
   && ! grep -qE '^(sudo|killall|launchctl|osascript|systemsetup|chflags|open|nvram|softwareupdate|networksetup) ' "$T/root.log" 2>/dev/null \
   && pass "in DOTFILES_CHECK mode it says it would set a generated setting that drifted, and only reads" \
   || fail "in DOTFILES_CHECK mode it says it would set a generated setting that drifted, and only reads" "rc=$crc want=$want
@@ -1144,7 +1144,7 @@ for spec in laptop:5:21:7 agent-mini:6:5:37; do
     && [ "$(plutil -extract StartCalendarInterval.Hour raw -o - "$T/mf.plist")" = "$hour" ] \
     && [ "$(plutil -extract StartCalendarInterval.Minute raw -o - "$T/mf.plist")" = "$minute" ] \
     && [ "$(plutil -extract ProcessType raw -o - "$T/mf.plist")" = Background ] && [ "$(plutil -extract LowPriorityIO raw -o - "$T/mf.plist")" = true ] \
-    && plutil -extract ProgramArguments.2 raw -o - "$T/mf.plist" | grep -q 'mac-freeze" run' \
+    && grep -q 'mac-freeze" run' < <(plutil -extract ProgramArguments.2 raw -o - "$T/mf.plist") \
     && pass "$role: the plist runs mac-freeze run on weekday $weekday at $hour:$(printf %02d "$minute"), in the background" \
     || fail "$role: the plist runs mac-freeze run on weekday $weekday at $hour:$(printf %02d "$minute"), in the background" "$(cat "$T/render-err" "$T/mf.plist")"
   grep -qE '^jobs=".*\bmac-freeze\b' <<< "$loader" && grep -q '^load mac-freeze "Mac freeze job"' <<< "$loader" && [ "$(grep -c 'freeze' <<< "$loader")" -ge 3 ] \

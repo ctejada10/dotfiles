@@ -980,7 +980,7 @@ git -C "$EV" bundle create -q "$T/pl/jobs/local.bundle" --branches --not --remot
 plant "$T/pl"
 head_before=$(git -C "$P/src/jobs" rev-parse HEAD)
 run 2026-03-13 restore jobs --from "$PL" --root "$P/src" --identity-file "$T/key.txt"
-[ "$RC" = 1 ] && grep -F "$P/src/jobs | git could not fetch the archive's commits (" "$ATT" | grep -q hasDotgit &&
+[ "$RC" = 1 ] && grep -q hasDotgit < <(grep -F "$P/src/jobs | git could not fetch the archive's commits (" "$ATT") &&
   [ "$(git -C "$P/src/jobs" rev-parse HEAD)" = "$head_before" ] && ! git -C "$P/src/jobs" cat-file -e "$evil" 2>/dev/null &&
   [ ! -e "$P/src/jobs/.git/hooks/pre-commit" ] && [ ! -e "$P/src/jobs/planted.txt" ] && [ ! -e "$T/hook-ran" ] \
   && pass "a bundle whose commit holds a .GIT is stopped at the fetch, and none of it gets into the clone" \

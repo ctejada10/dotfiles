@@ -27,8 +27,8 @@ problems() {
     grep -Eq '(effort|reasoningEffort|thinking_level)=(xhigh|max)' <<< "$line" && echo "above high: $line"
     grep -q 'fastMode' <<< "$line" && echo "fastMode: $line"
     grep -q 'claude-fable' <<< "$line" && ! grep -q '^arena runners: ' <<< "$line" && echo "Fable outside the arena runners: $line"
-    grep -Eo 'gemini-4-neon[^,]*' <<< "$line" | grep -vq 'thinking_level=high' && echo "Neon not at high: $line"
-    grep -Eo 'codex/[^,]*' <<< "$line" | grep -Evq 'reasoningEffort=(low|medium)' && echo "Codex above medium: $line"
+    grep -vq 'thinking_level=high' < <(grep -Eo 'gemini-4-neon[^,]*' <<< "$line") && echo "Neon not at high: $line"
+    grep -Evq 'reasoningEffort=(low|medium)' < <(grep -Eo 'codex/[^,]*' <<< "$line") && echo "Codex above medium: $line"
   done < "$file"
 }
 

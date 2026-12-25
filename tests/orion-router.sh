@@ -394,7 +394,7 @@ for role in laptop agent-mini; do
     is "it starts the app at login, and again only after a crash" \
       "$(for k in Label ProgramArguments.0 RunAtLoad KeepAlive.SuccessfulExit; do plutil -extract $k raw -o - "$plist"; done | sed "s#$HOME#~#" | tr '\n' ' ')" \
       "com.carlosetejada.orion-router ~/Applications/Orion Router.app/Contents/MacOS/applet true false "
-    cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl" | grep -q '^load orion-router ' \
+    grep -q '^load orion-router ' < <(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl") \
       && pass "and the launch-agents script loads it" || fail "and the launch-agents script loads it"
   fi
   cleanup_sandbox

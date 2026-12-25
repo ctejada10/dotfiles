@@ -215,7 +215,7 @@ for r in alpha beta "gamma two"; do
   [ "$(bundles "$r")" = 2026-01-04.bundle ] && grep -Fq "SAME    $SRC/$r | refs unchanged since 2026-01-04.bundle" "$OUT" \
     && pass "$r: skipped, with no new bundle" || fail "$r: skipped, with no new bundle" "$(cat "$OUT")"
 done
-! calls_since "$calls" | grep -q ' bundle ' && pass "it ran no git bundle, so it read no bundle" || fail "it ran no git bundle, so it read no bundle"
+! grep -q ' bundle ' < <(calls_since "$calls") && pass "it ran no git bundle, so it read no bundle" || fail "it ran no git bundle, so it read no bundle"
 
 section "a new commit, branch or stash makes a new bundle, and the old one stays"
 commit "$SRC/alpha" more
@@ -320,7 +320,7 @@ run 2026-03-08
 state_of "$DBX" >"$T/ln.after"
 [ "$RC" = 1 ] && cmp -s "$T/ln.before" "$T/ln.after" \
   && pass "a link: the run exits 1 and writes nothing in Dropbox" || fail "a link: the run exits 1 and writes nothing in Dropbox" "$(cat "$OUT")"
-! calls_since "$calls" | grep -q 'for-each-ref' && pass "and reads no repo through it" || fail "and reads no repo through it"
+! grep -q 'for-each-ref' < <(calls_since "$calls") && pass "and reads no repo through it" || fail "and reads no repo through it"
 grep -Fxq "$SRC | a link to $T/src.real, not a folder of clones, so no repo was snapshotted; remove just the link with unlink, never what it points to, then run chezmoi apply, which clones the repos into a real folder" "$ATT" \
   && pass "attention says how to replace it" || fail "attention says how to replace it" "$(cat "$ATT")"
 rm "$SRC"
@@ -368,7 +368,7 @@ commit "$SRC/gamma two" perm
 chmod 500 "$SNAP/beta"
 run 2026-03-22
 chmod 700 "$SNAP/beta"
-[ "$RC" = 1 ] && grep -F "$SRC/beta | snapshot failed: git bundle create: fatal: Unable to create" "$ATT" | grep -Fq "Permission denied; its older bundles are as they were, and the next run tries again" \
+[ "$RC" = 1 ] && grep -Fq "Permission denied; its older bundles are as they were, and the next run tries again" < <(grep -F "$SRC/beta | snapshot failed: git bundle create: fatal: Unable to create" "$ATT") \
   && pass "permission denied is a failed snapshot, with git's error" || fail "permission denied is a failed snapshot, with git's error" "$(cat "$ATT")"
 ! grep -q kickstart "$ATT" && pass "and not taken for macOS refusing the job" || fail "and not taken for macOS refusing the job" "$(cat "$ATT")"
 [ -f "$SNAP/gamma two/2026-03-22.bundle" ] && pass "the run goes on to the next repo" || fail "the run goes on to the next repo" "$(cat "$OUT")"
@@ -481,8 +481,8 @@ apply
 touch -t 203001010000 "$MT"
 touch -t 202001010000 "$MS"
 apply
-[ "$(loads | grep -c .)" = 2 ] && loads | grep -q '^bootout gui/[0-9]*/com\.carlosetejada\.repo-snapshots$' &&
-  loads | grep -q '^bootstrap gui/[0-9]* .*/com\.carlosetejada\.repo-snapshots\.plist$' \
+[ "$(loads | grep -c .)" = 2 ] && grep -q '^bootout gui/[0-9]*/com\.carlosetejada\.repo-snapshots$' < <(loads) &&
+  grep -q '^bootstrap gui/[0-9]* .*/com\.carlosetejada\.repo-snapshots\.plist$' < <(loads) \
   && pass "a changed snapshot plist reloads that job alone" || fail "a changed snapshot plist reloads that job alone" "$(loads)"
 [ "$(stat -f %Sm -t %Y "$MT")" = 2030 ] && [ ! "$P/com.carlosetejada.repo-snapshots.plist" -nt "$MS" ] \
   && pass "and refreshes that job's marker alone" || fail "and refreshes that job's marker alone"

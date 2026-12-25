@@ -41,7 +41,7 @@ trap 'rm -rf "$work"' EXIT
 key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyOnlyNotARealOneAtAll000000000000 test"
 if out=$(ap cloud-init.yml -e "out=$work/user-data" -e "{\"login_key\": \"$key\"}" 2>&1); then
   pass "renders"
-  head -n 1 "$work/user-data" | grep -qx '#cloud-config' && pass "starts with #cloud-config" || fail "starts with #cloud-config"
+  grep -qx '#cloud-config' < <(head -n 1 "$work/user-data") && pass "starts with #cloud-config" || fail "starts with #cloud-config"
   grep -qF "$key" "$work/user-data" && pass "carries the login key" || fail "carries the login key"
   grep -qx 'ssh_pwauth: false' "$work/user-data" && pass "turns password login off" || fail "turns password login off"
   (cd "$dir" && uv run --quiet python -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$work/user-data") \
@@ -334,8 +334,8 @@ whens=$(grep -E '^ +(when:|- )' <<< "$tasks" | grep -v '^- name:' | sort -u)
   && pass "and nothing but the opt-out skips it" || fail "and nothing but the opt-out skips it" "$whens"
 found=$(grep -rnE -- '^[^#]*web\.listen-address' "$dir/site.yml" "$dir/packages.yml" "$dir/roles" "$dir/hosts")
 [ -z "$found" ] && pass "nothing sets its listen address" || fail "nothing sets its listen address" "$found"
-grep -A3 -- '- name: Deny incoming by default' "$dir/roles/firewall/tasks/main.yml" | grep -qx '    default: deny' \
-  && grep -B2 -- '    interface: tailscale0' "$dir/roles/firewall/tasks/main.yml" | grep -qx '    rule: allow' \
+grep -qx '    default: deny' < <(grep -A3 -- '- name: Deny incoming by default' "$dir/roles/firewall/tasks/main.yml") \
+  && grep -qx '    rule: allow' < <(grep -B2 -- '    interface: tailscale0' "$dir/roles/firewall/tasks/main.yml") \
   && pass "UFW denies incoming and allows the tailnet" || fail "UFW denies incoming and allows the tailnet"
 # Read as Ansible reads them, so a quoted port or a range counts too.
 # include_vars would win over the opt-out list, so no host file sets it.

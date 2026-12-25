@@ -127,22 +127,22 @@ reset MERGED
 printf '1' > "$work/hermes.status"
 pend t11; notify t11
 [ "$status" -eq 0 ] && pass "still exits 0" || fail "still exits 0" "exit $status"
-[ "$(lines)" -eq 1 ] && cut -f7 "$log" | grep -qx 'notify-failed' \
+[ "$(lines)" -eq 1 ] && grep -qx 'notify-failed' < <(cut -f7 "$log") \
   && pass "logs the merge once, as notify-failed" || fail "logs the merge once, as notify-failed" "$(cat "$log")"
 rm "$work/hermes.status"
 pend t12; notify t12
-[ "$(calls)" -eq 2 ] && [ "$(lines)" -eq 2 ] && tail -n 1 "$log" | cut -f7 | grep -qx sent \
+[ "$(calls)" -eq 2 ] && [ "$(lines)" -eq 2 ] && grep -qx sent < <(tail -n 1 "$log" | cut -f7) \
   && pass "a merge whose notice failed is sent on the next run" || fail "a merge whose notice failed is sent on the next run" "$(cat "$log")"
 reset MERGED
 mv "$work/home/.local/bin/hermes" "$work/hermes.off"
 pend t13; notify t13
-[ "$status" -eq 0 ] && cut -f7 "$log" | grep -qx 'notify-failed' \
+[ "$status" -eq 0 ] && grep -qx 'notify-failed' < <(cut -f7 "$log") \
   && pass "no hermes at all logs notify-failed" || fail "no hermes at all logs notify-failed" "$(cat "$log")"
 mv "$work/hermes.off" "$work/home/.local/bin/hermes"
 reset MERGED
 printf '25' > "$work/hermes.sleep"
 pend t14; began=$SECONDS; notify t14; took=$((SECONDS - began))
-[ "$took" -lt 20 ] && cut -f7 "$log" | grep -qx 'notify-failed' \
+[ "$took" -lt 20 ] && grep -qx 'notify-failed' < <(cut -f7 "$log") \
   && pass "a hermes that hangs is given up on after 10 seconds ($took s)" || fail "a hermes that hangs is given up on after 10 seconds" "$took s: $(cat "$log" 2>/dev/null)"
 
 section "two notices at once"

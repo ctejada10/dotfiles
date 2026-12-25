@@ -89,7 +89,7 @@ git -C "$repo" add src/today.sh
 out=$(cr count)
 grep -qx $'1\tsrc/today.sh' <<< "$out" && pass "counts only the comment under a Raycast header" || fail "counts only the comment under a Raycast header" "$out"
 printf '# Required parameters: the base URL and the key\n' > "$repo/src/other.sh"; git -C "$repo" add src/other.sh
-cr count | grep -qx $'1\tsrc/other.sh' && pass "a label with more text after it still counts" || fail "a label with more text after it still counts" "$(cr count)"
+grep -qx $'1\tsrc/other.sh' < <(cr count) && pass "a label with more text after it still counts" || fail "a label with more text after it still counts" "$(cr count)"
 git -C "$repo" rm -q -f src/today.sh src/other.sh
 
 # edit <sed script> <file>: in place. macOS's sed and GNU's take -i differently.
@@ -109,7 +109,7 @@ expect 1 "a comment in a file the baseline doesn't name fails" cr check
 git -C "$repo" rm -q -f src/new.py
 edit '/Loop over the items/d' "$repo/src/app.py"
 expect 0 "fewer comments pass" cr check
-cr check | grep -q 'under their baseline' && pass "and it says to lock that in" || fail "and it says to lock that in"
+grep -q 'under their baseline' < <(cr check) && pass "and it says to lock that in" || fail "and it says to lock that in"
 expect 0 "baseline lowers the count" cr baseline
 grep -q '"src/app.py": 2' "$repo/.comment-baseline.json" && pass "to today's count" || fail "to today's count" "$(cat "$repo/.comment-baseline.json")"
 git -C "$repo" checkout -q src/app.py
@@ -121,7 +121,7 @@ git -C "$repo" checkout -q .comment-baseline.json 2>/dev/null || true
 section "excludes"
 printf '{"files": {}, "exclude": ["web/*"]}\n' > "$repo/.comment-baseline.json"
 edit '/Loop over the items/d' "$repo/src/app.py"
-cr count | grep -q 'web/app.ts' && fail "an exclude glob skips its files" || pass "an exclude glob skips its files"
+grep -q 'web/app.ts' < <(cr count) && fail "an exclude glob skips its files" || pass "an exclude glob skips its files"
 
 section "diff"
 git -C "$repo" checkout -q src/app.py
@@ -138,7 +138,7 @@ grep -q '^2 counted comment' <<< "$out" && pass "and counts them" || fail "and c
 
 section "a Python file that doesn't parse"
 printf 'def broken(:\n    # still counted\n' > "$repo/src/broken.py"; commit broken
-cr count | grep -qx $'1\tsrc/broken.py' && pass "falls back to whole-line comments" || fail "falls back to whole-line comments" "$(cr count)"
+grep -qx $'1\tsrc/broken.py' < <(cr count) && pass "falls back to whole-line comments" || fail "falls back to whole-line comments" "$(cr count)"
 
 section "same: only comments changed"
 git -C "$repo" switch -q main

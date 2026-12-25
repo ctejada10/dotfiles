@@ -56,7 +56,7 @@ timeout_run() {
 op_usable() {
   command -v op >/dev/null 2>&1 || return 1
   if at_the_mac; then
-    timeout_run 10 op account list --format=json </dev/null 2>/dev/null | grep -q '"url"'
+    grep -q '"url"' < <(timeout_run 10 op account list --format=json </dev/null 2>/dev/null)
     return
   fi
   timeout_run 10 op whoami >/dev/null 2>&1
