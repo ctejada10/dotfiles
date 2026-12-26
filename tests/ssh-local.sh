@@ -67,6 +67,24 @@ printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/bin/op"
 out=$(run 2>&1); status=$?
 [ "$status" = 0 ] && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
   && pass "without 1Password it warns and leaves the file" || fail "without 1Password it warns and leaves the file" "$status $out"
+
+section "an end marker that was edited away"
+cat > "$SANDBOX/bin/op" <<STUB
+#!/bin/sh
+case "\$1" in
+  whoami) exit 0 ;;
+  read) cat "$answer"; exit 0 ;;
+esac
+exit 1
+STUB
+printf '192.0.2.12\n' > "$answer"
+printf '%s\n' '# >>> tilde: server addresses (from 1Password; edits here are replaced)' 'Host rivendell' '  HostName 192.0.2.11' \
+  '# <<< tilde: edited' 'Host mine' '  HostName mine.example' > "$H/.ssh/config.local"
+before=$(cat "$H/.ssh/config.local")
+out=$(run 2>&1); status=$?
+[ "$(cat "$H/.ssh/config.local")" = "$before" ] && pass "leaves the file as it was, the machine's own Host blocks included" \
+  || fail "leaves the file as it was, the machine's own Host blocks included" "$(cat "$H/.ssh/config.local")"
+grep -q "end marker" <<< "$out" && [ "$status" = 0 ] && pass "and says why" || fail "and says why" "$status $out"
 rm -rf "$SANDBOX"
 
 summary
