@@ -88,8 +88,7 @@ a line that only adds it can go.
   still to bring into this repo.
 - **[Servers](docs/setup-servers.md):** a new server, every run after, the
   checks before the first runs on taniquetil and Rivendell, moving a deploy to
-  the gate, phones and tablets, re-sealing secrets, and adding or renaming a
-  server.
+  the gate, phones and tablets, and adding or renaming a server.
 
 ## What's where
 
