@@ -23,6 +23,12 @@ const TODOIST_ADDRESS = {{ op://Private/gmail-rules/todoist-address }};        /
 const HEALTH_INSURERS = {{ op://Private/gmail-rules/health-insurers }};        // first one also bills
 const HEALTH_RETAIL = {{ op://Private/gmail-rules/health-retail }};            // pharmacy pickups, filed as shopping
 const HEALTH_NOISE = {{ op://Private/gmail-rules/health-noise }};              // provider marketing and surveys: delete
+const HEALTH_INVOICE_SENDER = {{ op://Private/gmail-rules/health-invoice-sender }};
+const CARD_ISSUERS = {{ op://Private/gmail-rules/card-issuers }};
+const LENDERS = {{ op://Private/gmail-rules/lenders }};
+const PAYMENT_SERVICES = {{ op://Private/gmail-rules/payment-services }};
+const FAMILY_MORTGAGE_SENDER = {{ op://Private/gmail-rules/family-mortgage-sender }};
+const FAMILY_FORWARD = {{ op://Private/gmail-rules/family-forward }};
 const FINANCE_NOISE = {{ op://Private/gmail-rules/finance-noise }};            // bank and lender marketing and surveys: delete
 
 /* ---------- shared vocab ---------- */
@@ -63,6 +69,14 @@ const CONFIG = {
   noBackfill: ['Notify', 'Todoist', '_fwd/Flighty', '_fwd/Tripsy', '_fwd/Karejucar', '_fwd/Dad', '_review'],
   unsubscribe: UNSUBSCRIBED,
 
+  // The Sunday review's own rules (Engine.gs, applyWeeklyRules). It never touches mail from `protect`, and never
+  // deletes mail that a rule files under `keepLabels`.
+  weeklyOwner: 'carlos@carlosetejada.com',
+  weeklyReaders: ['carlos@karejucar.com'],
+  protect: ['karejucar.com', TODOIST_ADDRESS, FAMILY_FORWARD, FAMILY_MORTGAGE_SENDER].concat(HEALTH, HEALTH_INSURERS,
+    HEALTH_INVOICE_SENDER, BILLERS, CARD_ISSUERS, LENDERS, PAYMENT_SERVICES),
+  keepLabels: ['Receipts', 'Statements', 'Money', 'Security', 'Health', 'Travel', 'Research', 'Deliveries', 'Todoist'],
+
   labels: [
     'Receipts', 'Receipts/Food', 'Receipts/Transport', 'Receipts/Shopping', 'Receipts/Subscriptions',
     'Receipts/Entertainment', 'Receipts/Travel',
@@ -90,7 +104,7 @@ const CONFIG = {
     { label: '_fwd/Flighty', to: 'track@my.flightyapp.com' },
     { label: '_fwd/Tripsy', to: 'my@tripsy.app' },
     { label: '_fwd/Karejucar', to: 'carlos@karejucar.com' },
-    { label: '_fwd/Dad', to: {{ op://Private/gmail-rules/family-forward }}, thenTrash: true },
+    { label: '_fwd/Dad', to: FAMILY_FORWARD, thenTrash: true },
   ],
 
   rules: [
@@ -138,19 +152,19 @@ const CONFIG = {
 
     /* ---------------- Statements ---------------- */
     { id: 'st-cards', labels: ['Statements/Cards', 'Statements'], archive: true, read: true,
-      query: FROM_({{ op://Private/gmail-rules/card-issuers }}) +
+      query: FROM_(CARD_ISSUERS) +
         ' subject:statement -subject:privacy -subject:terms' },
     { id: 'st-loans', labels: ['Statements/Loans', 'Statements'], archive: true, read: true,
-      query: FROM_({{ op://Private/gmail-rules/lenders }}) + ' ' + SUBJ_(['statement is ready', 'statement is now available', 'monthly statement', 'your statement', 'loan has been closed']) },
+      query: FROM_(LENDERS) + ' ' + SUBJ_(['statement is ready', 'statement is now available', 'monthly statement', 'your statement', 'loan has been closed']) },
     { id: 'st-services', labels: ['Statements/Services', 'Statements'], archive: true, read: true,
-      query: FROM_({{ op://Private/gmail-rules/payment-services }}) +
+      query: FROM_(PAYMENT_SERVICES) +
         ' ' + SUBJ_(['statement', 'snapshot', 'activity', 'transaction history', 'payments summary', 'eStatement']) +
         ' -subject:privacy -subject:terms' },
     { id: 'st-medical', labels: ['Statements/Medical', 'Statements', 'Health'],   // stays in inbox (bills)
       query: FROM_(HEALTH.concat(HEALTH_INSURERS.slice(0, 1))) + ' ' + SUBJ_(['balance', 'new charges', 'pay your balance', 'your receipt from',
         'invoice', 'amount due', 'payment receipt', 'statement', 'payment success']) },
     { id: 'st-medical-archived', labels: ['Statements/Medical', 'Statements', 'Health'], archive: true, read: true,
-      query: 'from:' + {{ op://Private/gmail-rules/health-invoice-sender }} + ' subject:"invoice for your"' },
+      query: 'from:' + HEALTH_INVOICE_SENDER + ' subject:"invoice for your"' },
 
     /* ---------------- Receipts ---------------- */
     { id: 'rc-food', labels: ['Receipts/Food', 'Receipts'], archive: true, read: true,
@@ -289,7 +303,7 @@ const CONFIG = {
     { id: 'kj-copied', labels: ['Karejucar'], archive: true, read: true,
       query: '(to:carlos@karejucar.com OR cc:carlos@karejucar.com) -to:' + TODOIST_ADDRESS },
     { id: 'dad-forward', labels: ['_fwd/Dad'], archive: true, read: true,
-      query: 'from:' + {{ op://Private/gmail-rules/family-mortgage-sender }} },
+      query: 'from:' + FAMILY_MORTGAGE_SENDER },
     { id: 'review-data', labels: ['_review'], archive: true, read: true, notSpam: true, expireDays: 35,   // the work account's weekly digest
       query: 'from:carlos@karejucar.com subject:"Gmail review data"' },
     { id: 'todoist-in', labels: ['Todoist'], archive: true,

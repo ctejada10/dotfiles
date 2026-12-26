@@ -7,10 +7,11 @@
  *   applyFilters()      delete ALL existing filters (backup taken first), create CONFIG filters
  *   backfill()          label existing mail per rule (adds labels only; never archives/deletes). Resumable.
  *   removeOldLabels()   delete labels listed in CONFIG.oldLabels that are not in CONFIG.labels
- *   installTriggers()   router every 10 min, housekeeping daily
+ *   installTriggers()   router every 10 min, housekeeping daily, the weekly review's rules every hour
  *   router()            forwards anything carrying a CONFIG.forwards label, then removes that label
  *   housekeeping()      trashes expired mail per rule.expireDays
  *   reviewDigest()      mails CONFIG.reviewTo a week of evidence for the Sunday review (if set)
+ *   applyWeeklyRules()  adds and removes the filters the Sunday review asks for, within the limits below
  */
 const RD_FOLDER = 'Gmail Redesign';
 // Delete rules tag what they trash, so has:nouserlabels in:trash finds only what Carlos deleted by hand.
@@ -25,6 +26,10 @@ function rdWrite_(name, obj) {
   if (files.hasNext()) { const file = files.next(); file.setContent(s); return file; }
   return f.createFile(name, s, 'application/json');
 }
+function rdRead_(name) {
+  const files = rdFolder_().getFilesByName(name);
+  return files.hasNext() ? JSON.parse(files.next().getBlob().getDataAsString()) : null;
+}
 function rdMe_() { return Session.getActiveUser().getEmail().toLowerCase(); }
 
 /**
@@ -38,10 +43,16 @@ function rdCategory_(r) {
   return (r.labels || []).indexOf('Notify') >= 0 ? 'CATEGORY_PERSONAL' : 'CATEGORY_UPDATES';
 }
 
-/** Expand CONFIG.rules into concrete Gmail filters (one per label, so parent labels work). */
-function rdFilters_() {
+/** Every rule in force: CONFIG's, then those the weekly review added. */
+function rdRules_() {
+  const weekly = rdWeeklyState_();
+  return CONFIG.rules.concat(Object.keys(weekly).map(function (id) { return weekly[id].rule; }));
+}
+
+/** Expand rules into concrete Gmail filters (one per label, so parent labels work). */
+function rdFilters_(rules) {
   const out = [];
-  CONFIG.rules.forEach(function (r) {
+  rules.forEach(function (r) {
     const labels = (r.labels || []).slice();
     labels.forEach(function (lab, i) {
       const action = { addLabelIds: [lab] };
@@ -75,7 +86,7 @@ function dryRun() {
   const window = CONFIG.dryRunWindow || 'newer_than:365d';
   const report = { account: rdMe_(), at: new Date().toISOString(), window: window, rules: [], overlaps: [], unmatched: {} };
   const seen = {};   // threadId -> [ruleIds]
-  CONFIG.rules.forEach(function (r) {
+  rdRules_().forEach(function (r) {
     if (r.query.length > 1500) report.rules.push({ id: r.id, error: 'query > 1500 chars (' + r.query.length + ')' });
     let threads = [], start = 0;
     while (true) {
@@ -142,28 +153,204 @@ function applyLabels() {
 }
 
 /* ---------------- filters ---------------- */
+/** Creates one filter, its label names turned into ids, and returns its own id. */
+function rdCreateFilter_(map, f) {
+  const action = JSON.parse(JSON.stringify(f.action));
+  action.addLabelIds = (action.addLabelIds || []).map(function (n) {
+    if (['STARRED', 'TRASH', 'IMPORTANT', 'INBOX', 'UNREAD'].indexOf(n) >= 0 || n.indexOf('CATEGORY_') === 0) return n;
+    if (!map[n]) throw new Error('Missing label ' + n + ' for rule ' + f.id);
+    return map[n];
+  });
+  if (!action.addLabelIds.length) delete action.addLabelIds;
+  if (action.removeLabelIds && !action.removeLabelIds.length) delete action.removeLabelIds;
+  return Gmail.Users.Settings.Filters.create({ criteria: { query: f.query }, action: action }, 'me').id;
+}
+
 function applyFilters() {
   const map = rdLabelMap_();
   const existing = (Gmail.Users.Settings.Filters.list('me') || {}).filter || [];
   rdWrite_('filters-before-apply-' + rdMe_() + '-' + Date.now() + '.json', existing);
   existing.forEach(function (f) { Gmail.Users.Settings.Filters.remove('me', f.id); });
+  // The weekly review's filters went with the rest, so they are made again below.
+  rdForgetWeekly_();
   let made = 0;
   const errors = [];
-  rdFilters_().forEach(function (f) {
-    const action = JSON.parse(JSON.stringify(f.action));
-    action.addLabelIds = (action.addLabelIds || []).map(function (n) {
-      if (['STARRED', 'TRASH', 'IMPORTANT', 'INBOX', 'UNREAD'].indexOf(n) >= 0 || n.indexOf('CATEGORY_') === 0) return n;
-      if (!map[n]) throw new Error('Missing label ' + n + ' for rule ' + f.id);
-      return map[n];
-    });
-    if (!action.addLabelIds.length) delete action.addLabelIds;
-    if (action.removeLabelIds && !action.removeLabelIds.length) delete action.removeLabelIds;
-    try {
-      Gmail.Users.Settings.Filters.create({ criteria: { query: f.query }, action: action }, 'me');
-      made++;
-    } catch (e) { errors.push(f.id + ': ' + e.message); }
+  rdFilters_(CONFIG.rules).forEach(function (f) {
+    try { rdCreateFilter_(map, f); made++; } catch (e) { errors.push(f.id + ': ' + e.message); }
   });
   Logger.log('FILTERS OK: removed %s, created %s, errors %s %s', existing.length, made, errors.length, errors.join(' ; '));
+  applyWeeklyRules();
+}
+
+/* ---------------- the weekly review's rules ---------------- */
+// Every Sunday the review writes what it wants as one file per account, in the Drive folder RD_WEEKLY:
+//   weekly-<account>-<yyyy-mm-dd>.json
+//   { "add": [{ "id", "from": [], "subject"?: [], "notSubject"?: [], "labels"?: [], "archive"?, "read"?, "trash"?,
+//               "expireDays"?, "why" }], "remove": ["id"] }
+// Files are read in name order and never changed, so together they are the history. A rule is one the review built
+// from mail, so nothing in a file is trusted: it can only name senders and subject phrases, never a query, a forward
+// or a hidden label, and rdRefusal_ holds Carlos's limits whatever the file says. Never real people, clients, banks
+// or health, and never a delete that would catch mail another rule files.
+const RD_WEEKLY = 'Weekly Gmail rules';
+const RD_WEEKLY_MAX = 40;        // new rules in one go; more than this is a mistake, so none is added
+const RD_KEYS = ['id', 'from', 'subject', 'notSubject', 'labels', 'archive', 'read', 'trash', 'expireDays', 'why'];
+// Mail from an address here comes from a person, whoever they are.
+const RD_FREEMAIL = ['gmail.com', 'googlemail.com', 'icloud.com', 'me.com', 'mac.com', 'outlook.com', 'hotmail.com', 'live.com',
+  'msn.com', 'yahoo.com', 'aol.com', 'proton.me', 'protonmail.com', 'pm.me', 'fastmail.com', 'hey.com', 'gmx.com', 'comcast.net',
+  'verizon.net', 'optonline.net', 'att.net'];
+
+function rdWeeklyFolder_() {
+  const it = DriveApp.searchFolders('title = "' + RD_WEEKLY + '" and trashed = false');
+  while (it.hasNext()) {
+    const f = it.next(), owner = f.getOwner();
+    if (owner && owner.getEmail().toLowerCase() === CONFIG.weeklyOwner) return f;
+  }
+  return null;
+}
+
+/** This account's files, oldest first, and only those the owner of the folder made. */
+function rdWeeklyFiles_() {
+  const folder = rdWeeklyFolder_(), out = [];
+  if (!folder) return out;
+  const it = folder.getFiles(), name = new RegExp('^weekly-' + CONFIG.account.replace(/\./g, '\\.') + '-\\d{4}-\\d{2}-\\d{2}\\.json$');
+  while (it.hasNext()) {
+    const f = it.next(), owner = f.getOwner();
+    if (name.test(f.getName()) && !f.isTrashed() && owner && owner.getEmail().toLowerCase() === CONFIG.weeklyOwner) out.push(f);
+  }
+  return out.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+}
+
+/** What is applied now: rule id -> { rule, hash, filters }, one property each since a property holds 9 KB. */
+function rdWeeklyState_() {
+  const all = PropertiesService.getUserProperties().getProperties(), out = {};
+  Object.keys(all).filter(function (k) { return k.indexOf('weekly_') === 0; }).forEach(function (k) {
+    out[k.slice(7)] = JSON.parse(all[k]);
+  });
+  return out;
+}
+function rdForgetWeekly_() {
+  const props = PropertiesService.getUserProperties();
+  Object.keys(rdWeeklyState_()).forEach(function (id) { props.deleteProperty('weekly_' + id); });
+  props.deleteProperty('weeklySeen');
+}
+
+function rdDomain_(sender) { return sender.slice(sender.indexOf('@') + 1); }
+/** Whether one names the other's mail: the same address, or a domain and something inside it. */
+function rdSameSender_(a, b) {
+  if (a.indexOf('@') >= 0 && b.indexOf('@') >= 0) return a === b;
+  const x = rdDomain_(a), y = rdDomain_(b);
+  return x === y || x.slice(-y.length - 1) === '.' + y || y.slice(-x.length - 1) === '.' + x;
+}
+
+/** A file's rule as the engine's own, its query built here from plain senders and phrases. */
+function rdWeeklyRule_(raw) {
+  const quote = function (s) { return '"' + s + '"'; };
+  let query = 'from:(' + raw.from.join(' OR ') + ')';
+  if ((raw.subject || []).length) query += ' subject:(' + raw.subject.map(quote).join(' OR ') + ')';
+  (raw.notSubject || []).forEach(function (s) { query += ' -subject:' + quote(s); });
+  const rule = { id: raw.id, labels: raw.labels || [], query: query };
+  ['archive', 'read', 'trash', 'expireDays'].forEach(function (k) { if (raw[k]) rule[k] = raw[k]; });
+  return rule;
+}
+
+/** Why a rule isn't allowed, or '' when it is. The checks that search mail come last. */
+function rdRefusal_(raw) {
+  const texts = function (v) { return Array.isArray(v) && v.every(function (s) { return typeof s === 'string'; }); };
+  if (!raw || typeof raw !== 'object') return 'not a rule';
+  if (!/^w-[a-z0-9-]{1,60}$/.test(raw.id || '')) return 'the id must look like w-some-name';
+  const extra = Object.keys(raw).filter(function (k) { return RD_KEYS.indexOf(k) < 0; });
+  if (extra.length) return 'unknown field ' + extra[0];
+  if (!texts(raw.from) || !raw.from.length || raw.from.length > 40) return 'needs 1 to 40 senders';
+  const bad = raw.from.filter(function (s) { return !/^([a-z0-9._+-]+@)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(s); });
+  if (bad.length) return 'not a sender: ' + bad[0].slice(0, 60);
+  const phrases = (raw.subject || []).concat(raw.notSubject || []);
+  if (!texts(raw.subject || []) || !texts(raw.notSubject || []) || phrases.length > 40) return 'bad subject phrases';
+  if (phrases.some(function (s) { return !s.trim() || s.length > 80 || /["\\(){}\r\n]/.test(s); })) return 'a subject phrase holds a character it can\'t';
+  if (!texts(raw.labels || [])) return 'bad labels';
+  const known = CONFIG.labels.filter(function (l) { return typeof l === 'string'; });
+  const unknown = (raw.labels || []).filter(function (l) { return known.indexOf(l) < 0; });
+  if (unknown.length) return 'not a label a weekly rule can use: ' + unknown[0].slice(0, 60);
+  if (['archive', 'read', 'trash'].some(function (k) { return raw[k] !== undefined && typeof raw[k] !== 'boolean'; })) return 'archive, read and trash are true or false';
+  if (raw.expireDays !== undefined && !(Number.isInteger(raw.expireDays) && raw.expireDays >= 7)) return 'expireDays is 7 or more';
+  if (raw.trash && ((raw.labels || []).length || raw.archive || raw.expireDays)) return 'a delete does nothing else';
+  if (!raw.trash && !(raw.labels || []).length && !raw.archive) return 'does nothing';
+  if (raw.expireDays && !(raw.labels || []).length) return 'expireDays needs a label';
+
+  // Carlos's own domains, and the people, clients, banks and providers his rules name.
+  const mine = [CONFIG.account, CONFIG.weeklyOwner].map(rdDomain_).concat(CONFIG.protect || []);
+  for (let i = 0; i < raw.from.length; i++) {
+    const s = raw.from[i];
+    if (RD_FREEMAIL.indexOf(rdDomain_(s)) >= 0) return s + ' is a person\'s address';
+    if (mine.some(function (p) { return rdSameSender_(s, String(p).toLowerCase()); })) return s + ' is on a protected list';
+    if (GmailApp.search('in:sent to:' + s, 0, 1).length) return s + ' is someone Carlos has written to';
+  }
+  const query = rdWeeklyRule_(raw).query;
+  if (query.length > 1500) return 'the query is over 1500 characters; split it';
+  const spelled = function (l) { return 'label:' + l.toLowerCase().replace(/[ /]/g, '-'); };
+  const hides = raw.trash ? ['is:starred'].concat((CONFIG.keepLabels || []).map(spelled)) : [];
+  if (raw.trash || raw.archive) hides.push(spelled('Notify'));
+  if (hides.length && GmailApp.search('newer_than:365d ' + query + ' {' + hides.join(' ') + '}', 0, 1).length) {
+    return raw.trash ? 'would delete mail another rule files or that is starred' : 'would archive mail that notifies';
+  }
+  return '';
+}
+
+/** Hourly. Does nothing until the review adds, changes or removes a file. */
+function applyWeeklyRules() {
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(1000)) return;
+  try { rdApplyWeekly_(); } finally { lock.releaseLock(); }
+}
+function rdApplyWeekly_() {
+  const props = PropertiesService.getUserProperties(), files = rdWeeklyFiles_();
+  const seen = files.map(function (f) { return f.getId() + ':' + f.getLastUpdated().getTime(); }).join(' ');
+  if (seen === (props.getProperty('weeklySeen') || '')) return;
+
+  const refused = [], wanted = {};
+  files.forEach(function (f) {
+    let batch;
+    try { batch = JSON.parse(f.getBlob().getDataAsString()); } catch (e) { batch = null; }
+    if (!batch || typeof batch !== 'object') { refused.push({ file: f.getName(), why: 'not JSON' }); return; }
+    (batch.remove || []).forEach(function (id) {
+      if (wanted[id]) delete wanted[id];
+      else refused.push({ file: f.getName(), id: String(id).slice(0, 80), why: 'not a weekly rule, so it can\'t be removed here' });
+    });
+    (batch.add || []).forEach(function (raw) { wanted[raw && raw.id] = { raw: raw, file: f.getName() }; });
+  });
+
+  const state = rdWeeklyState_(), added = [], removed = [];
+  const hashOf = function (raw) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(raw))); };
+  const fresh = Object.keys(wanted).filter(function (id) { return !state[id] || state[id].hash !== hashOf(wanted[id].raw); });
+  // After applyFilters every weekly rule is new again, so the ceiling is on what one file adds.
+  const counts = {};
+  fresh.forEach(function (id) { counts[wanted[id].file] = (counts[wanted[id].file] || 0) + 1; });
+  const map = rdLabelMap_();
+  const drop = function (id) {
+    state[id].filters.forEach(function (f) { try { Gmail.Users.Settings.Filters.remove('me', f); } catch (e) { /* already gone */ } });
+    props.deleteProperty('weekly_' + id);
+    removed.push(id);
+  };
+  Object.keys(state).forEach(function (id) { if (!wanted[id]) drop(id); });
+  fresh.forEach(function (id) {
+    const w = wanted[id];
+    const why = counts[w.file] > RD_WEEKLY_MAX ? 'more than ' + RD_WEEKLY_MAX + ' rules in one file' : rdRefusal_(w.raw);
+    if (why) { refused.push({ file: w.file, id: String(id).slice(0, 80), why: why }); return; }
+    if (state[id]) drop(id);
+    const rule = rdWeeklyRule_(w.raw), made = [];
+    try {
+      if (rule.trash && !map[RD_DELETED]) throw new Error('run applyLabels first');
+      rdFilters_([rule]).forEach(function (f) { made.push(rdCreateFilter_(map, f)); });
+    } catch (e) {
+      made.forEach(function (f) { Gmail.Users.Settings.Filters.remove('me', f); });
+      throw e;   // the next hour tries again, since weeklySeen isn't set
+    }
+    props.setProperty('weekly_' + id, JSON.stringify({ rule: rule, hash: hashOf(w.raw), filters: made }));
+    added.push(id);
+  });
+  props.setProperty('weeklySeen', seen);
+  rdWrite_('weekly-result-' + rdMe_() + '.json', { account: rdMe_(), at: new Date().toISOString(), added: added,
+    removed: removed.filter(function (id) { return added.indexOf(id) < 0; }), refused: refused, inForce: Object.keys(rdWeeklyState_()) });
+  Logger.log('WEEKLY RULES OK: added %s, removed %s, refused %s', added.length, removed.length, refused.length);
 }
 
 /* ---------------- backfill (labels only) ---------------- */
@@ -230,7 +417,7 @@ function router() {
 }
 
 function housekeeping() {
-  CONFIG.rules.filter(function (r) { return r.expireDays; }).forEach(function (x) {
+  rdRules_().filter(function (r) { return r.expireDays; }).forEach(function (x) {
     let threads;
     do {
       threads = GmailApp.search('(' + x.query + ') older_than:' + x.expireDays + 'd -is:starred -label:Todoist', 0, 100);
@@ -269,7 +456,7 @@ function reviewDigest() {
     });
   });
   const ruled = [];
-  CONFIG.rules.filter(function (r) { return r.archive || r.trash; }).forEach(function (r) {
+  rdRules_().filter(function (r) { return r.archive || r.trash; }).forEach(function (r) {
     GmailApp.search('in:anywhere newer_than:7d (' + r.query + ')', 0, 15).forEach(function (t) {
       const m = t.getMessages().pop();
       if (m.getDate().getTime() >= since && addr(m.getFrom()) !== me) {
@@ -280,7 +467,7 @@ function reviewDigest() {
   const digest = { account: me, generated: new Date().toISOString(),
     unruled: Object.keys(unruled).map(function (k) { return unruled[k]; })
       .sort(function (a, b) { return (b.archived + b.inbox + b.trashed) - (a.archived + a.inbox + a.trashed); }).slice(0, 150),
-    ruled: ruled.slice(0, 200) };
+    ruled: ruled.slice(0, 200), weekly: rdRead_('weekly-result-' + me + '.json') };
   GmailApp.sendEmail(CONFIG.reviewTo, 'Gmail review data: ' + me + ' ' + Utilities.formatDate(new Date(), 'America/New_York', 'yyyy/MM/dd'),
     JSON.stringify(digest, null, 1));
   Logger.log('DIGEST SENT: %s unruled senders, %s ruled messages', digest.unruled.length, digest.ruled.length);
@@ -288,13 +475,19 @@ function reviewDigest() {
 
 function installTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (['router', 'housekeeping', 'reviewDigest'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+    if (['router', 'housekeeping', 'reviewDigest', 'applyWeeklyRules'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('router').timeBased().everyMinutes(10).create();
   ScriptApp.newTrigger('housekeeping').timeBased().atHour(4).everyDays(1).inTimezone('America/New_York').create();
   // Sunday 6 AM, ahead of the 7:47 review.
   if (CONFIG.reviewTo) ScriptApp.newTrigger('reviewDigest').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(6)
     .inTimezone('America/New_York').create();
+  ScriptApp.newTrigger('applyWeeklyRules').timeBased().everyHours(1).create();
+  // The review writes only to the owner's Drive, so the owner's project makes the folder and lets the other account read it.
+  if (rdMe_() === CONFIG.weeklyOwner) {
+    const folder = rdWeeklyFolder_() || rdFolder_().createFolder(RD_WEEKLY);
+    (CONFIG.weeklyReaders || []).forEach(function (who) { folder.addViewer(who); });
+  }
   Logger.log('TRIGGERS OK');
 }
 

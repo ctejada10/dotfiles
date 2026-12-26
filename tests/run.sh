@@ -56,6 +56,7 @@ run tests/ssh-completion.sh
 run tests/finder-view.sh
 run tests/downloads-links.sh
 run tests/ssh-local.sh
+run tests/gmail-rules.sh
 run tests/meeting-signal.sh
 run tests/wake-signal.sh
 run tests/takku-auto.sh
