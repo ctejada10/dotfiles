@@ -211,4 +211,21 @@ end
 # mac-freeze end laptop
 
 # mac-freeze begin agent-mini: installed on this Mac and not listed above for this role; the job rewrites everything down to the end marker
+if role == "agent-mini"
+  tap "thedavidweng/tap", trusted: { casks: ["monarchmoney-cli"] }
+  brew "ffmpeg"
+  brew "p7zip"
+  brew "rsync"
+  cask "hazel"
+  unless ENV["HOMEBREW_TILDE_MAS"] == "0"
+    mas "CardPointers", id: 1472875808
+    mas "DaisyDisk", id: 411643860
+    mas "Foodnoms", id: 1479461686
+    mas "GarageBand", id: 682658836
+    mas "iMovie", id: 408981434
+    mas "Keynote", id: 361285480
+    mas "Numbers", id: 361304891
+    mas "Pages", id: 361309726
+  end
+end
 # mac-freeze end agent-mini
