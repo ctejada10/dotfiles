@@ -380,8 +380,7 @@ The deploy key that can only ask the gate for a deploy goes in, in this order.
    `op read "op://Private/SSH Key - Morwen Deploy/private key?ssh-format=openssh" | gh secret set VPS_SSH_KEY --env production -R ctejada10/morwen`.
    The same line sets it again when a repo is recreated.
 5. Add the Actions variables the gate's workflow reads: `VPS_HOST`,
-   `VPS_PORT` and `VPS_USER`, which today's workflow may read as secrets, and
-   `VPS_HOST_KEY`, set to what the run printed.
+   `VPS_PORT` and `VPS_USER`, and `VPS_HOST_KEY`, set to what the run printed.
 6. Only then merge the change that moves the repo's Deploy workflow to the
    gate, while no Deploy run is in progress: the old workflow's runs neither
    wait in the new one's queue nor take the gate's lock. The first deploy

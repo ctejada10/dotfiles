@@ -222,8 +222,7 @@ which has to live there. Its own files sit outside it: the shell in `~/.zsh`,
 Ghostty's config in `~/Library/Application Support/com.mitchellh.ghostty`, and
 Amethyst's in `~/.amethyst.yml`, which Amethyst reads before anything in
 `~/.config/amethyst`.
-The personal age key is on no Mac at all (see
-[Re-sealing secrets](setup-servers.md#re-sealing-secrets)).
+The personal age key is on no Mac at all.
 
 ### Job-search tools and cv
 
@@ -303,9 +302,8 @@ The archives made before then open only with the previous key, kept in
 which is the new key's from that Sunday on. For an older one:
 `personal-backup restore --key-item "Age Key - Dotfiles Classic" --from <archive>`.
 They age out as eight newer archives arrive. Nothing else is sealed to the previous
-key (Húrin's blobs open with tilde's old key until their first re-seal, in
-docs/setup-servers.md), so once the last archive made with it is gone, the
-1Password item and `age.previous` in keys.yaml can go.
+key, so once the last archive made with it is gone, the 1Password item and
+`age.previous` in keys.yaml can go.
 
 ## Claude Code on the laptop
 
