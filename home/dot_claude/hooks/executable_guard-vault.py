@@ -48,7 +48,13 @@ EXCLUDED_AT_VAULT = re.compile(
 )
 # Words in front of a command that aren't the command.
 KEYWORDS = ("{", "!", "if", "elif", "then", "else", "do", "while", "until")
-PREFIXES = ("command", "env", "sudo", "time", "nice", "nohup", "exec") + KEYWORDS
+PREFIXES = ("command", "env", "sudo", "time", "nice", "nohup", "exec", "timeout") + KEYWORDS
+# The options of those that take the next word as their value. A timeout's
+# duration is skipped as well.
+PREFIX_VALUED = {"env": ("-u", "-C", "-S", "--unset", "--chdir", "--split-string"),
+                 "sudo": ("-u", "-g", "-C", "-D", "-h", "-p", "-R", "-r", "-t", "-T", "-U"),
+                 "time": ("-f", "-o"), "nice": ("-n",), "exec": ("-a",),
+                 "timeout": ("-s", "-k", "--signal", "--kill-after")}
 ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 # Commands that set a variable some other way than NAME=value, and the ones of
 # them that also take plain NAME=value words.
@@ -368,7 +374,7 @@ def plain_values(pieces, inherited=None):
     them out. export, local, declare, typeset or readonly in front counts as
     plain. A name set from a substitution or any other way is left out. A
     here-document body starts from the ones its command knows."""
-    values, spoiled = {}, set()
+    values, spoiled, uses = {}, set(), {}
     for piece in pieces:
         words = words_of(piece.strip().lstrip("(").rstrip(")"))
         while words and words[0] in KEYWORDS:
@@ -378,7 +384,10 @@ def plain_values(pieces, inherited=None):
         if words and all(ASSIGNMENT.match(w) for w in words):
             for word in words:
                 name, value = ASSIGNMENT.match(word).groups()
-                value = os.path.expanduser(os.path.expandvars(value))
+                uses.setdefault(name, set()).update(a or b for a, b in re.findall(
+                    r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))", value))
+                plain = dict(inherited or {}, **{n: v for n, v in values.items() if n not in spoiled})
+                value = os.path.expanduser(os.path.expandvars(substitute(value, plain)))
                 if "$" in value or "`" in value or values.get(name, value) != value:
                     spoiled.add(name)
                 values.setdefault(name, value)
@@ -386,6 +395,12 @@ def plain_values(pieces, inherited=None):
         spoiled.update(ASSIGNMENT.match(w).group(1) for w in words if ASSIGNMENT.match(w))
         if words and words[0] in SETTERS:
             spoiled.update(w.split("=", 1)[0] for w in words[1:])
+    # A name reassigned later, as in a loop, leaves the values built from it stale.
+    while True:
+        stale = {name for name, used in uses.items() if name not in spoiled and used & spoiled}
+        if not stale:
+            break
+        spoiled |= stale
     values = dict(inherited or {}, **values)
     return {name: value for name, value in values.items() if name not in spoiled}
 
@@ -401,7 +416,11 @@ def command_words(piece, known):
     with only that searches the folder it runs in."""
     words = [w for w in words_of(piece) if not BODY.fullmatch(w)]
     while words and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]) or words[0] in PREFIXES):
-        words = words[1:]
+        head, words = words[0], words[1:]
+        while head not in KEYWORDS and words and words[0].startswith("-") and words[0] != "-":
+            words = words[2:] if words[0] in PREFIX_VALUED.get(head, ()) else words[1:]
+        if head == "timeout" and words and re.match(r"^\d+(\.\d+)?[smhd]?$", words[0]):
+            words = words[1:]
     return [substitute(word, known) for word in words]
 
 
@@ -436,12 +455,17 @@ def find_roots(words):
 
 
 def check_piece(piece, rest, cwd, known):
-    if EXCLUDED.search(piece):
-        return
     words = command_words(piece, known)
     if not words:
         return
     name = os.path.basename(words[0])
+    if EXCLUDED.search(piece):
+        # An exclusion leaves out a folder the search walks into, never a path
+        # named on the command line.
+        named = find_roots(words) if name == "find" else operands(words, name)
+        if any(path.startswith(OBSIDIAN) for word in named for path in expand(word, cwd)):
+            block("this reads the vault's .obsidian folder.")
+        return
     if name == "find" and EXCLUDED_AT_VAULT.search(piece) \
             and all(resolve(root, cwd) == VAULT for root in find_roots(words)):
         return
