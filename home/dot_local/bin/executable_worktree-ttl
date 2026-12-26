@@ -942,9 +942,11 @@ github_slug() {
 # stall the run. The watchdog polls beside the call while this waits on the
 # call itself, then stops the watchdog with PROF, a fatal signal bash 3.2
 # runs no EXIT trap for. Dying any other way, as when a fork fails or a
-# TERM reaches it, the watchdog kills the call on its way out. One that gives
-# up on the call exits 3. Every way but the call ending on its own ends in an
-# error here, not in the call's own output.
+# TERM reaches it, the watchdog kills the call on its way out. A failed fork
+# unwinds this function's locals before that EXIT trap runs, so the trap
+# holds the call's PID itself, not $pid. One that gives up on the call
+# exits 3. Every way but the call ending on its own ends in an error here,
+# not in the call's own output.
 timed() {
   local limit=$1 out=$2 err=$3 pid dog rc ticks
   shift 3
@@ -952,7 +954,8 @@ timed() {
   "$@" </dev/null >"$out" 2>"$err" &
   pid=$!
   (
-    trap 'kill -9 "$pid" 2>/dev/null' EXIT
+    # shellcheck disable=SC2064 # expanded now, see above
+    trap "kill -9 $pid 2>/dev/null" EXIT
     while kill -0 "$pid" 2>/dev/null; do
       if [ "$ticks" -le 0 ]; then
         trap '' PROF
