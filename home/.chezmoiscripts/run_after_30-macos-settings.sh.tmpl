@@ -151,10 +151,14 @@ for dir in Music Pictures Public Movies Applications Databases; do
   esac
 done
 
+{{- if ne .role "laptop" }}
+
 # ~/Downloads is a folder macOS guards: a terminal without access to it can't
-# make these, and says so.
+# make these, and says so. The laptop's holds links instead, from
+# run_after_64-downloads-links.
 [ "$CHECK" = 1 ] || mkdir -p "$HOME/Downloads/Documents" "$HOME/Downloads/Media/Images" "$HOME/Downloads/Media/Videos" \
   || { warn "FAILED to make the folders in ~/Downloads"; FAILED=$((FAILED + 1)); }
+{{- end }}
 
 ###############################################################################
 # Dock                                                                        #
