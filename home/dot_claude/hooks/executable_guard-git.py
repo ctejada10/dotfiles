@@ -1288,7 +1288,10 @@ def check_git(words, cwd, env=None, blind=False):
         block("`git stash`: its stack is shared by every worktree of the repo. Commit work in progress on your branch.")
     if sub == "branch" and ("-D" in args or ("--delete" in args and ("--force" in args or "-f" in args))):
         block("`git branch -D` deletes unmerged work. Leave the branch, or ask in the PR.")
-    skips_checks = "--no-verify" in args or (sub == "commit" and "-n" in args)
+    # git commit -n is --no-verify, also in a cluster such as -anm, up to an
+    # option that takes the rest of the word as its value.
+    skips_checks = "--no-verify" in args or (sub == "commit" and any(
+        "n" in re.split(r"[mFcCtSu]", a[1:], maxsplit=1)[0] for a in args if re.fullmatch(r"-[A-Za-z]+", a)))
     if sub in ("commit", "push") and skips_checks:
         block(f"`git {sub} --no-verify` skips the repo's own checks. Fix what they report instead.")
     if sub == "push" and (any(a in ("--delete", "-d") for a in args) or any(r.startswith(":") for r in args if not r.startswith("-"))):
@@ -1422,7 +1425,8 @@ def check_gh(words, cwd, blind=False):
                 if MERGES:
                     block("two merges in one command. Run each gh pr merge as its own command.")
                 MERGES.append(os.path.abspath(cwd))
-        if action in ("create", "new") and not any(w == "-d" or w.startswith("--draft") for w in words):
+        if action in ("create", "new") and not any(
+                w in ("-d", "--draft") or re.fullmatch(r"--draft=(?i:true|t|1)", w) for w in words):
             block(f"`gh pr {action}` without --draft. Open it again with --draft, even "
                   "where a playbook says to open it ready.")
         if action == "checkout":
@@ -1759,7 +1763,8 @@ def check_unparsed(command, cwd):
         if re.search(r"\bgh\b.*\bpr\s+(merge|ready)\b", piece) or re.search(
                 r"/pulls/\d+/merge|mergePullRequest|markPullRequestReadyForReview|enablePullRequestAutoMerge", piece):
             block(f"{why} looks like a PR merge.")
-        if re.search(r"\bgh\b.*\bpr\s+(create|new)\b", piece) and not re.search(r"(^|\s)(-d|--draft)(\s|=|$)", piece):
+        if re.search(r"\bgh\b.*\bpr\s+(create|new)\b", piece) and not re.search(
+                r"(^|\s)(-d|--draft)(=(?i:true|t|1))?(\s|$)", piece):
             block(f"{why} opens a PR without --draft.")
         if (current in protected(where) and "--ff-only" not in piece
                 and re.search(r"\bgit\b.*\b(" + "|".join(CHANGES_BRANCH) + r"|push)\b", piece)):
