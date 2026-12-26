@@ -199,16 +199,17 @@
         deploy_op_token: "{{ lookup('ansible.builtin.pipe', 'op read ' ~ (deploy_op_token_ref | quote)) }}"
       no_log: true
 
+    - name: Check the token read and the file to write it to
+      ansible.builtin.set_fact:
+        deploy_op_token_ok: "{{ deploy_op_token | length > 0 and deploy_op_token_file | length > 0 }}"
+      no_log: true
+
     - name: Refuse an empty token or no file to write it to
-      ansible.builtin.assert:
-        that:
-          - deploy_op_token | length > 0
-          - deploy_op_token_file | length > 0
-        fail_msg: >-
+      ansible.builtin.fail:
+        msg: >-
           {{ deploy_op_token_ref }} read as empty, or the host file sets no
           deploy_op_token_file. Nothing was written.
-        quiet: true
-      no_log: true
+      when: not deploy_op_token_ok | bool
 
     - name: Make the deploy token's folder
       ansible.builtin.file:
