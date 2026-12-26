@@ -62,13 +62,17 @@ tests=(
 )
 
 # The tests share nothing, so they run side by side, TEST_JOBS at a time (one per
-# core unless set; TEST_JOBS=1 runs them one by one). Each one's output is kept
+# core up to four unless set; TEST_JOBS=1 runs them one by one). Twelve at once
+# on the mini ran into its 4000-process limit (fork: Resource temporarily
+# unavailable) while other sessions were busy. Each one's output is kept
 # and printed in the order above once all have finished. A test passes only by
 # leaving its .ok behind, so one that never started fails too.
 logs=$(mktemp -d) || exit 1
 trap 'rm -rf "$logs"' EXIT
+jobs=$(getconf _NPROCESSORS_ONLN)
+[ "$jobs" -le 4 ] || jobs=4
 # shellcheck disable=SC2016
-printf '%s\n' "${tests[@]}" | xargs -P "${TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}" -I{} \
+printf '%s\n' "${tests[@]}" | xargs -P "${TEST_JOBS:-$jobs}" -I{} \
   sh -c 'bash "$1" > "$2/${1##*/}.log" 2>&1 < /dev/null && : > "$2/${1##*/}.ok"' _ {} "$logs"
 for t in "${tests[@]}"; do
   printf '\n=== %s\n' "$t"
