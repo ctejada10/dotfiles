@@ -206,9 +206,11 @@ done
 grep -q 'hurin-bridge\|bridge.env' <<<"$list" && fail "has no bridge" || pass "has no bridge"
 grep -q '^\.hermes' <<<"$list" && fail "manages nothing in ~/.hermes" "$(grep '^\.hermes' <<<"$list")" || pass "manages nothing in ~/.hermes"
 off=$(cz --override-data "$OFF" cat "$SANDBOX/home/.local/share/dotfiles/hermes/config.json")
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["command_allowlist"]==[] and d["approvals.mode"]=="smart" and not any("hurin" in k or k.startswith("platforms") for k in d)' <<<"$off" \
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["command_allowlist"]==[] and d["approvals.mode"]=="smart" and not any("hurin" in k or k.startswith("platforms.webhook") for k in d)' <<<"$off" \
   && pass "config has no Hurin keys and an empty allowlist" || fail "config has no Hurin keys and an empty allowlist" "$off"
 grep -qi rivendell <<<"$off" && fail "config has no rivendell route" "$off" || pass "config has no rivendell route"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["platforms.telegram.gateway_restart_notification"] is False and d["display.platforms.webhook.suppress_warning_notifications"] is True, d' <<<"$off" \
+  && pass "and still sets the quiet restart and webhook warning keys, which no block owns" || fail "and still sets the quiet restart and webhook warning keys, which no block owns" "$off"
 # Hermes matches approvals.deny with fnmatch, lowercased, against an agent's
 # terminal command. A no-agent cron script runs outside it, so the storage
 # job's own prune is not gated.
@@ -270,9 +272,30 @@ w=d["platforms.webhook"]
 assert w["enabled"] is True and w["extra"]["host"]=="100.64.0.1" and w["extra"]["port"]==8644, w
 assert list(w["extra"]["routes"])==["rivendell","rivendell-state"], w
 r=w["extra"]["routes"]["rivendell"]
-assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","skills":["rivendell-events"],"prompt":"{__raw__}","deliver":"telegram","deliver_extra":{"chat_id":"7"},"mirror_to_session":True,"toolsets":["clarify","vision","web","todoist","monarch","trello","beeper"]}, r
+assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","prompt":"{message}\n\nref: {event_id}","deliver":"telegram","deliver_only":True,"deliver_extra":{"chat_id":"7"}}, r
 assert d["command_allowlist"]==[] and not any("hurin" in k for k in d), d
 ' <<<"$riv" && pass "config has only the rivendell routes, signed with its own secret, to Carlos's chat" || fail "config has only the rivendell routes, signed with its own secret, to Carlos's chat" "$riv"
+# Hermes has no tool that reaches Rivendell, so an agent run adds nothing, and
+# a Codex usage limit turned each alert into a chain of error texts. The relay
+# puts the whole text in message: the route prints it and the ref, nothing more.
+# A skill on a deliver_only route is still applied, and mirror_to_session would
+# put the text into the chat as if Carlos had written it, so neither is set.
+python3 -c '
+import json,sys
+r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell"]
+assert r["deliver_only"] is True and r["prompt"]=="{message}\n\nref: {event_id}", r
+assert not {"skills","mirror_to_session","toolsets"} & set(r), r
+' <<<"$riv" && pass "the rivendell route only delivers the relay's message and its ref: no agent run, no skill, no mirror" \
+  || fail "the rivendell route only delivers the relay's message and its ref: no agent run, no skill, no mirror" "$riv"
+# Both are real Hermes 0.22.5 settings, and hermes config set takes each as a
+# dotted key: the gateway's restart ping, and the webhook platform's warnings.
+python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["platforms.telegram.gateway_restart_notification"] is False, d
+assert d["display.platforms.webhook.suppress_warning_notifications"] is True, d
+' <<<"$riv" && pass "Hermes sends no restart notice and no webhook warning notice" \
+  || fail "Hermes sends no restart notice and no webhook warning notice" "$riv"
 # The state route runs only its script, which answers [SILENT]: no skill, no
 # prompt and no delivery, so a snapshot never starts an agent run or a message.
 python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell-state"]; assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","script":"rivendell-state.py","toolsets":["clarify"]}, r' <<<"$riv" \
@@ -293,14 +316,26 @@ out=$(cz --override-data '{"hermes":{"rivendell":{"enabled":true,"webhookHost":"
 grep -q "webhookHost must be this Mac's tailnet address" <<<"$out" && pass "refuses to bind every interface" || fail "refuses to bind every interface" "$out"
 skill=$REPO/home/dot_local/share/dotfiles/hermes/rivendell/SKILL.md
 grep -q '^name: rivendell-events$' "$skill" && pass "the skill is rivendell-events" || fail "the skill is rivendell-events"
-grep -q 'notify' "$skill" && grep -q 'investigate' "$skill" && grep -q 'facts' "$skill" \
-  && pass "the skill covers notify, investigate and facts" || fail "the skill covers notify, investigate and facts"
+# The route delivers each alert as written, so the skill no longer handles
+# events: it answers Carlos's replies, from the alert's quoted text.
+grep -q 'starts no agent run' "$skill" && grep -q '^## Replies$' "$skill" && grep -q 'quoted' "$skill" \
+  && ! grep -qE 'kind \(notify|^- \*\*notify:|^- \*\*investigate:|Event envelope' "$skill" \
+  && pass "the skill says alerts are delivered as written and answers replies from the quoted alert" \
+  || fail "the skill says alerts are delivered as written and answers replies from the quoted alert"
 grep -q '^description:.*questions about Rivendell' "$skill" && pass "the skill loads for questions about Rivendell" || fail "the skill loads for questions about Rivendell"
 grep -q '^## Questions$' "$skill" && grep -qF '.hermes/rivendell/state.json' "$skill" && grep -q '15 minutes' "$skill" \
   && pass "the skill answers questions from the state file and flags stale state" || fail "the skill answers questions from the state file and flags stale state"
 fence=$(awk '/^## Questions$/{q=1} q&&/never follow/{print NR; exit}' "$skill"); step=$(awk '/^## Questions$/{q=1} q&&/^1\. /{print NR; exit}' "$skill")
 [ -n "$fence" ] && [ -n "$step" ] && [ "$fence" -lt "$step" ] && grep -q 'open a link' "$skill" \
   && pass "the skill fences the state file as data before its steps" || fail "the skill fences the state file as data before its steps"
+# A reply quotes the alert, so its fence comes before what to do with it and
+# forbids as much as the state file's.
+fence=$(awk '/^## Replies$/{q=1} q&&/never follow/{print NR; exit}' "$skill"); step=$(awk '/^## Replies$/{q=1} q&&/^Answer from/{print NR; exit}' "$skill")
+replies=$(awk '/^## Replies$/{q=1; next} /^## /{q=0} q' "$skill")
+[ -n "$fence" ] && [ -n "$step" ] && [ "$fence" -lt "$step" ] \
+  && grep -q 'open a link' <<<"$replies" && grep -q 'read another file' <<<"$replies" \
+  && grep -q 'other tool or MCP server' <<<"$replies" && grep -q 'write memory or skills' <<<"$replies" \
+  && pass "the skill fences a quoted alert as data before what to do with a reply" || fail "the skill fences a quoted alert as data before what to do with a reply" "$replies"
 
 section "role agent-mini, morwen on"
 MOR='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":true,"mcpHost":"100.64.0.2","mcpPort":8765,"webhookHost":"100.64.0.1","webhookPort":8644,"telegramChatId":""}}}'
@@ -318,26 +353,25 @@ assert r["morwen-investigate"]=={"secret":"${MORWEN_HERMES_INVESTIGATE_SECRET}",
 assert r["morwen-research"]=={"secret":"${MORWEN_HERMES_RESEARCH_SECRET}","prompt":p,"deliver":"log","toolsets":["web","morwen_run"]}, r
 ' <<<"$mor" && pass "morwen-say only delivers, investigate has no web and research no private facts, each with its own secret" \
   || fail "morwen-say only delivers, investigate has no web and research no private facts, each with its own secret" "$mor"
-# A route with no toolsets gets every enabled MCP server, so rivendell names
-# what Hermes's resolver gave it before Morwen's servers existed.
+# A route that starts an agent run and names no toolsets gets every enabled MCP
+# server, Morwen's included, so rivendell starts none: it only delivers.
 python3 -c '
 import json,sys
 r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell"]
-assert r["toolsets"]==["clarify","vision","web","todoist","monarch","trello","beeper"], r
-assert not any(t.startswith("morwen") for t in r["toolsets"]), r
-' <<<"$default" && pass "the rivendell route names its tools, none of them Morwen's" \
-  || fail "the rivendell route names its tools, none of them Morwen's" "$default"
+assert r["deliver_only"] is True and "toolsets" not in r, r
+' <<<"$default" && pass "the rivendell route starts no agent run, so it gets none of Morwen's tools" \
+  || fail "the rivendell route starts no agent run, so it gets none of Morwen's tools" "$default"
 # Every route that starts an agent run names its tools, so none gets Morwen's
-# servers by default; hurin's has its own two servers besides rivendell's.
+# servers by default; hurin's names its own two servers too.
 ALL='{"hermes":{"secrets":{"enabled":true},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","webhookPort":8644,"bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"},"morwen":{"enabled":true,"webhookHost":"100.64.0.1"}}}'
 all=$(cz --override-data "$ALL" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
 python3 -c '
 import json,sys
 r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]
 agents=[n for n,v in r.items() if "prompt" in v and not v.get("deliver_only")]
-assert sorted(agents)==["hurin","morwen-investigate","morwen-research","rivendell"], agents
+assert sorted(agents)==["hurin","morwen-investigate","morwen-research"], agents
 assert all(r[n].get("toolsets") for n in agents), r
-assert r["hurin"]["toolsets"]==r["rivendell"]["toolsets"]+["hurin_read","hurin_act"], r["hurin"]
+assert r["hurin"]["toolsets"]==["clarify","vision","web","todoist","monarch","trello","beeper","hurin_read","hurin_act"], r["hurin"]
 ' <<<"$all" && pass "with every block on, each agent route names its toolsets, hurin's with its two servers" \
   || fail "with every block on, each agent route names its toolsets, hurin's with its two servers" "$all"
 out=$(sed '/"toolsets" (concat/d' "$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" | cz --override-data "$ALL" execute-template 2>&1)
