@@ -1399,6 +1399,49 @@ chk "and is flagged once" "[ \"\$(grep -c 'pending steps can.t be read' '$ATT')\
 chmod 644 "$GATES/gates.md"
 rm -r -- "$DRAFTS/own" "$GATES/gates.md"
 
+echo "-- a lost watchdog cannot leave a call running"
+sed -n '/^timed() {/,/^}/p' "$JOB" >"$T/timed.sh"
+cat >"$T/slow.pl" <<'EOF'
+$| = 1;
+$SIG{TERM} = sub { print "TERM\n" };
+print "$$\n";
+sleep 21;
+sleep 21;
+EOF
+for sig in PROF KILL TERM HUP; do
+  /bin/bash -uc '
+    . "$1/timed.sh"
+    timed 2 "$1/call.out" "$1/call.err" perl "$1/slow.pl"
+    echo "$?" >"$1/call.rc"
+  ' _ "$T" &
+  runner=$!
+  for ((i=0; i<20; i++)); do
+    [ -s "$T/call.out" ] && break
+    sleep 0.05
+  done
+  dog=$(pgrep -P "$runner" -x bash | head -1)
+  if read -r call <"$T/call.out" && kill -"$sig" "$dog"; then
+    # Allow the two-second deadline, one second for TERM and one for scheduling.
+    for ((i=0; i<80; i++)); do
+      [ -s "$T/call.rc" ] && ! kill -0 "$call" 2>/dev/null && break
+      sleep 0.05
+    done
+    if kill -0 "$call" 2>/dev/null; then
+      bad "watchdog killed by $sig left the call running"
+      kill -KILL "$call"
+    else
+      chk "watchdog killed by $sig stops the call and fails" "[ \"\$(cat '$T/call.rc')\" = 1 ]"
+      case $sig in
+        PROF | KILL) chk "after $sig the call still gets TERM" "grep -qx TERM '$T/call.out'" ;;
+      esac
+    fi
+  else
+    bad "could not send $sig to the watchdog"
+  fi
+  wait "$runner"
+  rm -f "$T/call.rc" "$T/call.out"
+done
+
 echo "-- T3 that cannot answer"
 thread f1 pown false "$(date +%s)" Failing "nothing named"
 echo down >"$T/t3-mode"

@@ -938,48 +938,43 @@ github_slug() {
     sed 's#\.git$##; s#/$##'
 }
 
-# timed SECONDS OUT ERR COMMAND...: a watchdog, since a hung call would
-# stall the run. The watchdog polls beside the call while this waits on the
-# call itself, then stops the watchdog with PROF, a fatal signal bash 3.2
-# runs no EXIT trap for. Dying any other way, as when a fork fails or a
-# TERM reaches it, the watchdog kills the call on its way out. A failed fork
-# unwinds this function's locals before that EXIT trap runs, so the trap
-# holds the call's PID itself, not $pid. One that gives up on the call
-# exits 3. Every way but the call ending on its own ends in an error here,
-# not in the call's own output.
+# timed SECONDS OUT ERR COMMAND...: the shell here owns the deadline.
+# The watchdog sends the exit status down a pipe. The call writes its own
+# PID before exec, so a KILL between fork and exec cannot leave us waiting
+# for a PID only the watchdog knew. It holds the pipe open on fd 4, so
+# read still times out if the watchdog dies without running a trap.
 timed() {
-  local limit=$1 out=$2 err=$3 pid dog rc ticks
+  local limit=$1 out=$2 err=$3 pid dog rc lost=0
   shift 3
-  ticks=$((limit * 20))
-  "$@" </dev/null >"$out" 2>"$err" &
-  pid=$!
-  (
-    # shellcheck disable=SC2064 # expanded now, see above
-    trap "kill -9 $pid 2>/dev/null" EXIT
-    while kill -0 "$pid" 2>/dev/null; do
-      if [ "$ticks" -le 0 ]; then
-        trap '' PROF
-        kill "$pid" 2>/dev/null
-        sleep 1
-        kill -9 "$pid" 2>/dev/null
-        trap - EXIT
-        exit 3
+  limit=$((limit))
+  {
+    dog=$!
+    if read -r pid && [[ $pid =~ ^[0-9]+$ ]]; then
+      if [ "$limit" -gt 0 ] && read -r -t "$limit" rc && [[ $rc = "exit "* ]]; then
+        return "${rc#exit }"
       fi
-      sleep 0.05
-      ticks=$((ticks - 1))
-    done
-    trap - EXIT
-  ) </dev/null >/dev/null 2>&1 &
-  dog=$!
-  wait "$pid" 2>/dev/null
-  rc=$?
-  kill -PROF "$dog" 2>/dev/null
-  wait "$dog" 2>/dev/null
-  case $? in
-  0 | 155) return "$rc" ;;
-  3) echo "${1##*/} timed out after ${limit}s" >"$err" ;;
-  *) echo "${1##*/} lost its watchdog" >"$err" ;;
-  esac
+      kill -0 "$dog" 2>/dev/null || lost=1
+      if kill "$pid" 2>/dev/null && ! read -r -t 1 rc; then
+        kill -9 "$pid" 2>/dev/null
+      fi
+    else
+      lost=1
+    fi
+  } < <(
+    /bin/bash -c 'echo "$$" >&4 && exec "$@"' bash "$@" 4>&1 </dev/null >"$out" 2>"$err" &
+    pid=$!
+    # A caught signal interrupts wait. Stop the call before closing the pipe.
+    trap 'kill -9 "$pid" 2>/dev/null; exit 1' HUP TERM
+    wait "$pid" 2>/dev/null
+    rc=$?
+    trap - HUP TERM
+    echo "exit $rc" 2>/dev/null
+  )
+  if [ "$lost" -eq 1 ]; then
+    echo "${1##*/} lost its watchdog" >"$err"
+  else
+    echo "${1##*/} timed out after ${limit}s" >"$err"
+  fi
   return 1
 }
 
