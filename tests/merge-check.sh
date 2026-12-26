@@ -203,13 +203,13 @@ section "the wait list"
 reset; pr '.files = [{path: "src/app.py"}, {path: ".github/workflows/ci.yml"}]'; check unsafe "a CI workflow, in any repo" ".github/workflows/ci.yml"
 reset; pr '.files = [{path: "uv.lock"}]'; check unsafe "a lockfile, in any repo" "uv.lock"
 reset; pr '.files = [{path: "db/migrations/0002_add.py"}]'; check unsafe "a migration, in any repo" "db/migrations/0002_add.py"
-reset; pr '.files = [{path: "config/settings.py"}]'; check safe "a config folder, outside hurin"
-reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "config/jobs/x.yaml"}]'
-mkdir -p "$work/home/agent-drafts/hurin/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/hurin/feature/merge-verdict.txt"
-record suite 0 0 "$head" "$work/home/agent-drafts/hurin/feature/proof"
-check unsafe "hurin's jobs config" "config/jobs/x.yaml"
-reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "src/hurin/web/app.py"}]'
-check safe "hurin's web app"
+reset; pr '.files = [{path: "config/settings.py"}]'; check safe "a config folder, outside morwen"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/adapters/todoist.py"}]'
+mkdir -p "$work/home/agent-drafts/morwen/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/morwen/feature/merge-verdict.txt"
+record suite 0 0 "$head" "$work/home/agent-drafts/morwen/feature/proof"
+check unsafe "morwen's adapters, which write to real accounts" "src/morwen/adapters/todoist.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/web/app.py"}]'
+check safe "morwen's web app"
 reset; pr '.url = "https://github.com/ctejada10/rivendell/pull/12" | .files = [{path: "docker-compose.tpl"}]'
 mkdir -p "$work/home/agent-drafts/rivendell/feature"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/rivendell/feature/merge-verdict.txt"
 check unsafe "rivendell's compose template" "docker-compose.tpl"
