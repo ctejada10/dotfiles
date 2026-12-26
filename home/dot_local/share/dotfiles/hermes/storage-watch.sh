@@ -19,8 +19,14 @@
 #    prints at once when it is new, a failed step included, or has come back
 #    after it cleared. One already sent prints again only when it got worse
 #    (a folder 5 GiB past the size last sent, free space 10 GiB below the
-#    value last sent) or after 7 days, and daily while free space is under
-#    20 GiB. What was sent is kept for the conditions that still hold.
+#    value last sent, or under 20 GiB from above it) or after 7 days, and
+#    daily while free space is under 20 GiB or a measurement fails. A record
+#    with no size to compare, as an older version wrote, counts as worse.
+#    What was sent is kept for the conditions that still hold.
+#
+# Hermes can run it on demand while the cron run is going, so only one real
+# run goes at a time: another that starts meanwhile logs that it skipped and
+# prints nothing.
 #
 # It exits 0 after any run it could make, so Hermes delivers the message, and
 # non-zero only when it can't run at all, for Hermes's own failure notice. It
@@ -40,6 +46,9 @@ DRY_RUN=0
 STATE_DIR="$HOME/Library/Logs/storage-watch"
 LOG_FILE="$STATE_DIR/storage-watch.log"
 SENT_FILE="$STATE_DIR/sent"
+LOCK_DIR="$STATE_DIR/lock"
+# Longer than any run lasts, so a lock this old is left from one that died.
+LOCK_STALE_MIN=120
 LOG_MAX_LINES=5000
 FREE_MIN_GIB=50
 FOLDER_MAX_GIB=20
@@ -56,7 +65,6 @@ TAB=$(printf '\t')
 PATH=${STORAGE_WATCH_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin}
 LC_ALL=C
 export PATH LC_ALL
-NOW=${STORAGE_WATCH_NOW:-$(date +%s)}
 
 usage() {
   cat <<'EOF'
@@ -122,6 +130,41 @@ timed() {
 
 said() { tail -n 1 "$TMP/$1" 2>/dev/null; }
 gib() { awk -v k="$1" -v g="$KIB_PER_GIB" 'BEGIN { printf "%.1f", k / g }'; }
+
+# replace FILE SOURCE: FILE becomes a copy of SOURCE in one step, through a
+# temp file of this run's own beside it.
+replace() {
+  local tmp
+  tmp=$(mktemp "$1.XXXXXX" 2>/dev/null) || return 1
+  cat -- "$2" >"$tmp" 2>/dev/null && mv -- "$tmp" "$1" 2>/dev/null && return 0
+  rm -f -- "$tmp"
+  return 1
+}
+
+# lock: whether this run may go. A lock whose run is gone, or older than any
+# run lasts, is taken over. One that can't be made at all, as on a full disk,
+# is no reason to stay quiet, so the run goes on without it.
+lock() {
+  local pid
+  if ! mkdir -- "$LOCK_DIR" 2>/dev/null; then
+    [ -d "$LOCK_DIR" ] || return 0
+    if [ -z "$(find "$LOCK_DIR" -maxdepth 0 -mmin +"$LOCK_STALE_MIN" 2>/dev/null)" ]; then
+      pid=$(cat -- "$LOCK_DIR/pid" 2>/dev/null)
+      case $pid in '' | *[!0-9]*) return 1 ;; esac
+      ! kill -0 "$pid" 2>/dev/null || return 1
+    fi
+    rm -r -- "$LOCK_DIR" 2>/dev/null
+    mkdir -- "$LOCK_DIR" 2>/dev/null || return 1
+  fi
+  LOCKED=1
+  echo $$ >"$LOCK_DIR/pid" 2>/dev/null
+  return 0
+}
+
+cleanup() {
+  [ -z "$TMP" ] || rm -r -- "$TMP" 2>/dev/null
+  [ "$LOCKED" = 0 ] || rm -r -- "$LOCK_DIR" 2>/dev/null
+}
 
 # ----------------------------------------------------------------- upkeep
 
@@ -196,17 +239,21 @@ measure() {
 }
 
 # resend KEY VALUE LAST LASTVALUE: whether a condition already sent goes
-# again: it is stale, or it got worse than the value last sent.
+# again: it is stale, or it got worse than the value last sent. A size with
+# no usable value last sent can't show that it held steady, so it goes.
 resend() {
-  local key=$1 value=$2 last=$3 lastvalue=$4 window=$RESEND_AFTER
+  local key=$1 value=$2 last=$3 lastvalue=$4 window=$RESEND_AFTER urgent=$((FREE_URGENT_GIB * KIB_PER_GIB))
   case $last in '' | *[!0-9]*) return 0 ;; esac
-  if [ "$key" = free ] && [ "$value" -lt $((FREE_URGENT_GIB * KIB_PER_GIB)) ]; then window=$RESEND_URGENT_AFTER; fi
-  if [ "$last" -gt "$NOW" ] || [ $((NOW - last)) -ge "$window" ]; then return 0; fi
-  case $lastvalue in '' | *[!0-9]*) return 1 ;; esac
   case $key in
-    free) [ "$value" -le $((lastvalue - FREE_DROP_GIB * KIB_PER_GIB)) ] ;;
-    temp | drafts) [ "$value" -ge $((lastvalue + FOLDER_GROWTH_GIB * KIB_PER_GIB)) ] ;;
-    *) return 1 ;;
+    free) [ "$value" -ge "$urgent" ] || window=$RESEND_URGENT_AFTER ;;
+    failed-df | failed-du-* | failed-getconf) window=$RESEND_URGENT_AFTER ;;
+  esac
+  if [ "$last" -gt "$NOW" ] || [ $((NOW - last)) -ge "$window" ]; then return 0; fi
+  case $key in free | temp | drafts) ;; *) return 1 ;; esac
+  case $lastvalue in '' | *[!0-9]*) return 0 ;; esac
+  case $key in
+    free) [ "$value" -le $((lastvalue - FREE_DROP_GIB * KIB_PER_GIB)) ] || { [ "$value" -lt "$urgent" ] && [ "$lastvalue" -ge "$urgent" ]; } ;;
+    *) [ "$value" -ge $((lastvalue + FOLDER_GROWTH_GIB * KIB_PER_GIB)) ] ;;
   esac
 }
 
@@ -256,7 +303,7 @@ notify() {
   due && send=1
   # Recorded before it prints: a record that fails, as on a full disk, is
   # said in the message, which then may repeat every run.
-  if record "$send" 2>/dev/null && { cmp -s "$TMP/next" "$SENT_FILE" 2>/dev/null || { cat -- "$TMP/next" >"$SENT_FILE.tmp" 2>/dev/null && mv -- "$SENT_FILE.tmp" "$SENT_FILE" 2>/dev/null; }; }; then
+  if record "$send" 2>/dev/null && { cmp -s "$TMP/next" "$SENT_FILE" 2>/dev/null || replace "$SENT_FILE" "$TMP/next"; }; then
     [ "$send" = 0 ] || message
   elif [ "$send" = 1 ]; then
     log "FAILED  could not record what was sent, so it may repeat"
@@ -268,20 +315,26 @@ notify() {
 
 # ------------------------------------------------------------------- main
 
+TMP=
+LOCKED=0
+trap cleanup EXIT
 if [ "$DRY_RUN" = 0 ]; then
   # With nowhere to log or to keep what was sent, every run would repeat
   # itself, so it is a run it can't make.
   mkdir -p -- "$STATE_DIR" || exit 1
-  if [ -f "$LOG_FILE" ] && [ "$(wc -l <"$LOG_FILE")" -gt "$LOG_MAX_LINES" ]; then
-    tail -n $((LOG_MAX_LINES / 2)) "$LOG_FILE" >"$LOG_FILE.tmp" && mv -- "$LOG_FILE.tmp" "$LOG_FILE"
-  fi
+  lock || { log "SKIP    another run is in progress"; exit 0; }
 fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/$PROG.XXXXXX") || exit 1
-trap 'rm -r -- "$TMP" 2>/dev/null' EXIT
 : >"$TMP/over"
 : >"$TMP/unknown"
+if [ "$DRY_RUN" = 0 ] && [ -f "$LOG_FILE" ] && [ "$(wc -l <"$LOG_FILE")" -gt "$LOG_MAX_LINES" ]; then
+  tail -n $((LOG_MAX_LINES / 2)) "$LOG_FILE" >"$TMP/log" && replace "$LOG_FILE" "$TMP/log"
+fi
 
 [ "$DRY_RUN" = 1 ] || upkeep
 measure
+# Read after measuring, which can take most of an hour, so what is recorded
+# is when it was sent.
+NOW=${STORAGE_WATCH_NOW:-$(date +%s)}
 notify
 exit 0

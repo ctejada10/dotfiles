@@ -1897,11 +1897,15 @@ naming each with its size. A step that failed is a line in the same message
 that names the step; what the tool said is only in the log. A new condition,
 a failed step included, goes at once, and so does one that cleared and came
 back. One already sent goes again only when it got worse (a folder 5 GiB past
-the size last sent, free space 10 GiB below the value last sent) or after 7
-days, and daily while free space is under 20 GiB. What was sent is kept only
-for the conditions that still hold. A message counts as sent once it is
+the size last sent, free space 10 GiB below the value last sent or under
+20 GiB from above it) or after 7 days, and daily while free space is under
+20 GiB or a measurement fails. A record with no size to compare, as the
+version before sizes were kept wrote, counts as worse. What was sent is kept
+only for the conditions that still hold. A message counts as sent once it is
 recorded, just before it prints; when it can't be recorded, as on a full
-disk, it says it may repeat.
+disk, it says it may repeat. One real run goes at a time: one that starts
+while another is going, as when you ask for a run during the cron run, logs
+`SKIP` and prints nothing.
 The script exits 0 unless it can't run
 at all, which Hermes reports as a failed job. The job deletes nothing on the
 Mac: what to delete is yours to decide. It logs to

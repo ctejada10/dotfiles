@@ -28,7 +28,8 @@ echo "docker: {}" >"$HOME/.colima/default/colima.yaml"
 echo keep >"$HOME/agent-drafts/keep"
 echo keep >"$T/usertemp/keep"
 
-# stub NAME: records the call, then does what mode/NAME says: fail or hang.
+# stub NAME: records the call, then does what mode/NAME says: fail, hang, or
+# take 2 seconds and go on.
 stub() {
   cat >"$T/bin/$1" <<EOF
 #!/bin/bash
@@ -36,6 +37,7 @@ printf '%s\n' "$1 \$*" >>"$T/calls"
 case "\$(cat "$T/mode/$1" 2>/dev/null)" in
   fail) echo "$1 broke" >&2; exit 1 ;;
   hang) exec sleep 30 ;;
+  slow) sleep 2 ;;
 esac
 EOF
   cat >>"$T/bin/$1"
@@ -81,6 +83,7 @@ EOF
 export STORAGE_WATCH_PATH="$T/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 G=1048576
 BASE=1800000000
+TAB=$'\t'
 
 reset() { # a fresh state, Colima up, nothing over a limit
   rm -rf "$STATE" "$T/mode" "$T/calls" "$T/sent"
@@ -354,6 +357,16 @@ watch 72
 check "at 21 free it waits its week again" quiet
 
 reset
+sizes 25 1 1
+watch 0
+check "25 free prints" test "$(sent)" = 1
+sizes 19 1 1
+watch 3
+check "dropping under 20 free prints when it crosses, not a day later" test "$(sent)" = 2
+watch 6
+check "and then holds its day" quiet
+
+reset
 echo fail >"$T/mode/docker"
 watch 0
 check "a failure prints" test "$(sent)" = 1
@@ -379,6 +392,17 @@ check "and is held back after that like any other" test "$(sent)" = 4
 watch $((11 + 24 * 7))
 check "a failure that stays prints again after 7 days" test "$(sent)" = 5
 
+for step in df du-temp getconf; do
+  reset
+  echo fail >"$T/mode/$step"
+  STORAGE_WATCH_TIMEOUT=1 watch 0
+  check "$step that fails prints" test "$(sent)" = 1
+  STORAGE_WATCH_TIMEOUT=1 watch 23
+  check "$step failing still holds 23 hours" quiet
+  STORAGE_WATCH_TIMEOUT=1 watch 24
+  check "a measurement that keeps failing prints again after a day: $step" test "$(sent)" = 2
+done
+
 reset
 sizes 200 38 1
 watch 0
@@ -401,10 +425,93 @@ rm "$T/mode/du-temp"
 watch 6
 check "a du that failed one run doesn't make a folder new the next" test "$(sent)" = 2
 
+section "a record it can't read"
+# Before sizes were kept a record was a key and a time, so one with no value,
+# or a value that isn't a number, can't show a condition held steady.
+for row in "free${TAB}$((BASE - 3600))" "free${TAB}$((BASE - 3600))${TAB}lots"; do
+  reset
+  sizes 1 1 1
+  mkdir -p "$STATE"
+  printf '%s\n' "$row" >"$STATE/sent"
+  watch 0
+  check "free space under a record with no usable size prints: $(printf '%s' "$row" | cut -f3- | sed 's/^$/two columns/')" test "$(sent)" = 1
+  check "and rewrites it with the size" test "$(cat "$STATE/sent")" = "free${TAB}$BASE${TAB}$G"
+  watch 3
+  check "which holds the next run back" quiet
+done
+reset
+sizes 200 38 1
+mkdir -p "$STATE"
+printf 'temp\t%s\n' "$((BASE - 3600))" >"$STATE/sent"
+watch 0
+check "a folder under a record with no size prints" test "$(sent)" = 1
+check "and rewrites it with the size" test "$(cat "$STATE/sent")" = "temp${TAB}$BASE${TAB}$((38 * G))"
+
+section "one run at a time"
+reset
+sizes 40 1 1
+mkdir -p "$STATE/lock"
+echo $$ >"$STATE/lock/pid"
+watch 0
+check "while another run holds the lock it prints nothing" quiet
+check "and exits 0" test "$RC" = 0
+check "and records nothing" test ! -e "$STATE/sent"
+check "and leaves that run's lock alone" test "$(cat "$STATE/lock/pid")" = $$
+check "and logs why" logged "another run"
+rm -r "$STATE/lock"
+watch 1
+check "once that run is done it prints" test "$(sent)" = 1
+check "and leaves no lock behind" test ! -e "$STATE/lock"
+
+reset
+sizes 40 1 1
+/bin/bash -c 'exit 0' &
+dead=$!
+wait "$dead"
+mkdir -p "$STATE/lock"
+echo "$dead" >"$STATE/lock/pid"
+watch 0
+check "a lock whose run is gone is taken over" test "$(sent)" = 1
+check "and released" test ! -e "$STATE/lock"
+
+reset
+sizes 40 1 1
+mkdir -p "$STATE/lock"
+touch -t 202001010000 "$STATE/lock"
+watch 0
+check "a lock with no run named, older than any run lasts, is taken over" test "$(sent)" = 1
+reset
+sizes 40 1 1
+mkdir -p "$STATE/lock"
+watch 0
+check "a new lock with no run named yet is held" quiet
+
+reset
+sizes 40 1 1
+echo hang >"$T/mode/df"
+STORAGE_WATCH_TIMEOUT=3 STORAGE_WATCH_NOW=$BASE /bin/bash "$JOB" >"$T/first" 2>&1 &
+first=$!
+for _ in $(seq 50); do ! grep -q '^df ' "$T/calls" || break; sleep 0.1; done
+watch 0
+check "a run started while one is measuring prints nothing" quiet
+check "and exits 0 without waiting for it" test "$RC" = 0 -a -z "$(grep '^df ' "$T/calls" | sed -n 2p)"
+wait "$first"
+check "the first run still sends its message" grep -q "failed: df" "$T/first"
+
+reset
+sizes 40 1 1
+echo slow >"$T/mode/df"
+start=$(date +%s)
+/bin/bash "$JOB" >"$T/out" 2>"$T/err"
+check "what was sent is timed when it is recorded, not when the run began" \
+  test "$(cut -f2 "$STATE/sent")" -ge $((start + 2))
+
 section "when what was sent can't be recorded"
 reset
 sizes 40 1 1
-mkdir -p "$STATE/sent.tmp"
+mkdir -p "$STATE"
+: >"$LOG"
+chmod 500 "$STATE"
 watch 0
 check "the alert still goes" says "40.0 GiB free"
 check "with one line saying it may repeat" test "$(grep -c 'may repeat' "$T/out")" = 1
@@ -412,7 +519,7 @@ check "and it exits 0" test "$RC" = 0
 check "and the log says so" logged "could not record"
 watch 3
 check "it says so again next run, not silently repeating" test "$(grep -c 'may repeat' "$T/out")" = 1
-rmdir "$STATE/sent.tmp"
+chmod 700 "$STATE"
 watch 4
 check "once it can record, the message has no such line" no says "may repeat"
 watch 5
