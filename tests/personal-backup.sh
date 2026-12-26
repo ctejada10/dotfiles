@@ -1037,6 +1037,34 @@ run 2026-03-31 --recipient "$PUB2"
 grep -Fq "SAME    unchanged since 2026-03-30.tar.age" "$OUT" && pass "and the run after writes nothing" || fail "and the run after writes nothing" "$(cat "$OUT")"
 rm -f "$T/key2.txt"
 
+section "a commit made on a detached HEAD is in the archive, and comes back"
+DS="$T/detached"
+git init -q --bare "$T/remote/det.git"
+git clone -q "$T/remote/det.git" "$T/seed-det" 2>/dev/null
+(
+  cd "$T/seed-det" || exit 1
+  echo "# det" >README.md
+  git add . && git commit -q -m base && git push -q origin main
+) >/dev/null 2>&1
+mkdir -p "$DS/src" "$DS/share" "$T/dbox/backups"
+fresh_clone det "$DS/src/det"
+git -C "$DS/src/det" checkout -q --detach
+commit "$DS/src/det" lonely
+DB="$T/dbox/backups/personal"
+run 2026-03-14 --root "$DS/src" --data-root "$DS/share" --repos det --dest "$DB"
+open_archive "$DB/2026-03-14.tar.age" "$T/x9"
+heads=$(git bundle list-heads "$T/x9/det/local.bundle" 2>&1)
+[ "$RC" = 0 ] && grep -Fq "$(git -C "$DS/src/det" rev-parse HEAD) HEAD" <<<"$heads" \
+  && grep -Fq "STAGED  det | 0 untracked or ignored, 0 changed, 1 commit(s) on no remote" "$OUT" \
+  && pass "the archive's bundle holds the detached commit" || fail "the archive's bundle holds the detached commit" "$heads $(cat "$OUT")"
+mkdir -p "$DS/fresh/src" "$DS/fresh/share"
+fresh_clone det "$DS/fresh/src/det"
+git -C "$DS/fresh/src/det" checkout -q --detach
+run 2026-03-14 restore --root "$DS/fresh/src" --data-root "$DS/fresh/share" --repos det --dest "$DB" --identity-file "$T/key.txt"
+[ "$RC" = 0 ] && [ "$(git -C "$DS/fresh/src/det" rev-parse HEAD)" = "$(git -C "$DS/src/det" rev-parse HEAD)" ] \
+  && pass "a restore into a clone on a detached HEAD puts the commit back" \
+  || fail "a restore into a clone on a detached HEAD puts the commit back" "$(cat "$OUT")"
+
 section "the git commands it ran"
 # Every one with the guards and GIT_OPTIONAL_LOCKS=0. The backup only reads
 # the clones and makes a bundle in its own folder; only a restore fetches or

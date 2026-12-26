@@ -573,7 +573,7 @@ left_out() {
 # local.bundle with the commits on no remote, when there are any; and HEAD,
 # the name of the branch HEAD is on. The clone itself is only read.
 stage_repo() {
-  local name=$1 dir out p others changed gits commits branch err problem=""
+  local name=$1 dir out p others changed gits commits branch err problem="" tips
   dir="$ROOT/$name"
   out="$STAGE/tree/$name"
   if [ ! -d "$dir" ]; then
@@ -620,8 +620,12 @@ stage_repo() {
   strip "$out/checkout"
   # The commits on no remote. git refuses to make an empty bundle, which only
   # means there are none.
-  commits=$(g -C "$dir" rev-list --count --branches --not --remotes 2>/dev/null) || commits=0
-  if ! err=$(g -C "$dir" bundle create --quiet "$out/local.bundle" --branches --not --remotes 2>&1); then
+  # On a detached HEAD, its commits are on no branch, so HEAD goes in too.
+  branch=$(g -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+  tips=(--branches)
+  [ -n "$branch" ] || tips=(HEAD --branches)
+  commits=$(g -C "$dir" rev-list --count "${tips[@]}" --not --remotes 2>/dev/null) || commits=0
+  if ! err=$(g -C "$dir" bundle create --quiet "$out/local.bundle" "${tips[@]}" --not --remotes 2>&1); then
     rm -f -- "$out/local.bundle"
     case $err in
       *'Refusing to create empty bundle'*) ;;
@@ -631,7 +635,6 @@ stage_repo() {
     rm -f -- "$out/local.bundle"
     problem="${problem:+$problem; }its bundle failed git bundle verify ($(one_line "$err")), so the archive lacks its commits on no remote; the next run tries again"
   fi
-  branch=$(g -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
   printf '%s\n' "$branch" >"$out/HEAD"
   if [ -n "$problem" ]; then
     name_failed "$name" "$problem" "$dir | $problem"
@@ -963,6 +966,8 @@ heads_ok() {
   out=$(g bundle list-heads "$1" 2>/dev/null) && [ -n "$out" ] || return 1
   while read -r oid ref; do
     case $oid in '' | *[!0-9a-f]*) return 1 ;; esac
+    # A clone on a detached HEAD has its commits under HEAD itself.
+    [ "$ref" = HEAD ] && continue
     case $ref in refs/heads/?*) ;; *) return 1 ;; esac
     case $ref in *[[:space:][:cntrl:]]*) return 1 ;; esac
     g check-ref-format "$ref" >/dev/null 2>&1 || return 1
@@ -1109,7 +1114,7 @@ empty_dir() {
 # or moved forward; and the files are copied over the clone.
 restore_repo() {
   local name=$1 dir src files=0 bundle="" recorded="" branch heads oid ref b
-  local reset="" others="" what err ok=1
+  local reset="" others="" what err ok=1 reset_ref
   dir="$ROOT/$name"
   src="$STAGE/tree/$name"
   if [ -d "$src/checkout" ]; then files=$(count_files "$src/checkout"); fi
@@ -1140,6 +1145,7 @@ restore_repo() {
       return
     fi
     while read -r oid ref; do
+      if [ "$ref" = HEAD ] && [ -z "$recorded" ]; then reset=HEAD; continue; fi
       b=${ref#refs/heads/}
       if [ -z "$oid" ] || [ "$b" = "$ref" ]; then continue; fi
       if [ "$b" = "$recorded" ]; then reset=$b; else others="$others${others:+ }$b"; fi
@@ -1158,7 +1164,8 @@ restore_repo() {
   # it fetches, so a planted commit that holds a .git, or another path git
   # would not check out, never gets into the clone.
   if [ -n "$reset" ]; then
-    if ! err=$(as_user g -c fetch.fsckObjects=true -C "$dir" fetch --quiet --no-tags "$bundle" "refs/heads/$reset" 2>&1); then
+    case $reset in HEAD) reset_ref=HEAD ;; *) reset_ref="refs/heads/$reset" ;; esac
+    if ! err=$(as_user g -c fetch.fsckObjects=true -C "$dir" fetch --quiet --no-tags "$bundle" "$reset_ref" 2>&1); then
       name_failed "$name" "git could not fetch the archive's commits" "$dir | git could not fetch the archive's commits ($(one_line "$err")), so nothing was restored into it"
       return
     fi
