@@ -38,11 +38,14 @@ expect warns "git push --force origin main" "force-push"
 expect warns "rm ~/Documents/armenelos/old.md" "breaks inbound wikilinks"
 expect warns "uv run pytest tests/test_api.py" "Add --no-cov"
 expect warns "git gc && git push -f origin x" "force-push"
+expect warns "git push -f" "force-push"
+expect warns "git push origin x -f" "force-push"
 
 section "everything else is quiet"
 expect quiet "git status"
 expect quiet "uv run pytest --no-cov tests/test_api.py"
 expect quiet "make test"
+expect quiet "git push -u origin feature"
 printf 'not json' | bash "$hook" > "$work/out" 2>&1
 rc=$?
 [ "$rc" = 0 ] && [ ! -s "$work/out" ] && pass "quiet: input that isn't JSON" || fail "quiet: input that isn't JSON" "exit $rc: $(cat "$work/out")"
