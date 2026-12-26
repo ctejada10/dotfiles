@@ -79,17 +79,6 @@ Never run `chezmoi apply` on the mini's real home. `chezmoi --source <worktree> 
 shows what an apply would change: keep its output with
 `proof run chezmoi-diff -- chezmoi --source <worktree> diff`.
 
-### hurin
-
-- `proof run suite -- make test`, then `proof run lint -- make lint`. A subset needs `--no-cov`.
-- Web: start `PYTHONPATH=src uv run gunicorn -b 127.0.0.1:8000 hurin.web.app:app` in the background, then
-  `proof run web-<route> -- curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/<route>` for each
-  route the change touches, and a Playwright screenshot of each page it changes kept with `proof add`. Stop the
-  server after.
-- Jobs and integrations: prove them only through the test suite, whose fixtures sandbox every real account.
-  Never run a job, the scheduler or `docker compose up` to see what it does: they post to Monarch, delete from
-  Plex and Trakt, write to the vault and notify Carlos's phone.
-
 ### rivendell
 
 - `proof run suite -- make test`, then `proof run lint -- make lint`.
