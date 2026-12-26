@@ -90,7 +90,7 @@ shows what an apply would change: keep its output with
 
 - `proof run suite -- uv run pytest`.
 - The CLI: `proof run help-<command> -- uv run scripts <command> --help` for each command the change touches.
-  Never run a command that calls the hurin API (each call spends a single-use nonce) or another live service.
+  Never run a command that calls a live service.
 - There is no CI, so every merge here waits for Carlos; the proof is what he reads.
 
 ### cad-a11y

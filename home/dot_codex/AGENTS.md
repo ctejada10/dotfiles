@@ -162,7 +162,7 @@ This covers commit messages, PR bodies, review replies, code comments, docs and 
 ### scripts
 
 - Personal automations: one CLI, `scripts`, behind the Raycast commands, Hazel rules and phone widgets in `interfaces/`, in Python 3.14 with uv. Its README covers setup, settings and secrets, and `interfaces/WIDGETS.md` and each widget's CHANGELOG cover widget changes. `uv run pytest` needs no settings, secrets or network. There is no CI. Commits are conventional, as `feat:` and `fix:`.
-- Never change Hazel itself: fix what its rule runs and write Carlos the steps to apply the rule by hand in Hazel. A widget reaches the phone only when Carlos pastes it in. The hurin API is POST-only and spends a single-use nonce per call, so a 409 means a replay.
+- Never change Hazel itself: fix what its rule runs and write Carlos the steps to apply the rule by hand in Hazel. A widget reaches the phone only when Carlos pastes it in.
 
 ### cad-a11y
 
