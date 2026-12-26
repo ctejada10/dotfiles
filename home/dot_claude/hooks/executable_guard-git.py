@@ -95,7 +95,9 @@ WRAPPERS = {"command": (), "nohup": (), "time": ("-f", "-o"), "exec": ("-a",), "
             "caffeinate": ("-t", "-w"), "stdbuf": ("-i", "-o", "-e")}
 KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
 SHELLS = {"bash", "sh", "zsh"}
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+# A here-document operator, with the name of the line that ends its body,
+# <<\EOF included. <<< is a here-string, not one.
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)\\?([A-Za-z_][A-Za-z0-9_]*)\1")
 CHANGES_BRANCH = ("commit", "cherry-pick", "revert", "am", "merge", "pull", "rebase")
 CREATES = ("-c", "-C", "-b", "-B", "--create", "--force-create", "--orphan")
 # A commit is never co-authored by an AI agent, and says nothing about one:
@@ -404,7 +406,9 @@ def unfold(command):
     One pass over the whole text, so a quote opened on one line is still open
     on the next. A comment is an unquoted # that starts a word. A backslash
     and newline outside single quotes join two lines into one, unless the
-    backslash is itself escaped. In $'...' a backslash escapes the quote."""
+    backslash is itself escaped. In $'...' a backslash escapes the quote. A
+    $(...) or backquote inside double quotes is kept whole, since a quote in
+    it pairs only there."""
     out, quote, starts_word, i = [], None, True, 0
     while i < len(command):
         ch = command[i]
@@ -415,6 +419,11 @@ def unfold(command):
             out.append(command[i:i + 2])
             starts_word = False
             i += 2
+            continue
+        end = substitution_end(command, i) if quote == '"' and ch in "$`" else None
+        if end is not None:
+            out.append(command[i:end + 1])
+            i = end + 1
             continue
         if quote:
             if ch == quote[-1]:
@@ -602,6 +611,24 @@ def closing(command, i, close=")"):
         i += 1
     return None
 
+
+
+def substitution_end(command, i):
+    """Where a $(...) or backquote starting at i ends, or None when none starts
+    there. Inside double quotes it opens quoting of its own, so a quote in it
+    pairs only there. One left open, or nested too deep to follow, runs to the
+    end of the command, so the quote around it is left open too."""
+    if command.startswith("$(", i) and not command.startswith("$((", i):
+        start, close = i + 2, ")"
+    elif command[i] == "`":
+        start, close = i + 1, "`"
+    else:
+        return None
+    try:
+        end = closing(command, start, close)
+    except RecursionError:
+        end = None
+    return len(command) - 1 if end is None else end
 
 def lift(command):
     """The command with each command substitution, backquote and process

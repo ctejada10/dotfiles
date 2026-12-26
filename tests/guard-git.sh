@@ -407,6 +407,20 @@ expect allowed feature $'cat > notes.md <<\'EOF\'\nlater: git push --force\nEOF'
 expect blocked feature $'# it\'s reviewed\ngit push origin HEAD:main'
 expect blocked feature $'git push origin feature:main # it\'s reviewed'
 expect allowed main $'# Make sure we\'re current\ngit pull --ff-only'
+# A " in a quoted $(...) pairs inside it, so a # there is no comment and the
+# command after it is still checked.
+expect blocked feature 'echo "$(printf "a # b")"; git push -f origin x'
+expect blocked feature 'echo "$(echo " #")"; git push --force origin main'
+expect blocked feature 'echo "$(grep -c " #" notes.md)"; git push origin HEAD:main'
+expect blocked feature 'gh pr create --draft --title "$(echo "Fix #12")" --body x; git push origin HEAD:main'
+expect blocked feature 'echo "`echo " #"`"; git push origin HEAD:main'
+expect allowed feature 'echo "$(printf "a # b")"; git push -u origin feature'
+# <<< is a here-string, whose word ends no body, and <<\EOF is a
+# here-document whose body is text.
+expect blocked feature $'cat <<< status\ngit push --force origin feature\nstatus'
+expect blocked feature $'cat <<<done\ngit push origin HEAD:main\ndone'
+expect allowed feature $'cat > notes.md <<\\EOF\nlater: git push --force\nEOF'
+expect blocked feature $'cat > a.md <<\\EOF\nit\'s\nEOF\ngit push origin HEAD:main\ncat > b.md <<\\EOF\nit\'s\nEOF'
 
 section "keywords and wrappers"
 expect blocked main 'if git diff --cached --quiet; then echo none; else git commit -m U; fi'
