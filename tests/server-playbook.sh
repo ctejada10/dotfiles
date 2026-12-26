@@ -20,6 +20,12 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
+part="${SERVER_PLAYBOOK_PART:-all}"
+case "$part" in
+  all | check | runs) ;;
+  *) echo "server-playbook: SERVER_PLAYBOOK_PART is check, runs or all, not $part" >&2; exit 1 ;;
+esac
+
 if [ "${GITHUB_ACTIONS:-}" != true ] && [ "${DOTFILES_HARDEN_THIS_MACHINE:-}" != yes ]; then
   echo "server-playbook: this hardens the machine it runs on. Run it in CI, or on a throwaway VM with DOTFILES_HARDEN_THIS_MACHINE=yes." >&2
   exit 1
@@ -28,12 +34,6 @@ if [ "$(uname)" != Linux ] || ! sudo -n true 2>/dev/null; then
   echo "server-playbook: needs Linux and sudo that asks no password, as CI's runner has" >&2
   exit 1
 fi
-
-part="${SERVER_PLAYBOOK_PART:-all}"
-case "$part" in
-  all | check | runs) ;;
-  *) echo "server-playbook: SERVER_PLAYBOOK_PART is check, runs or all, not $part" >&2; exit 1 ;;
-esac
 
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/server-playbook.XXXXXX")"
 # The guard's drop-in, once written, goes when the script ends, whatever ends it.
