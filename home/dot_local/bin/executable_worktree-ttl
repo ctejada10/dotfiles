@@ -940,39 +940,42 @@ github_slug() {
 
 # timed SECONDS OUT ERR COMMAND...: a watchdog, since a hung call would
 # stall the run. The watchdog polls beside the call while this waits on the
-# call itself, so a call that ends at once is not held for a 0.05s nap. It
-# leaves timed.PID in $TMP before it kills, which is how a timeout is told
-# from a call that failed on its own.
+# call itself. A watchdog that gives up on the call ignores TERM from then on
+# and exits 3; one that dies early, as when a fork fails, stops the call on
+# its way out. Either way the call ends in an error, not in its own output.
 timed() {
-  local limit=$1 out=$2 err=$3 pid dog rc
+  local limit=$1 out=$2 err=$3 pid dog rc ticks
   shift 3
+  ticks=$((limit * 20))
   "$@" </dev/null >"$out" 2>"$err" &
   pid=$!
   (
-    ticks=0
+    trap 'kill "$pid" 2>/dev/null' EXIT
     while kill -0 "$pid" 2>/dev/null; do
-      if [ "$ticks" -ge $((limit * 20)) ]; then
-        : >"$TMP/timed.$pid"
+      if [ "$ticks" -le 0 ]; then
+        trap '' TERM
+        trap - EXIT
         kill "$pid" 2>/dev/null
         sleep 1
         kill -9 "$pid" 2>/dev/null
-        exit 0
+        exit 3
       fi
       sleep 0.05
-      ticks=$((ticks + 1))
+      ticks=$((ticks - 1))
     done
+    trap - EXIT
   ) </dev/null >/dev/null 2>&1 &
   dog=$!
   wait "$pid" 2>/dev/null
   rc=$?
   kill "$dog" 2>/dev/null
   wait "$dog" 2>/dev/null
-  if [ -e "$TMP/timed.$pid" ]; then
-    rm -f -- "$TMP/timed.$pid"
-    echo "${1##*/} timed out after ${limit}s" >"$err"
-    return 1
-  fi
-  return "$rc"
+  case $? in
+  0 | 143) return "$rc" ;;
+  3) echo "${1##*/} timed out after ${limit}s" >"$err" ;;
+  *) echo "${1##*/} lost its watchdog" >"$err" ;;
+  esac
+  return 1
 }
 
 gh_run() {
