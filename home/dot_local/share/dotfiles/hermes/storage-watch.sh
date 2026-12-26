@@ -15,9 +15,12 @@
 # 2. One message when free space is under 50 GiB, or the per-user temp folder
 #    or ~/agent-drafts is over 20 GiB, measured after the upkeep. A step that
 #    failed is a condition of its own, keyed by its step, and the message
-#    names only the step: what a tool said goes to the log alone. It prints
-#    when a condition hasn't been in a message for 24 hours, so the same set
-#    goes at most once a day and a new one at once.
+#    names only the step: what a tool said goes to the log alone. A condition
+#    prints at once when it is new, a failed step included, or has come back
+#    after it cleared. One already sent prints again only when it got worse
+#    (a folder 5 GiB past the size last sent, free space 10 GiB below the
+#    value last sent) or after 7 days, and daily while free space is under
+#    20 GiB. What was sent is kept for the conditions that still hold.
 #
 # It exits 0 after any run it could make, so Hermes delivers the message, and
 # non-zero only when it can't run at all, for Hermes's own failure notice. It
@@ -41,7 +44,11 @@ LOG_MAX_LINES=5000
 FREE_MIN_GIB=50
 FOLDER_MAX_GIB=20
 KIB_PER_GIB=1048576
-RESEND_AFTER=86400
+FREE_URGENT_GIB=20
+FOLDER_GROWTH_GIB=5
+FREE_DROP_GIB=10
+RESEND_AFTER=604800
+RESEND_URGENT_AFTER=86400
 TAB=$(printf '\t')
 
 # System tools come first, as in worktree-ttl. colima needs limactl and
@@ -85,7 +92,9 @@ log() {
 # failed KEY STEP [DETAIL]: a step that broke. The message names the step
 # only; DETAIL, which tools write, goes to the log printable and cut short.
 failed() {
-  printf 'failed-%s\tfailed: %s (see the storage log)\n' "$1" "${2//$TAB/ }" >>"$TMP/over"
+  # What a failed measurement leaves unknown, so its last record is kept.
+  case $1 in df) echo free ;; du-*) echo "${1#du-}" ;; getconf) echo temp ;; esac >>"$TMP/unknown"
+  printf 'failed-%s\tfailed: %s (see the storage log)\t\n' "$1" "${2//$TAB/ }" >>"$TMP/over"
   log "FAILED  $2${3+: $(printf '%s' "$3" | tr -cd '[:print:]' | cut -c 1-200)}"
 }
 
@@ -139,9 +148,10 @@ upkeep() {
 
 # ------------------------------------------------------------------ alert
 
-# over KEY TEXT: one condition, for the message and for what was last sent.
+# over KEY TEXT VALUE: one condition, for the message and for what was last
+# sent. VALUE is the measurement in KiB, to tell whether it got worse.
 over() {
-  printf '%s\t%s\n' "$1" "$2" >>"$TMP/over"
+  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$TMP/over"
   log "OVER    $2"
 }
 
@@ -155,7 +165,7 @@ measure_free() {
   case $free in '' | *[!0-9]*) failed df df "it printed no free space"; return ;; esac
   log "SIZE    $(gib "$free") GiB free"
   if [ "$free" -lt $((FREE_MIN_GIB * KIB_PER_GIB)) ]; then
-    over free "$(gib "$free") GiB free on the Data volume, under $FREE_MIN_GIB"
+    over free "$(gib "$free") GiB free on the Data volume, under $FREE_MIN_GIB" "$free"
   fi
 }
 
@@ -170,7 +180,7 @@ measure_folder() {
   case $used in '' | *[!0-9]*) failed "du-$key" "du $dir" "$(said err)"; return ;; esac
   log "SIZE    $dir holds $(gib "$used") GiB"
   if [ "$used" -gt $((FOLDER_MAX_GIB * KIB_PER_GIB)) ]; then
-    over "$key" "$dir holds $(gib "$used") GiB, over $FOLDER_MAX_GIB"
+    over "$key" "$dir holds $(gib "$used") GiB, over $FOLDER_MAX_GIB" "$used"
   fi
 }
 
@@ -185,13 +195,27 @@ measure() {
   measure_folder drafts "$HOME/agent-drafts"
 }
 
-# Whether any condition hasn't been in a message for RESEND_AFTER seconds.
+# resend KEY VALUE LAST LASTVALUE: whether a condition already sent goes
+# again: it is stale, or it got worse than the value last sent.
+resend() {
+  local key=$1 value=$2 last=$3 lastvalue=$4 window=$RESEND_AFTER
+  case $last in '' | *[!0-9]*) return 0 ;; esac
+  if [ "$key" = free ] && [ "$value" -lt $((FREE_URGENT_GIB * KIB_PER_GIB)) ]; then window=$RESEND_URGENT_AFTER; fi
+  if [ "$last" -gt "$NOW" ] || [ $((NOW - last)) -ge "$window" ]; then return 0; fi
+  case $lastvalue in '' | *[!0-9]*) return 1 ;; esac
+  case $key in
+    free) [ "$value" -le $((lastvalue - FREE_DROP_GIB * KIB_PER_GIB)) ] ;;
+    temp | drafts) [ "$value" -ge $((lastvalue + FOLDER_GROWTH_GIB * KIB_PER_GIB)) ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Whether any current condition goes: one with no record is new.
 due() {
-  local key last
-  while IFS="$TAB" read -r key _; do
-    last=$(awk -F '\t' -v k="$key" '$1 == k { t = $2 } END { print t }' "$SENT_FILE" 2>/dev/null)
-    case $last in '' | *[!0-9]*) return 0 ;; esac
-    if [ "$last" -gt "$NOW" ] || [ $((NOW - last)) -ge "$RESEND_AFTER" ]; then return 0; fi
+  local key value last lastvalue
+  while IFS="$TAB" read -r key _ value; do
+    IFS="$TAB" read -r last lastvalue <<<"$(awk -F '\t' -v k="$key" '$1 == k { t = $2; v = $3 } END { print t "\t" v }' "$SENT_FILE" 2>/dev/null)"
+    resend "$key" "$value" "$last" "$lastvalue" && return 0
   done <"$TMP/over"
   return 1
 }
@@ -201,34 +225,45 @@ message() {
   cut -f2 "$TMP/over" | sed 's/^/- /'
 }
 
+# record SEND: what is kept after this run, in $TMP/next. A message
+# re-baselines every condition in it to now and its value. Without one each
+# condition keeps its record, and a condition that cleared loses it, so it is
+# new when it comes back, except one whose measurement failed this run.
+record() {
+  local sent=$SENT_FILE
+  [ -f "$sent" ] || sent=/dev/null
+  awk -F '\t' -v now="$NOW" -v send="$1" '
+    FILENAME == ARGV[1] { held[$1] = 1; value[$1] = $3; next }
+    FILENAME == ARGV[2] { unknown[$1] = 1; next }
+    { old[$1] = $0 }
+    END {
+      for (k in held) print (send ? k "\t" now "\t" value[k] : old[k])
+      for (k in unknown) if (!(k in held) && (k in old)) print old[k]
+    }' "$TMP/over" "$TMP/unknown" "$sent" >"$TMP/next"
+}
+
 notify() {
-  local keys
+  local send=0
   if [ "$DRY_RUN" = 1 ]; then
     if [ -s "$TMP/over" ]; then
-      echo "WOULD   send this, unless it went in the last 24 hours:"
+      echo "WOULD   send this, unless it was sent already and has not got worse:"
       message
     else
       echo "WOULD   send nothing: nothing to send"
     fi
     return 0
   fi
-  [ -s "$TMP/over" ] || return 0
-  due || return 0
-  keys=$(cut -f1 "$TMP/over" | sort -u)
+  due && send=1
   # Recorded before it prints: a record that fails, as on a full disk, is
   # said in the message, which then may repeat every run.
-  # What is sent now, then when each other condition last was.
-  if {
-    awk -v now="$NOW" '{ print $0 "\t" now }' <<<"$keys" &&
-      { [ ! -f "$SENT_FILE" ] || awk -F '\t' 'FILENAME == ARGV[1] { now[$1] = 1; next } !($1 in now)' "$TMP/over" "$SENT_FILE"; }
-  } 2>/dev/null >"$SENT_FILE.tmp" && mv -- "$SENT_FILE.tmp" "$SENT_FILE" 2>/dev/null; then
-    message
-  else
+  if record "$send" 2>/dev/null && { cmp -s "$TMP/next" "$SENT_FILE" 2>/dev/null || { cat -- "$TMP/next" >"$SENT_FILE.tmp" 2>/dev/null && mv -- "$SENT_FILE.tmp" "$SENT_FILE" 2>/dev/null; }; }; then
+    [ "$send" = 0 ] || message
+  elif [ "$send" = 1 ]; then
     log "FAILED  could not record what was sent, so it may repeat"
     message
     echo "This alert couldn't be recorded, so it may repeat."
   fi
-  log "SENT    $(tr '\n' ' ' <<<"$keys")"
+  [ "$send" = 0 ] || log "SENT    $(cut -f1 "$TMP/over" | sort -u | tr '\n' ' ')"
 }
 
 # ------------------------------------------------------------------- main
@@ -244,6 +279,7 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/$PROG.XXXXXX") || exit 1
 trap 'rm -r -- "$TMP" 2>/dev/null' EXIT
 : >"$TMP/over"
+: >"$TMP/unknown"
 
 [ "$DRY_RUN" = 1 ] || upkeep
 measure

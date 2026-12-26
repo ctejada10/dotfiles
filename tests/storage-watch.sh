@@ -257,6 +257,9 @@ watch 0
 check "a KiB over 20 in agent-drafts alerts" test "$(sent)" = 1
 
 section "how often it prints"
+# An unchanged condition goes again after 7 days, or sooner only when it got
+# worse: a folder 5 GiB past the size last sent, or free space 10 GiB below it.
+# Under 20 GiB free it goes daily. A failed step and a new condition go at once.
 reset
 sizes 40 1 1
 watch 0
@@ -273,9 +276,82 @@ watch 9
 check "fewer conditions are nothing new" test "$(sent)" = 2
 sizes 38 25 1
 watch 29
-check "the same set waits its 24 hours from the last message" test "$(sent)" = 2
+check "free space that cleared and came back is new, and prints from a fresh baseline" test "$(sent)" = 3
+sizes 38 25 1
 watch 30
-check "and prints again after them" test "$(sent)" = 3
+check "and then nothing the next run" test "$(sent)" = 3
+watch $((29 + 24 * 7 - 1))
+check "the same set waits its 7 days from the last message" test "$(sent)" = 3
+watch $((29 + 24 * 7))
+check "and prints again after them" test "$(sent)" = 4
+
+reset
+sizes 200 38 1
+watch 0
+check "a 38 GiB folder prints" test "$(sent)" = 1
+watch 24
+check "the same folder the next day prints nothing" quiet
+watch 48
+check "nor the day after" quiet
+sizes 200 42 1
+watch 51
+check "4 GiB more is not enough" quiet
+sizes 200 43 1
+watch 54
+check "5 GiB more prints, without waiting for the week" test "$(sent)" = 2
+check "naming its new size" says "holds 43.0 GiB"
+sizes 200 47 1
+watch 57
+check "the 5 GiB is counted from the size last sent, so 4 more prints nothing" quiet
+sizes 200 38 1
+watch 60
+check "a folder that shrank and stays over its limit prints nothing" quiet
+sizes 200 1 1
+watch 63
+check "a cleared one prints nothing" quiet
+check "and is pruned from what was sent" test ! -s "$STATE/sent"
+sizes 200 38 1
+watch 66
+check "back over its limit, it is new and prints at once" test "$(sent)" = 3
+
+reset
+sizes 200 1 38
+watch 0
+check "agent-drafts counts the same way" test "$(sent)" = 1
+sizes 200 1 43
+watch 3
+check "5 GiB more in agent-drafts prints" test "$(sent)" = 2
+
+reset
+sizes 45 1 1
+watch 0
+check "free space under 50 prints" test "$(sent)" = 1
+sizes 36 1 1
+watch 3
+check "9 GiB less free than last sent prints nothing" quiet
+sizes 35 1 1
+watch 6
+check "10 GiB less free than last sent prints" test "$(sent)" = 2
+sizes 27 1 1
+watch 9
+check "8 GiB less than the last one sent prints nothing" quiet
+sizes 25 1 1
+watch 12
+check "10 GiB less than the last one sent prints" test "$(sent)" = 3
+
+reset
+sizes 19 1 1
+watch 0
+check "under 20 free prints" test "$(sent)" = 1
+watch 23
+check "and holds 23 hours" quiet
+watch 24
+check "and prints again after a day" test "$(sent)" = 2
+watch 48
+check "and every day while it lasts" test "$(sent)" = 3
+sizes 21 1 1
+watch 72
+check "at 21 free it waits its week again" quiet
 
 reset
 echo fail >"$T/mode/docker"
@@ -292,14 +368,38 @@ sizes 200 1 1
 watch 9
 check "once all is well it prints nothing" quiet
 echo fail >"$T/mode/docker"
-watch 31
-check "a failure 25 hours after the last one prints again" test "$(sent)" = 3
+watch 10
+check "a failure that cleared and returned prints at once" test "$(sent)" = 3
 echo fail >"$T/mode/trim"
-watch 32
-check "a different failure within the 24 hours prints at once" test "$(sent)" = 4
+watch 11
+check "a different failure prints at once" test "$(sent)" = 4
 check "naming it" says "failed: fstrim in Colima"
-watch 33
+watch 12
 check "and is held back after that like any other" test "$(sent)" = 4
+watch $((11 + 24 * 7))
+check "a failure that stays prints again after 7 days" test "$(sent)" = 5
+
+reset
+sizes 200 38 1
+watch 0
+echo fail >"$T/mode/df"
+STORAGE_WATCH_TIMEOUT=1 watch 3
+check "a df that fails prints its own failure" test "$(sent)" = 2
+check "naming the step" says "failed: df"
+rm "$T/mode/df"
+sizes 200 38 1
+watch 6
+check "the folder's record survives a run that couldn't measure free space" test "$(sent)" = 2
+check "it stays held back" quiet
+
+reset
+sizes 200 38 1
+watch 0
+echo fail >"$T/mode/du-temp"
+STORAGE_WATCH_TIMEOUT=1 watch 3
+rm "$T/mode/du-temp"
+watch 6
+check "a du that failed one run doesn't make a folder new the next" test "$(sent)" = 2
 
 section "when what was sent can't be recorded"
 reset
