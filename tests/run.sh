@@ -8,59 +8,71 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 status=0
-run() {
-  printf '\n=== %s\n' "$1"
-  bash "$1" || status=1
-}
 
 printf '\n=== tests/check-secrets.sh\n'
 if sh tests/check-secrets.sh; then echo "  ok    no key material, fonts or 1Password templates"; else status=1; fi
 
-run tests/migrate-bin.sh
-run tests/lint.sh
-run tests/check-roles.sh
-run tests/guard-git.sh
-run tests/guard-t3.sh
-run tests/merge-check.sh
-run tests/proof.sh
-run tests/footguns.sh
-run tests/comment-ratchet.sh
-run tests/merge-notify.sh
-run tests/guard-vault.sh
-run tests/warn-risky.sh
-run tests/agent-gate.sh
-run tests/route-reminder.sh
-run tests/check-model-sheet.sh
-run tests/check-doia.sh
-run tests/check-tstack.sh
-run tests/worktree.sh
-run tests/worktree-ttl.sh
-run tests/repo-snapshots.sh
-run tests/mac-freeze.sh
-run tests/storage-watch.sh
-run tests/dock.sh
-run tests/amethyst.sh
-run tests/orion-router.sh
-run tests/hermes.sh
-run tests/personal-backup.sh
-run tests/amonsul-ssh.sh
-run tests/deploy-gate.sh
-run tests/deploy-age-key.sh
-run tests/rivendell-units.sh
-run tests/reboot-check.sh
-run tests/ansible.sh
-run tests/reaches-server-test.sh
-run tests/apply-twice.sh
-run tests/zsh-baseline.sh
-run tests/ssh-completion.sh
-run tests/finder-view.sh
-run tests/downloads-links.sh
-run tests/ssh-local.sh
-run tests/meeting-signal.sh
-run tests/wake-signal.sh
-run tests/takku-auto.sh
-run tests/retire-worktree-clones.sh
-run tests/firstmate.sh
+tests=(
+  tests/migrate-bin.sh
+  tests/lint.sh
+  tests/check-roles.sh
+  tests/guard-git.sh
+  tests/guard-t3.sh
+  tests/merge-check.sh
+  tests/proof.sh
+  tests/footguns.sh
+  tests/comment-ratchet.sh
+  tests/merge-notify.sh
+  tests/guard-vault.sh
+  tests/warn-risky.sh
+  tests/agent-gate.sh
+  tests/route-reminder.sh
+  tests/check-model-sheet.sh
+  tests/check-doia.sh
+  tests/check-tstack.sh
+  tests/worktree.sh
+  tests/worktree-ttl.sh
+  tests/repo-snapshots.sh
+  tests/mac-freeze.sh
+  tests/storage-watch.sh
+  tests/dock.sh
+  tests/amethyst.sh
+  tests/orion-router.sh
+  tests/hermes.sh
+  tests/personal-backup.sh
+  tests/amonsul-ssh.sh
+  tests/deploy-gate.sh
+  tests/deploy-age-key.sh
+  tests/rivendell-units.sh
+  tests/reboot-check.sh
+  tests/ansible.sh
+  tests/reaches-server-test.sh
+  tests/apply-twice.sh
+  tests/zsh-baseline.sh
+  tests/ssh-completion.sh
+  tests/finder-view.sh
+  tests/downloads-links.sh
+  tests/ssh-local.sh
+  tests/meeting-signal.sh
+  tests/wake-signal.sh
+  tests/takku-auto.sh
+  tests/retire-worktree-clones.sh
+  tests/firstmate.sh
+)
+
+# The tests share nothing, so they run side by side, TEST_JOBS at a time (one per
+# core unless set; TEST_JOBS=1 runs them one by one). Each one's output is kept
+# and printed in the order above once all have finished.
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+# shellcheck disable=SC2016
+printf '%s\n' "${tests[@]}" | xargs -P "${TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}" -I{} \
+  sh -c 'bash "$1" > "$2/${1##*/}.log" 2>&1 < /dev/null || : > "$2/${1##*/}.failed"' _ {} "$logs"
+for t in "${tests[@]}"; do
+  printf '\n=== %s\n' "$t"
+  cat "$logs/${t##*/}.log"
+  [ -e "$logs/${t##*/}.failed" ] && status=1
+done
 
 if [ "$status" -eq 0 ]; then printf '\nall passed\n'; else printf '\nSOME FAILED\n'; fi
 exit "$status"
