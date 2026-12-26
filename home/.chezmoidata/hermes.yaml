@@ -13,24 +13,6 @@ hermes:
   # the login keychain. While off, ~/.hermes/.env is not touched.
   secrets:
     enabled: true
-  # Off until Hurin ships its MCP server, signed events and a tagged bridge
-  # release. While off, no Hurin MCP server, webhook route, allowlist entry,
-  # skill or bridge reaches this Mac.
-  hurin:
-    enabled: false
-    host: ""
-    port: 0
-    webhookHost: ""
-    webhookPort: 8644
-    telegramChatId: ""
-    bridge:
-      tag: ""
-      port: 0
-      vaultPath: ""
-      allowedFolders: ""
-      dropFolder: ""
-      messagesDb: ""
-      beeperApiUrl: ""
   # Needs both copies of Rivendell's webhook secret: the Hermes vault's Rivendell
   # item and the Rivendell vault's Hermes item hold the same value
   # (docs/setup-mini.md). While off, no rivendell route, secret or skill reaches
@@ -40,8 +22,7 @@ hermes:
   rivendell:
     enabled: true
     # This Mac's tailnet address, which Hermes's webhook listener binds. Hermes
-    # has one listener, so with Hurin on too both blocks name the same host and
-    # port.
+    # has one listener, so Morwen's block names the same host and port.
     webhookHost: "100.114.36.11"
     webhookPort: 8644
     # Empty delivers to Telegram's home channel, Carlos's own chat.

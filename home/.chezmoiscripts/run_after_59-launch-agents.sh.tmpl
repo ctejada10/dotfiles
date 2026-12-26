@@ -50,7 +50,7 @@ load() {
 
 plists=0
 {{- if .isAgent }}
-jobs="worktree-ttl repo-snapshots mac-freeze hermes-logs{{ if .hermes.hurin.enabled }} hurin-bridge{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
+jobs="worktree-ttl repo-snapshots mac-freeze hermes-logs{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- else }}
 jobs="personal-backup mac-freeze orion-router{{ if eq .hostname "arnor" }} takku-auto{{ end }}{{ if $nodeExporter }} node-exporter{{ end }}"
 {{- end }}
@@ -71,9 +71,6 @@ load worktree-ttl "worktree cleanup job" "daily at 04:17" "nothing is cleaned"
 load repo-snapshots "snapshot job" "Sundays at 03:47" "no snapshot is taken"
 load mac-freeze "Mac freeze job" "Saturdays at 05:37" "no capture is made and no freeze PR is opened"
 load hermes-logs "Hermes log rotation" "daily at 04:37" "the gateway's logs keep growing"
-{{- if .hermes.hurin.enabled }}
-load hurin-bridge "Hurin Mac bridge" "always on" "Hurin can't reach this Mac"
-{{- end }}
 {{- else }}
 load personal-backup "personal backup" "Sundays at 03:47" "no backup is made"
 load mac-freeze "Mac freeze job" "Fridays at 21:07" "no capture is made"
