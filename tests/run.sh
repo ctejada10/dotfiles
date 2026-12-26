@@ -51,6 +51,8 @@ run tests/deploy-age-key.sh
 run tests/rivendell-units.sh
 run tests/reboot-check.sh
 run tests/ansible.sh
+run tests/ansible-no-log.sh
+run tests/ansible-scan.sh
 run tests/reaches-server-test.sh
 run tests/apply-twice.sh
 run tests/zsh-baseline.sh
