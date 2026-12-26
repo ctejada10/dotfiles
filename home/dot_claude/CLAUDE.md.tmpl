@@ -42,8 +42,6 @@
 
 ## Done means
 - Targeted tests first. Full suite, lint and type-check before you call it done.
-- Coverage is welded into addopts in hurin, rivendell and media-organizer, so a subset run
-  needs `--no-cov` or it fails with every test passing. Run the full `make test` before pushing.
 - If a repo has no mypy config, don't add one yourself. Show me the options (how strict, which
   paths, whether CI gates on it, the error count at each level) and ask which I want. Same for
   ruff, a formatter, or a coverage floor. Never add tooling config unasked.

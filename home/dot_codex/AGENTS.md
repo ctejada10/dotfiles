@@ -96,7 +96,6 @@ The grant is a line Carlos typed in this thread that asks for a merge in plain w
 - Run the repo's own gates, from its AGENTS.md, CLAUDE.md, Makefile or CI config: targeted tests first, then the full suite, lint and type-check. Put a time limit on tests with `timeout -s INT -k 30 <seconds>`, because a plain `timeout` kills pytest before it releases its temp folders, which then stay for three days.
 - Every branch ends with the full suite, a push and a draft PR (or a PR merged under Merging), even when a gate fails; put the failing output in the PR body. In Claude Code, routing.md's end can then watch the draft PR to the merge gate. A delegated child returns to its parent instead.
 - Python repos have nothing on PATH. Run everything through `uv run`.
-- hurin, rivendell and media-organizer weld coverage into addopts, so a subset run needs `--no-cov` (`uv run pytest --no-cov tests/test_x.py`) or it fails with every test passing. In those three, run the full `make test` before pushing.
 - For a feature or behavior change in a repo with tests, write the test first.
 - Done means proven: before you push for the PR, `proof check` passes on the final commit (Proof, below). A change you can't prove here is not done: say what would prove it, in the PR body's Proof and your final message.
 - Do the whole task and only the task: no unrequested features, refactors, dependency or version bumps, or edits to untouched code, even where a playbook says to fix mid-run discoveries. Name those in your final message.
