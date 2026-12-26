@@ -19,7 +19,8 @@
 # backups/personal/<YYYY-MM-DD>.tar.age in Dropbox. The archive is written
 # under a temporary name, and renamed and its fingerprint recorded only once
 # it has passed its check. The job keeps the newest KEEP archives and
-# deletes no other file. The fingerprint stays on this Mac, under
+# deletes no other file, and none at all in a run that left a repo or data
+# folder out, so the last archives that hold it stay. The fingerprint stays on this Mac, under
 # ~/Library/Logs/personal-backup/state, so deciding never downloads an
 # archive.
 #
@@ -740,6 +741,12 @@ write_failed() {
 # this run is for, whatever the others are dated.
 prune() {
   local f drop err
+  # An archive that left a repo or data folder out must not push out the last
+  # ones that hold it.
+  if [ "$FAILED" -gt 0 ] || [ "$SKIPPED" -gt 0 ]; then
+    log "KEPT    older archives stay | this run left something out of its archive"
+    return
+  fi
   set --
   for f in "$DEST"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].tar.age; do
     if [ ! -f "$f" ] || [ -L "$f" ] || [ "${f##*/}" = "$TODAY.tar.age" ]; then

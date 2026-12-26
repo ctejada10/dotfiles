@@ -1065,6 +1065,28 @@ run 2026-03-14 restore --root "$DS/fresh/src" --data-root "$DS/fresh/share" --re
   && pass "a restore into a clone on a detached HEAD puts the commit back" \
   || fail "a restore into a clone on a detached HEAD puts the commit back" "$(cat "$OUT")"
 
+section "rotation keeps older archives while a run leaves a repo or data folder out"
+RD="$T/rot/backups/personal"
+mkdir -p "$T/rot/backups"
+for day in 2026-04-01 2026-04-08; do
+  echo "$day" >>"$J/notes/Acme Robotics.md"
+  run "$day" --repos jobs --data career-ops --keep 2 --dest "$RD"
+done
+echo more >>"$J/notes/Acme Robotics.md"
+run 2026-04-15 --repos "jobs gone" --data career-ops --keep 2 --dest "$RD"
+[ "$(archives "$RD")" = "2026-04-01.tar.age 2026-04-08.tar.age 2026-04-15.tar.age" ] && ! grep -q '^[^ ]* DELETED' "$OUT" \
+  && pass "a missing repo: nothing is deleted, though there are more than KEEP" \
+  || fail "a missing repo: nothing is deleted, though there are more than KEEP" "$(archives "$RD") $(cat "$OUT")"
+echo more >>"$J/notes/Acme Robotics.md"
+run 2026-04-22 --repos jobs --data "career-ops later" --keep 2 --dest "$RD"
+[ "$(archives "$RD")" = "2026-04-01.tar.age 2026-04-08.tar.age 2026-04-15.tar.age 2026-04-22.tar.age" ] \
+  && grep -Fq "KEPT    older archives stay" "$OUT" \
+  && pass "a missing data folder: the same, and the log says why" || fail "a missing data folder: the same, and the log says why" "$(archives "$RD") $(cat "$OUT")"
+echo more >>"$J/notes/Acme Robotics.md"
+run 2026-04-29 --repos jobs --data career-ops --keep 2 --dest "$RD"
+[ "$(archives "$RD")" = "2026-04-22.tar.age 2026-04-29.tar.age" ] \
+  && pass "once nothing is left out, it rotates to KEEP again" || fail "once nothing is left out, it rotates to KEEP again" "$(archives "$RD") $(cat "$OUT")"
+
 section "the git commands it ran"
 # Every one with the guards and GIT_OPTIONAL_LOCKS=0. The backup only reads
 # the clones and makes a bundle in its own folder; only a restore fetches or
