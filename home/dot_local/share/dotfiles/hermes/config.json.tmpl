@@ -18,7 +18,14 @@
   "cron.model" $h.cronModel
   "model.default" $h.cronModel
   "cron.model_provider" $h.cronProvider
+  "platforms.telegram.gateway_restart_notification" false
+  "display.platforms.webhook.suppress_warning_notifications" true
 -}}
+{{- /* Hermes's "gateway online" text on each restart and its warning texts on
+       the webhook platform (retries, rate limits) reach Carlos's chat as
+       noise; the first is a gateway_restart_notification of the telegram
+       platform, the second a per-platform display setting, and
+       hermes config set takes each as the dotted key. */ -}}
 {{- /* Hermes has one webhook listener; each enabled block adds its route. A
        route with no telegramChatId has no deliver_extra, so Hermes uses the
        home channel: it renders an empty chat_id as the whole event. */ -}}
@@ -71,13 +78,17 @@
 {{-     fail "hermes.hurin and hermes.rivendell must name the same webhookHost and webhookPort: Hermes has one webhook listener" -}}
 {{-   end -}}
 {{-   $listen = $at -}}
+{{- /* Hermes has no tool that reaches Rivendell, so an agent run adds nothing,
+         and a Codex usage limit turned each alert into a chain of error texts.
+         The relay renders the whole text into message, and this route prints
+         it with the event's ref, with no agent run. It names no skills (one
+         on a deliver_only route is still applied) and no mirror_to_session
+         (it would put the alert into the chat as if Carlos had written it). */ -}}
 {{-   $route := dict
         "secret" "${RIVENDELL_WEBHOOK_SECRET}"
-        "skills" (list "rivendell-events")
-        "prompt" "{__raw__}"
+        "prompt" "{message}\n\nref: {event_id}"
         "deliver" "telegram"
-        "mirror_to_session" true
-        "toolsets" $tools
+        "deliver_only" true
 -}}
 {{-   if $h.rivendell.telegramChatId -}}
 {{-     $_ := set $route "deliver_extra" (dict "chat_id" $h.rivendell.telegramChatId) -}}

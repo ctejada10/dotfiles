@@ -1187,8 +1187,14 @@ network after a reboot until someone unlocks it.
 - **`rivendell.enabled`, off:** two webhook routes from Rivendell's
   `hermes-relay`, both signed with the same secret. On `rivendell` it sends
   Carlos's alerts: failed backups, services down or up, and Erestor's run
-  summaries and failures. Hermes runs each with the `rivendell-events` skill
-  and delivers it on Telegram. On `rivendell-state` it sends a snapshot of
+  summaries and failures. The relay writes each alert out in full in `message`,
+  and the route is `deliver_only`: Hermes prints `{message}` and the event's
+  ref on Telegram with no agent run, so a Codex usage limit can't turn an
+  alert into a chain of error texts. It names no skill (one on a
+  `deliver_only` route is still applied) and no `mirror_to_session` (it would
+  put the alert into the chat as if Carlos had written it). The
+  `rivendell-events` skill answers his replies, which arrive with the alert
+  quoted, and his questions. On `rivendell-state` it sends a snapshot of
   everything else (the latest record of each other event type, and whether
   each service is up) every few minutes. That route has no skill or delivery:
   its script, `~/.hermes/scripts/rivendell-state.py`, stores the snapshot in
@@ -1889,9 +1895,13 @@ sends to Telegram, when free space is under 50 GiB, or the per-user temp
 folder (`getconf DARWIN_USER_TEMP_DIR`) or `~/agent-drafts` is over 20 GiB,
 naming each with its size. A step that failed is a line in the same message
 that names the step; what the tool said is only in the log. A new condition,
-a different failed step included, goes at once and the same ones at most once
-in 24 hours. A message counts as sent once it is recorded, just before it
-prints; when it can't be recorded, as on a full disk, it says it may repeat.
+a failed step included, goes at once, and so does one that cleared and came
+back. One already sent goes again only when it got worse (a folder 5 GiB past
+the size last sent, free space 10 GiB below the value last sent) or after 7
+days, and daily while free space is under 20 GiB. What was sent is kept only
+for the conditions that still hold. A message counts as sent once it is
+recorded, just before it prints; when it can't be recorded, as on a full
+disk, it says it may repeat.
 The script exits 0 unless it can't run
 at all, which Hermes reports as a failed job. The job deletes nothing on the
 Mac: what to delete is yours to decide. It logs to
