@@ -19,7 +19,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 JOB="$REPO/home/dot_local/bin/executable_repo-snapshots"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/repo-snapshots.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/repo-snapshots.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases lock a folder; unlock it so the sandbox can go.
 trap 'chflags -R nouchg "$T" 2>/dev/null; chmod -R u+rwx "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 REALGIT=$(command -v git)

@@ -27,7 +27,8 @@ for tool in age age-keygen; do
 done
 
 JOB="$REPO/home/dot_local/bin/executable_personal-backup"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/personal-backup-test.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/personal-backup-test.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases lock a folder or make a file unreadable; open them up so the
 # sandbox can go.
 trap 'chflags -R nouchg "$T" 2>/dev/null; chmod -R u+rwx "$T" 2>/dev/null; rm -rf -- "$T"' EXIT

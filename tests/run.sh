@@ -28,6 +28,7 @@ run tests/footguns.sh
 run tests/comment-ratchet.sh
 run tests/merge-notify.sh
 run tests/guard-vault.sh
+run tests/mktemp-fails.sh
 run tests/warn-risky.sh
 run tests/agent-gate.sh
 run tests/route-reminder.sh

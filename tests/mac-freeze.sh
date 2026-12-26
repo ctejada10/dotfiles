@@ -52,7 +52,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 PY=/usr/bin/python3
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mac-freeze.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/mac-freeze.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 mkdir -p "$T/bin" "$T/fixture/host" "$T/src/.chezmoidata" "$T/src/.chezmoiscripts" "$T/src/.chezmoitemplates" "$T/tmp"
 export HOME="$T/home" TMPDIR="$T/tmp"
