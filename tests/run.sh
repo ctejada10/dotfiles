@@ -57,6 +57,7 @@ run tests/ansible-scan.sh
 run tests/reaches-server-test.sh
 run tests/apply-twice.sh
 run tests/zsh-baseline.sh
+run tests/zsh-trash.sh
 run tests/ssh-completion.sh
 run tests/finder-view.sh
 run tests/downloads-links.sh
