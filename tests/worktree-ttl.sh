@@ -1411,7 +1411,7 @@ EOF
 for sig in PROF KILL TERM HUP; do
   /bin/bash -uc '
     . "$1/timed.sh"
-    timed 2 "$1/call.out" "$1/call.err" perl "$1/slow.pl"
+    timed 5 "$1/call.out" "$1/call.err" perl "$1/slow.pl"
     echo "$?" >"$1/call.rc"
   ' _ "$T" &
   runner=$!
@@ -1421,14 +1421,15 @@ for sig in PROF KILL TERM HUP; do
   done
   dog=$(pgrep -P "$runner" -x bash | head -1)
   if read -r call <"$T/call.out" && kill -"$sig" "$dog"; then
-    # A lost watchdog stops the call at once; the slack is for scheduling.
-    for ((i=0; i<80; i++)); do
+    # A lost watchdog stops the call at once, well before the 5s deadline;
+    # the 2s is slack for scheduling.
+    for ((i=0; i<40; i++)); do
       [ -s "$T/call.rc" ] && ! kill -0 "$call" 2>/dev/null && break
       sleep 0.05
     done
-    if kill -0 "$call" 2>/dev/null; then
+    if kill -0 "$call" 2>/dev/null || [ ! -s "$T/call.rc" ]; then
       bad "watchdog killed by $sig left the call running"
-      kill -KILL "$call"
+      kill -KILL "$call" 2>/dev/null
     else
       chk "watchdog killed by $sig stops the call and fails" "[ \"\$(cat '$T/call.rc')\" = 1 ]"
     fi
@@ -1438,8 +1439,8 @@ for sig in PROF KILL TERM HUP; do
   wait "$runner"
   rm -f "$T/call.rc" "$T/call.out"
 done
-chk "a call that writes a status to fd 4 keeps its own exit code" \
-  "/bin/bash -uc '. \"$T/timed.sh\"; timed 5 /dev/null /dev/null /bin/sh -c \"echo exit 0 >&4; exit 7\"; [ \$? = 7 ]' 2>/dev/null"
+chk "a call that writes a status to any fd keeps its own exit code" \
+  "/bin/bash -uc '. \"$T/timed.sh\"; for fd in 3 4 5 6 7 8 9 10 11 12 63 255; do timed 5 /dev/null /dev/null /bin/bash -c \"echo exit 0 >&\$fd; exit 7\"; [ \$? = 7 ] || exit 1; done' 2>/dev/null"
 echo 'sleep 3' >"$T/slow-env"
 chk "a slow BASH_ENV does not hold up the call" \
   "/bin/bash -uc 'export BASH_ENV=\"$T/slow-env\"; . \"$T/timed.sh\"; s=\$SECONDS; timed 1 /dev/null /dev/null /usr/bin/true && [ \$((SECONDS - s)) -lt 2 ]'"

@@ -944,8 +944,10 @@ github_slug() {
 # no startup file (bash would run $BASH_ENV first), writes its own PID down
 # the pipe and execs with the pipe closed, so a KILL between fork and exec
 # still leaves us the PID, and the command cannot write a status of its
-# own. If the watchdog dies, by any signal, the pipe ends with no status
-# and the call is stopped at once.
+# own. The pipe is closed by a bare exec first: "exec cmd 4>&-" leaves the
+# command a saved copy of it on fd 10 (macOS /bin/sh). If the watchdog
+# dies, by any signal, the pipe ends with no status and the call is
+# stopped at once.
 timed() {
   local limit=$1 out=$2 err=$3 pid dog rc lost=0
   shift 3
@@ -966,7 +968,7 @@ timed() {
       lost=1
     fi
   } < <(
-    /bin/sh -c 'echo "$$" >&4 && exec "$@" 4>&-' sh "$@" 4>&1 </dev/null >"$out" 2>"$err" &
+    /bin/sh -c 'echo "$$" >&4 && exec 4>&- && exec "$@"' sh "$@" 4>&1 </dev/null >"$out" 2>"$err" &
     pid=$!
     # A caught signal interrupts wait. Stop the call before closing the pipe.
     trap 'kill -9 "$pid" 2>/dev/null; exit 1' HUP TERM
