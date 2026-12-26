@@ -1419,8 +1419,10 @@ for sig in PROF KILL TERM HUP; do
     [ -s "$T/call.out" ] && break
     sleep 0.05
   done
-  dog=$(pgrep -P "$runner" -x bash | head -1)
-  if read -r call <"$T/call.out" && kill -"$sig" "$dog"; then
+  # The watchdog is the deepest bash under the runner.
+  dog=$runner
+  while kid=$(pgrep -P "$dog" -x bash | head -1) && [ -n "$kid" ]; do dog=$kid; done
+  if read -r call <"$T/call.out" && [ "$dog" != "$runner" ] && kill -"$sig" "$dog"; then
     # A lost watchdog stops the call at once, well before the 5s deadline;
     # the 2s is slack for scheduling.
     for ((i=0; i<40; i++)); do
@@ -1441,6 +1443,8 @@ for sig in PROF KILL TERM HUP; do
 done
 chk "a call that writes a status to any fd keeps its own exit code" \
   "/bin/bash -uc '. \"$T/timed.sh\"; for fd in 3 4 5 6 7 8 9 10 11 12 63 255; do timed 5 /dev/null /dev/null /bin/bash -c \"echo exit 0 >&\$fd; exit 7\"; [ \$? = 7 ] || exit 1; done' 2>/dev/null"
+chk "60 calls in one function under a 48-file limit all succeed" \
+  "/bin/bash -uc 'ulimit -n 48; . \"$T/timed.sh\"; f() { local i; for ((i=0; i<60; i++)); do timed 5 /dev/null /dev/null /usr/bin/true || return 1; done; }; f' 2>/dev/null"
 echo 'sleep 3' >"$T/slow-env"
 chk "a slow BASH_ENV does not hold up the call" \
   "/bin/bash -uc 'export BASH_ENV=\"$T/slow-env\"; . \"$T/timed.sh\"; s=\$SECONDS; timed 1 /dev/null /dev/null /usr/bin/true && [ \$((SECONDS - s)) -lt 2 ]'"

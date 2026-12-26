@@ -952,37 +952,42 @@ timed() {
   local limit=$1 out=$2 err=$3 pid dog rc lost=0
   shift 3
   limit=$((limit))
-  {
-    dog=$!
-    if read -r -t $((limit + 1)) pid && [[ $pid =~ ^[0-9]+$ ]]; then
-      if [ "$limit" -gt 0 ] && read -r -t "$limit" rc && [[ $rc = "exit "* ]]; then
-        return "${rc#exit }"
+  # A subshell, so each call's pipe closes when it ends: bash 3.2 keeps a
+  # process substitution open until the outermost function returns, and
+  # a run of calls in one function would use up the open-file limit.
+  (
+    {
+      dog=$!
+      if read -r -t $((limit + 1)) pid && [[ $pid =~ ^[0-9]+$ ]]; then
+        if [ "$limit" -gt 0 ] && read -r -t "$limit" rc && [[ $rc = "exit "* ]]; then
+          exit "${rc#exit }"
+        fi
+        kill -0 "$dog" 2>/dev/null || lost=1
+        if kill "$pid" 2>/dev/null && ! read -r -t 1 rc; then
+          kill -9 "$pid" 2>/dev/null
+        fi
+      else
+        # No PID in time: the watchdog's trap stops the call.
+        kill "$dog" 2>/dev/null
+        lost=1
       fi
-      kill -0 "$dog" 2>/dev/null || lost=1
-      if kill "$pid" 2>/dev/null && ! read -r -t 1 rc; then
-        kill -9 "$pid" 2>/dev/null
-      fi
+    } < <(
+      /bin/sh -c 'echo "$$" >&4 && exec 4>&- && exec "$@"' sh "$@" 4>&1 </dev/null >"$out" 2>"$err" &
+      pid=$!
+      # A caught signal interrupts wait. Stop the call before closing the pipe.
+      trap 'kill -9 "$pid" 2>/dev/null; exit 1' HUP TERM
+      wait "$pid" 2>/dev/null
+      rc=$?
+      trap - HUP TERM
+      echo "exit $rc" 2>/dev/null
+    )
+    if [ "$lost" -eq 1 ]; then
+      echo "${1##*/} lost its watchdog" >"$err"
     else
-      # No PID in time: the watchdog's trap stops the call.
-      kill "$dog" 2>/dev/null
-      lost=1
+      echo "${1##*/} timed out after ${limit}s" >"$err"
     fi
-  } < <(
-    /bin/sh -c 'echo "$$" >&4 && exec 4>&- && exec "$@"' sh "$@" 4>&1 </dev/null >"$out" 2>"$err" &
-    pid=$!
-    # A caught signal interrupts wait. Stop the call before closing the pipe.
-    trap 'kill -9 "$pid" 2>/dev/null; exit 1' HUP TERM
-    wait "$pid" 2>/dev/null
-    rc=$?
-    trap - HUP TERM
-    echo "exit $rc" 2>/dev/null
+    exit 1
   )
-  if [ "$lost" -eq 1 ]; then
-    echo "${1##*/} lost its watchdog" >"$err"
-  else
-    echo "${1##*/} timed out after ${limit}s" >"$err"
-  fi
-  return 1
 }
 
 gh_run() {
