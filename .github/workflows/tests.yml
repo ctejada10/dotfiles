@@ -95,10 +95,15 @@ jobs:
   # such as one for the Macs alone, passes without it. The job itself always
   # runs, since main requires it. A push to main always runs the playbook.
   playbook:
-    name: Server playbook on Ubuntu 24.04
+    name: Server playbook on Ubuntu 24.04 (${{ matrix.part }})
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The --check and the two real runs on runners of their own, at once.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, runs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,6 +148,23 @@ jobs:
       - name: Run the server playbook here and check the result
         if: steps.reach.outputs.server != 'false'
         run: bash tests/server-playbook.sh
+        env:
+          SERVER_PLAYBOOK_PART: ${{ matrix.part }}
+
+  # main requires this name: it passes when both parts above did. always(),
+  # since a run cancelled while the parts ran would skip it, and a skipped
+  # required check passes.
+  playbook-result:
+    name: Server playbook on Ubuntu 24.04
+    if: always() && github.event_name != 'schedule'
+    needs: playbook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both parts passed
+        env:
+          RESULT: ${{ needs.playbook.result }}
+        run: test "$RESULT" = success
 
   macos:
     name: macOS 26
