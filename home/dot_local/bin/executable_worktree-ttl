@@ -939,17 +939,20 @@ github_slug() {
 }
 
 # timed SECONDS OUT ERR COMMAND...: the shell here owns the deadline.
-# The watchdog sends the exit status down a pipe. The call writes its own
-# PID before exec, so a KILL between fork and exec cannot leave us waiting
-# for a PID only the watchdog knew. It holds the pipe open on fd 4, so
-# read still times out if the watchdog dies without running a trap.
+# The watchdog runs the call and sends its exit status down a pipe, which
+# this reads with a time limit. The call starts under /bin/sh, which reads
+# no startup file (bash would run $BASH_ENV first), writes its own PID down
+# the pipe and execs with the pipe closed, so a KILL between fork and exec
+# still leaves us the PID, and the command cannot write a status of its
+# own. If the watchdog dies, by any signal, the pipe ends with no status
+# and the call is stopped at once.
 timed() {
   local limit=$1 out=$2 err=$3 pid dog rc lost=0
   shift 3
   limit=$((limit))
   {
     dog=$!
-    if read -r pid && [[ $pid =~ ^[0-9]+$ ]]; then
+    if read -r -t $((limit + 1)) pid && [[ $pid =~ ^[0-9]+$ ]]; then
       if [ "$limit" -gt 0 ] && read -r -t "$limit" rc && [[ $rc = "exit "* ]]; then
         return "${rc#exit }"
       fi
@@ -958,10 +961,12 @@ timed() {
         kill -9 "$pid" 2>/dev/null
       fi
     else
+      # No PID in time: the watchdog's trap stops the call.
+      kill "$dog" 2>/dev/null
       lost=1
     fi
   } < <(
-    /bin/bash -c 'echo "$$" >&4 && exec "$@"' bash "$@" 4>&1 </dev/null >"$out" 2>"$err" &
+    /bin/sh -c 'echo "$$" >&4 && exec "$@" 4>&-' sh "$@" 4>&1 </dev/null >"$out" 2>"$err" &
     pid=$!
     # A caught signal interrupts wait. Stop the call before closing the pipe.
     trap 'kill -9 "$pid" 2>/dev/null; exit 1' HUP TERM
