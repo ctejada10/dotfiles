@@ -43,7 +43,7 @@ case "$cmd" in
     case "$cmd" in
       *--no-cov*|*"make test"*) : ;;
       *tests/*|*-k\ *)
-        warn "subset pytest run: hurin, rivendell and media-organizer weld --cov into addopts with a fail_under floor, so this will fail on coverage even if every test passes. Add --no-cov." ;;
+        warn "subset pytest run: hurin and media-organizer weld --cov into addopts with a fail_under floor, so this will fail on coverage even if every test passes. Add --no-cov." ;;
     esac ;;
 esac
 
