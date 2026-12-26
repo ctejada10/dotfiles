@@ -58,20 +58,22 @@ tests=(
   tests/takku-auto.sh
   tests/retire-worktree-clones.sh
   tests/firstmate.sh
+  tests/run-dispatch.sh
 )
 
 # The tests share nothing, so they run side by side, TEST_JOBS at a time (one per
 # core unless set; TEST_JOBS=1 runs them one by one). Each one's output is kept
-# and printed in the order above once all have finished.
-logs=$(mktemp -d)
+# and printed in the order above once all have finished. A test passes only by
+# leaving its .ok behind, so one that never started fails too.
+logs=$(mktemp -d) || exit 1
 trap 'rm -rf "$logs"' EXIT
 # shellcheck disable=SC2016
 printf '%s\n' "${tests[@]}" | xargs -P "${TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}" -I{} \
-  sh -c 'bash "$1" > "$2/${1##*/}.log" 2>&1 < /dev/null || : > "$2/${1##*/}.failed"' _ {} "$logs"
+  sh -c 'bash "$1" > "$2/${1##*/}.log" 2>&1 < /dev/null && : > "$2/${1##*/}.ok"' _ {} "$logs"
 for t in "${tests[@]}"; do
   printf '\n=== %s\n' "$t"
-  cat "$logs/${t##*/}.log"
-  [ -e "$logs/${t##*/}.failed" ] && status=1
+  cat "$logs/${t##*/}.log" 2>/dev/null || echo "  FAIL  never ran"
+  [ -e "$logs/${t##*/}.ok" ] || status=1
 done
 
 if [ "$status" -eq 0 ]; then printf '\nall passed\n'; else printf '\nSOME FAILED\n'; fi
