@@ -7,6 +7,9 @@
 #
 #   DOTFILES_HARDEN_THIS_MACHINE=yes bash tests/server-playbook.sh
 #
+# SERVER_PLAYBOOK_PART=check stops after the --check, and =runs leaves it out,
+# so CI runs the two on separate runners at once. Unset, it runs everything.
+#
 # In order: a run that must stop at the device-key guard before it changes
 # anything, ones that must stop at a device key or a retired login key cut
 # short, a --check, a first run that must take a retired key out, a second
@@ -24,6 +27,12 @@ if [ "$(uname)" != Linux ] || ! sudo -n true 2>/dev/null; then
   echo "server-playbook: needs Linux and sudo that asks no password, as CI's runner has" >&2
   exit 1
 fi
+
+part="${SERVER_PLAYBOOK_PART:-all}"
+case "$part" in
+  all | check | runs) ;;
+  *) echo "server-playbook: SERVER_PLAYBOOK_PART is check, runs or unset, not $part" >&2; exit 1 ;;
+esac
 
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/server-playbook.XXXXXX")"
 # The guard's drop-in, once written, goes when the script ends, whatever ends it.
@@ -172,11 +181,17 @@ fi
 cat "$work/old.pub" >> "$HOME/.ssh/authorized_keys"
 chmod 600 "$HOME/.ssh/authorized_keys"
 
-section "a dry run before the first"
-if play --check -e "@$work/keys.json" > "$work/check.log" 2>&1; then
-  pass "--check passes"
-else
-  fail "--check passes" "$(tail -60 "$work/check.log")"
+if [ "$part" != runs ]; then
+  section "a dry run before the first"
+  if play --check -e "@$work/keys.json" > "$work/check.log" 2>&1; then
+    pass "--check passes"
+  else
+    fail "--check passes" "$(tail -60 "$work/check.log")"
+  fi
+  if [ "$part" = check ]; then
+    summary
+    exit
+  fi
 fi
 
 section "a first run"
