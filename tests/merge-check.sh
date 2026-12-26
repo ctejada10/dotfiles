@@ -175,6 +175,7 @@ reset; pr '.body = "## Proof\nN/A\n"'; check unsafe "a Proof section that says N
 reset; pr '.body = "## Proof\n- none\n"'; check unsafe "a Proof section that says none" "## Proof"
 reset; pr '.body = "## proof\nRan pytest: 12 passed.\n\n## Risks\nA slow start."'; check safe "a Proof section in any case, before Risks"
 reset; pr 'del(.body)'; check unsafe "gh says nothing about the body" "## Proof"
+reset; pr '.body = "## Why\r\nx\r\n\r\n## Proof\r\n- ran the suite: 40 passed.\r\n"'; check safe "a Proof section with CRLF line endings, as a web edit leaves them"
 
 section "the recorded proof"
 reset; rm -rf "$proofdir"; check unsafe "no proof recorded" "No proof was recorded on this head"
@@ -204,6 +205,10 @@ reset; pr '.files = [{path: "src/app.py"}, {path: ".github/workflows/ci.yml"}]';
 reset; pr '.files = [{path: "uv.lock"}]'; check unsafe "a lockfile, in any repo" "uv.lock"
 reset; pr '.files = [{path: "db/migrations/0002_add.py"}]'; check unsafe "a migration, in any repo" "db/migrations/0002_add.py"
 reset; pr '.files = [{path: "config/settings.py"}]'; check safe "a config folder, outside hurin"
+# gh pr view lists a renamed file by its new path only; the compare API names the old one too.
+reset; pr '.files = [{path: "docs/ci.old"}]'
+printf '{"behind_by": 0, "ahead_by": 1, "files": [{"filename": "docs/ci.old", "status": "renamed", "previous_filename": ".github/workflows/ci.yml"}]}' > "$fake/compare.json"
+check unsafe "a CI workflow renamed away" ".github/workflows/ci.yml"
 reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "config/jobs/x.yaml"}]'
 mkdir -p "$work/home/agent-drafts/hurin/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/hurin/feature/merge-verdict.txt"
 record suite 0 0 "$head" "$work/home/agent-drafts/hurin/feature/proof"
