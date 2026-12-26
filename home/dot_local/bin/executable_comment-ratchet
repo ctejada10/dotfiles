@@ -219,9 +219,9 @@ def cmd_diff(args):
     data = load_baseline(required=False)
     allowed = set(tracked(data["exclude"]))
     added, path, line = {}, None, 0
-    for raw in git("diff", "-U0", "--no-color", f"{args[0]}...HEAD").splitlines():
+    for raw in git("-c", "core.quotepath=off", "diff", "-U0", "--no-color", f"{args[0]}...HEAD").splitlines():
         if raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else None
+            path = raw[6:].rstrip("\t") if raw.startswith("+++ b/") else None
         elif raw.startswith("@@"):
             match = re.search(r"\+(\d+)(?:,(\d+))?", raw)
             line = int(match.group(1)) if match else 0
@@ -279,16 +279,46 @@ def code_only(path, source):
             return [(t.type, t.string) for t in toks if t.type not in (tokenize.COMMENT, tokenize.NL)]
         except (tokenize.TokenError, IndentationError, SyntaxError):
             pass
-    lead = ("//", "/*", "*") if path.endswith(SLASH) else ("#",)
-    return [line.strip() for line in source.splitlines() if line.strip() and not line.strip().startswith(lead)]
+    if path.endswith(SLASH):
+        return slash_code(source)
+    return [line.strip() for line in source.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def slash_code(source):
+    """Code lines of a JavaScript or TypeScript file: // lines and /* */ blocks gone, the code beside a block kept."""
+    out, in_block = [], False
+    for raw in source.splitlines():
+        line = raw.strip()
+        kept_text = ""
+        while line:
+            if in_block:
+                end = line.find("*/")
+                if end < 0:
+                    line = ""
+                else:
+                    in_block, line = False, line[end + 2:].strip()
+            elif line.startswith("//"):
+                line = ""
+            elif line.startswith("/*"):
+                in_block, line = True, line[2:]
+            else:
+                start = line.find("/*")
+                kept_text += line if start < 0 else line[:start]
+                line = "" if start < 0 else line[start:]
+        if kept_text.strip():
+            out.append(kept_text.strip())
+    return out
 
 
 def cmd_same(args):
     if len(args) != 1:
         sys.exit("usage: comment-ratchet same <base>")
-    changed = [p for p in git("diff", "--name-only", "-z", f"{args[0]}...HEAD").split("\0") if p and counted(p)]
+    changed = [p for p in git("diff", "--name-only", "-z", f"{args[0]}...HEAD").split("\0") if p]
     differ = []
     for path in changed:
+        if not counted(path):
+            differ.append(path)
+            continue
         old = subprocess.run(("git", "show", f"{args[0]}:{path}"), capture_output=True, text=True)
         before = old.stdout if old.returncode == 0 else ""
         if code_only(path, before) != code_only(path, read(path)):
