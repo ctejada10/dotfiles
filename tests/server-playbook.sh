@@ -8,7 +8,8 @@
 #   DOTFILES_HARDEN_THIS_MACHINE=yes bash tests/server-playbook.sh
 #
 # SERVER_PLAYBOOK_PART=check stops after the --check, and =runs leaves it out,
-# so CI runs the two on separate runners at once. Unset, it runs everything.
+# so CI runs the two on separate runners at once. Unset, empty or =all, it runs
+# everything.
 #
 # In order: a run that must stop at the device-key guard before it changes
 # anything, ones that must stop at a device key or a retired login key cut
@@ -31,7 +32,7 @@ fi
 part="${SERVER_PLAYBOOK_PART:-all}"
 case "$part" in
   all | check | runs) ;;
-  *) echo "server-playbook: SERVER_PLAYBOOK_PART is check, runs or unset, not $part" >&2; exit 1 ;;
+  *) echo "server-playbook: SERVER_PLAYBOOK_PART is check, runs or all, not $part" >&2; exit 1 ;;
 esac
 
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/server-playbook.XXXXXX")"
