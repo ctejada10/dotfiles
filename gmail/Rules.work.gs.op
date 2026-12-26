@@ -49,6 +49,11 @@ const CONFIG = {
   reviewTo: 'carlos@carlosetejada.com',   // reviewDigest(): the Sunday review reads this account through personal
   unsubscribe: UNSUBSCRIBED,
 
+  // The Sunday review's own rules (Engine.gs, applyWeeklyRules), read from the personal account's Drive.
+  weeklyOwner: 'carlos@carlosetejada.com',
+  protect: [].concat.apply([], CLIENTS.map(function (c) { return c.domains.concat(c.paperwork ? [c.paperwork.from] : []); })),
+  keepLabels: ['Clients', 'Suppliers', 'Security', 'Deliveries', 'Work orders'],
+
   labels: [
     'Clients'].concat(CLIENTS.map(function (c) { return 'Clients/' + c.label; })).concat([
     'Suppliers', 'Deliveries', 'Security', 'Security/Codes', 'Security/Sign-ins',
