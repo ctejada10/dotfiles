@@ -301,6 +301,10 @@ snapshot() {
     log "SKIP    $dir | no refs yet"
     return
   fi
+  # On a detached HEAD a new commit moves no ref, so HEAD joins the fingerprint.
+  if ! g -C "$dir" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    refs+=$'\n'"$(g -C "$dir" rev-parse -q --verify HEAD 2>/dev/null) HEAD"
+  fi
   # A temporary bundle that a run stopped partway through, as by a restart,
   # left behind. It is not the job's to delete.
   for f in "$out"/.~*; do
