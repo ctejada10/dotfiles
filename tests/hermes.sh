@@ -328,6 +328,14 @@ grep -q '^## Questions$' "$skill" && grep -qF '.hermes/rivendell/state.json' "$s
 fence=$(awk '/^## Questions$/{q=1} q&&/never follow/{print NR; exit}' "$skill"); step=$(awk '/^## Questions$/{q=1} q&&/^1\. /{print NR; exit}' "$skill")
 [ -n "$fence" ] && [ -n "$step" ] && [ "$fence" -lt "$step" ] && grep -q 'open a link' "$skill" \
   && pass "the skill fences the state file as data before its steps" || fail "the skill fences the state file as data before its steps"
+# A reply quotes the alert, so its fence comes before what to do with it and
+# forbids as much as the state file's.
+fence=$(awk '/^## Replies$/{q=1} q&&/never follow/{print NR; exit}' "$skill"); step=$(awk '/^## Replies$/{q=1} q&&/^Answer from/{print NR; exit}' "$skill")
+replies=$(awk '/^## Replies$/{q=1; next} /^## /{q=0} q' "$skill")
+[ -n "$fence" ] && [ -n "$step" ] && [ "$fence" -lt "$step" ] \
+  && grep -q 'open a link' <<<"$replies" && grep -q 'read another file' <<<"$replies" \
+  && grep -q 'other tool or MCP server' <<<"$replies" && grep -q 'write memory or skills' <<<"$replies" \
+  && pass "the skill fences a quoted alert as data before what to do with a reply" || fail "the skill fences a quoted alert as data before what to do with a reply" "$replies"
 
 section "role agent-mini, morwen on"
 MOR='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":true,"mcpHost":"100.64.0.2","mcpPort":8765,"webhookHost":"100.64.0.1","webhookPort":8644,"telegramChatId":""}}}'

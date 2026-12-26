@@ -1194,7 +1194,13 @@ network after a reboot until someone unlocks it.
   `deliver_only` route is still applied) and no `mirror_to_session` (it would
   put the alert into the chat as if Carlos had written it). The
   `rivendell-events` skill answers his replies, which arrive with the alert
-  quoted, and his questions. On `rivendell-state` it sends a snapshot of
+  quoted, and his questions. Deploy Rivendell's relay change that writes
+  `message` in full and retries with a fresh request id
+  (`ctejada10/rivendell`, branch `quieter-hermes-relay`) before an apply
+  turns this route on or makes it `deliver_only`: Hermes keeps a failed
+  `deliver_only` delivery's `X-Request-ID` and drops a retry with the same
+  id, and the older relay's alerts carry neither the full text nor a fresh id.
+  On `rivendell-state` it sends a snapshot of
   everything else (the latest record of each other event type, and whether
   each service is up) every few minutes. That route has no skill or delivery:
   its script, `~/.hermes/scripts/rivendell-state.py`, stores the snapshot in
