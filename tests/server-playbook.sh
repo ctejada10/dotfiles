@@ -107,6 +107,7 @@ printf '{"device_keys": {"phone": "%s", "tablet": "%s"}, "retired_login_keys": [
 # JSON results keep each message on one line for grep; YAML would fold them.
 play() {
   (cd "$REPO/ansible" && ANSIBLE_CALLBACK_RESULT_FORMAT=json ANSIBLE_NOCOLOR=1 \
+    ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks PROFILE_TASKS_TASK_OUTPUT_LIMIT=25 \
     uv run --quiet ansible-playbook site.yml -e target=ci-runner \
     -e "hosts_file=$work/hosts.yaml" -e ansible_connection=local \
     -e "dotfiles_repo=file://$src" --skip-tags scan,sudo_password "$@")
@@ -217,6 +218,7 @@ if [ -n "$dropin" ]; then
   dropin=
 fi
 
+for l in check run1; do [ -f "$work/$l.log" ] && { echo "--- profile $l"; grep -A30 '^=====' "$work/$l.log" | tail -30; }; done
 section "a second run"
 if play -e "@$work/keys.json" > "$work/run2.log" 2>&1; then
   pass "passes"
