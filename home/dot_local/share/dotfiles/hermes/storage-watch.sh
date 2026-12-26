@@ -154,7 +154,10 @@ lock() {
       ! kill -0 "$pid" 2>/dev/null || return 1
     fi
     rm -r -- "$LOCK_DIR" 2>/dev/null
-    mkdir -- "$LOCK_DIR" 2>/dev/null || return 1
+    if ! mkdir -- "$LOCK_DIR" 2>/dev/null; then
+      [ -d "$LOCK_DIR" ] || return 0
+      return 1
+    fi
   fi
   LOCKED=1
   echo $$ >"$LOCK_DIR/pid" 2>/dev/null
@@ -243,14 +246,14 @@ measure() {
 # no usable value last sent can't show that it held steady, so it goes.
 resend() {
   local key=$1 value=$2 last=$3 lastvalue=$4 window=$RESEND_AFTER urgent=$((FREE_URGENT_GIB * KIB_PER_GIB))
-  case $last in '' | *[!0-9]*) return 0 ;; esac
+  case $last in '' | *[!0-9]* | 0?*) return 0 ;; esac
   case $key in
     free) [ "$value" -ge "$urgent" ] || window=$RESEND_URGENT_AFTER ;;
     failed-df | failed-du-* | failed-getconf) window=$RESEND_URGENT_AFTER ;;
   esac
   if [ "$last" -gt "$NOW" ] || [ $((NOW - last)) -ge "$window" ]; then return 0; fi
   case $key in free | temp | drafts) ;; *) return 1 ;; esac
-  case $lastvalue in '' | *[!0-9]*) return 0 ;; esac
+  case $lastvalue in '' | *[!0-9]* | 0?*) return 0 ;; esac
   case $key in
     free) [ "$value" -le $((lastvalue - FREE_DROP_GIB * KIB_PER_GIB)) ] || { [ "$value" -lt "$urgent" ] && [ "$lastvalue" -ge "$urgent" ]; } ;;
     *) [ "$value" -ge $((lastvalue + FOLDER_GROWTH_GIB * KIB_PER_GIB)) ] ;;

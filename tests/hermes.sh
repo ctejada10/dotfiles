@@ -362,7 +362,7 @@ assert r["deliver_only"] is True and "toolsets" not in r, r
 ' <<<"$default" && pass "the rivendell route starts no agent run, so it gets none of Morwen's tools" \
   || fail "the rivendell route starts no agent run, so it gets none of Morwen's tools" "$default"
 # Every route that starts an agent run names its tools, so none gets Morwen's
-# servers by default; hurin's has its own two servers besides rivendell's.
+# servers by default; hurin's names its own two servers too.
 ALL='{"hermes":{"secrets":{"enabled":true},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","webhookPort":8644,"bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"},"morwen":{"enabled":true,"webhookHost":"100.64.0.1"}}}'
 all=$(cz --override-data "$ALL" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
 python3 -c '

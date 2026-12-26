@@ -428,13 +428,15 @@ check "a du that failed one run doesn't make a folder new the next" test "$(sent
 section "a record it can't read"
 # Before sizes were kept a record was a key and a time, so one with no value,
 # or a value that isn't a number, can't show a condition held steady.
-for row in "free${TAB}$((BASE - 3600))" "free${TAB}$((BASE - 3600))${TAB}lots"; do
+# A number with a leading zero is octal to bash's arithmetic, so it can't be trusted either.
+for row in "free${TAB}$((BASE - 3600))" "free${TAB}$((BASE - 3600))${TAB}lots" \
+  "free${TAB}0$((BASE - 3600))${TAB}$G" "free${TAB}$((BASE - 3600))${TAB}0$((2 * G))"; do
   reset
   sizes 1 1 1
   mkdir -p "$STATE"
   printf '%s\n' "$row" >"$STATE/sent"
   watch 0
-  check "free space under a record with no usable size prints: $(printf '%s' "$row" | cut -f3- | sed 's/^$/two columns/')" test "$(sent)" = 1
+  check "free space under a record it can't use prints: $(printf '%s' "$row" | cut -f2- | tr '\t' ' ')" test "$(sent)" = 1
   check "and rewrites it with the size" test "$(cat "$STATE/sent")" = "free${TAB}$BASE${TAB}$G"
   watch 3
   check "which holds the next run back" quiet

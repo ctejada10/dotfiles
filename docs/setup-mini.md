@@ -1150,7 +1150,10 @@ updates it, and it stops without touching `~/.hermes` if the version differs
 from `hermes.version` in `home/.chezmoidata/hermes.yaml`. It backs up
 `config.yaml`, `.env` and the skills once, then sets only the keys in
 `home/dot_local/share/dotfiles/hermes/config.json.tmpl` that differ, and
-restarts the gateway only if something changed. Those keys now win over the
+restarts the gateway only if something changed. Two of those keys keep the chat
+quiet: `platforms.telegram.gateway_restart_notification` is false, so a restart
+sends no text, and `display.platforms.webhook.suppress_warning_notifications`
+is true, so a webhook run's warnings stay in the logs. Those keys now win over the
 commands above, and `command_allowlist` holds only what tilde puts there, so an
 "Always" you tap in Telegram is removed on the next apply and reported. It
 also keeps [the storage job](#the-storage-job)'s script in `~/.hermes/scripts`
@@ -1243,10 +1246,9 @@ network after a reboot until someone unlocks it.
   carries Carlos's replies to Morwen's messages to `event_reply`.
 
   Hermes gives a route with no `toolsets` every enabled MCP server, so each
-  route that starts an agent run names its own. `rivendell` has `clarify`,
-  `vision`, `web` and the `todoist`, `monarch`, `trello` and `beeper` servers,
-  what it had before Morwen's servers existed, and `hurin` has the same plus
-  `hurin_read` and `hurin_act`. A new MCP server reaches them only when added
+  route that starts an agent run names its own. `hurin` has `clarify`,
+  `vision`, `web`, the `todoist`, `monarch`, `trello` and `beeper` servers, and
+  `hurin_read` and `hurin_act`; `rivendell` only delivers, so it has none. A new MCP server reaches them only when added
   to that list in `config.json.tmpl`, and with Morwen on the template fails
   on an agent route that names none. The Telegram chat still holds Morwen's
   servers, as Morwen's design expects.
@@ -1478,8 +1480,8 @@ once, check `hermes cron doctor` and delete the canary.
    send while the mini restarts are kept; and no progress messages, so the
    chat is mostly answers and approvals. The tools list shows browser,
    image_gen and computer_use disabled.
-6. Message Bree "hello". The gateway also posts "Gateway online" whenever it
-   starts.
+6. Message Bree "hello". The gateway posts nothing when it starts, since the
+   apply sets `platforms.telegram.gateway_restart_notification` to false.
 
 ### Beeper and approvals
 
