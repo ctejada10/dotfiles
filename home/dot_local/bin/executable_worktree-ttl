@@ -939,25 +939,40 @@ github_slug() {
 }
 
 # timed SECONDS OUT ERR COMMAND...: a watchdog, since a hung call would
-# stall the run.
+# stall the run. The watchdog polls beside the call while this waits on the
+# call itself, so a call that ends at once is not held for a 0.05s nap. It
+# leaves timed.PID in $TMP before it kills, which is how a timeout is told
+# from a call that failed on its own.
 timed() {
-  local limit=$1 out=$2 err=$3 pid ticks=0
+  local limit=$1 out=$2 err=$3 pid dog rc
   shift 3
   "$@" </dev/null >"$out" 2>"$err" &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ "$ticks" -ge $((limit * 20)) ]; then
-      kill "$pid" 2>/dev/null
-      sleep 1
-      kill -9 "$pid" 2>/dev/null
-      wait "$pid" 2>/dev/null
-      echo "${1##*/} timed out after ${limit}s" >"$err"
-      return 1
-    fi
-    sleep 0.05
-    ticks=$((ticks + 1))
-  done
-  wait "$pid"
+  (
+    ticks=0
+    while kill -0 "$pid" 2>/dev/null; do
+      if [ "$ticks" -ge $((limit * 20)) ]; then
+        : >"$TMP/timed.$pid"
+        kill "$pid" 2>/dev/null
+        sleep 1
+        kill -9 "$pid" 2>/dev/null
+        exit 0
+      fi
+      sleep 0.05
+      ticks=$((ticks + 1))
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  dog=$!
+  wait "$pid" 2>/dev/null
+  rc=$?
+  kill "$dog" 2>/dev/null
+  wait "$dog" 2>/dev/null
+  if [ -e "$TMP/timed.$pid" ]; then
+    rm -f -- "$TMP/timed.$pid"
+    echo "${1##*/} timed out after ${limit}s" >"$err"
+    return 1
+  fi
+  return "$rc"
 }
 
 gh_run() {
