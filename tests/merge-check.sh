@@ -210,9 +210,17 @@ record suite 0 0 "$head" "$work/home/agent-drafts/hurin/feature/proof"
 check unsafe "hurin's jobs config" "config/jobs/x.yaml"
 reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "src/hurin/web/app.py"}]'
 check safe "hurin's web app"
-reset; pr '.url = "https://github.com/ctejada10/rivendell/pull/12" | .files = [{path: "docker-compose.tpl"}]'
-mkdir -p "$work/home/agent-drafts/rivendell/feature"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/rivendell/feature/merge-verdict.txt"
-check unsafe "rivendell's compose template" "docker-compose.tpl"
+mkdir -p "$work/home/agent-drafts/rivendell/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/rivendell/feature/merge-verdict.txt"
+record suite 0 0 "$head" "$work/home/agent-drafts/rivendell/feature/proof"
+# Rivendell's services, images, volumes, server paths, secrets and sign-in.
+for path in compose.yaml stacks/plex/compose.yaml stacks/edge/compose.yaml stacks/plex/secrets.op.env \
+            rivendell.env warden/warden.py stacks/plex/erestor/Dockerfile stacks/edge/traefik/dynamic/routes.yaml \
+            renovate.json5 scripts/deploy.sh backup/excludes.txt; do
+  reset; pr ".url = \"https://github.com/ctejada10/rivendell/pull/12\" | .files = [{path: \"$path\"}]"
+  check unsafe "rivendell: $path" "$path"
+done
+reset; pr '.url = "https://github.com/ctejada10/rivendell/pull/12" | .files = [{path: "stacks/plex/lindir/lindir/page.py"}]'
+check safe "rivendell: lindir's page"
 mkdir -p "$work/home/agent-drafts/dotfiles/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/dotfiles/feature/merge-verdict.txt"
 record suite 0 0 "$head" "$work/home/agent-drafts/dotfiles/feature/proof"
 for path in README.md docs/setup-mini.md home/dot_zsh/aliases.zsh.tmpl home/dot_claude/skills/verify/SKILL.md; do
