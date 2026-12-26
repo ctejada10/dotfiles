@@ -480,6 +480,9 @@ out=$(post <<<"$older")
 big=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"x"*300000}]}))')
 out=$(post <<<"$big"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "drops a snapshot over 256 KiB" || fail "drops a snapshot over 256 KiB" "$code: $out"
+wide=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"\u20ac"*100000}]}, ensure_ascii=False))')
+out=$(post <<<"$wide"); code=$?
+[ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "counts the 256 KiB in bytes, not characters" || fail "counts the 256 KiB in bytes, not characters" "$code: $out"
 deep=$(python3 -c 'print("[" * 100000)')
 out=$(post <<<"$deep"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && pass "drops JSON nested too deep, still [SILENT]" || fail "drops JSON nested too deep, still [SILENT]" "$code: $out"

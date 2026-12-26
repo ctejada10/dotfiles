@@ -54,7 +54,7 @@ def store(snapshot: dict) -> None:
 
 
 def main() -> None:
-    raw = sys.stdin.read(MAX_BYTES + 1)
+    raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         print(f"rivendell-state: dropped, over {MAX_BYTES} bytes", file=sys.stderr)
         return
