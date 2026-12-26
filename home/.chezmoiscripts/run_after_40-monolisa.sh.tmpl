@@ -68,9 +68,14 @@ fi
 mkdir -p "$fonts"
 find "$fonts" -maxdepth 1 -iname 'MonoLisa*' -exec rm -f {} +
 count=0
+failed=0
 while IFS= read -r file; do
-  cp "$file" "$fonts/" && count=$((count + 1))
+  if cp "$file" "$fonts/"; then count=$((count + 1)); else failed=$((failed + 1)); fi
 done <<< "$found"
+if [ "$failed" -gt 0 ]; then
+  warn "couldn't copy $failed of $((count + failed)) MonoLisa files; the next apply tries again"
+  exit 0
+fi
 
 mkdir -p "$(dirname "$marker")"
 printf '%s\n' "$version" > "$marker"
