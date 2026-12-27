@@ -741,10 +741,11 @@ write_failed() {
 # this run is for, whatever the others are dated.
 prune() {
   local f drop err
-  # An archive that left a repo or data folder out must not push out the last
-  # ones that hold it.
-  if [ "$FAILED" -gt 0 ] || [ "$SKIPPED" -gt 0 ]; then
-    log "KEPT    older archives stay | this run left something out of its archive"
+  # An archive that failed to include a repo or data folder must not push out
+  # the last ones that hold it. A data folder that isn't there (SKIPPED) is
+  # left out on purpose, so it doesn't hold rotation.
+  if [ "$FAILED" -gt 0 ]; then
+    log "KEPT    older archives stay | this run failed to include something in its archive"
     return
   fi
   set --
