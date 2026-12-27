@@ -71,17 +71,8 @@ jobs:
       - name: Scan the history for secrets
         run: gitleaks git --redact --no-banner .
 
-      # Galaxy now and then resets the connection, so three tries. A failed
-      # try's collections go, or the next would skip a missing dependency.
       - name: Install the playbook's collections
-        working-directory: ansible
-        run: |
-          for try in 1 2 3; do
-            [ "$try" = 1 ] || sleep 10
-            uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
-            rm -rf collections
-          done
-          exit 1
+        run: bash ansible/install-collections.sh
 
       - name: Run the tests
         run: bash tests/run.sh
@@ -95,10 +86,15 @@ jobs:
   # such as one for the Macs alone, passes without it. The job itself always
   # runs, since main requires it. A push to main always runs the playbook.
   playbook:
-    name: Server playbook on Ubuntu 24.04
+    name: Server playbook on Ubuntu 24.04 (${{ matrix.part }})
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The --check and the two real runs on runners of their own, at once.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, runs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,22 +123,30 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
 
-      # Galaxy now and then resets the connection, so three tries. A failed
-      # try's collections go, or the next would skip a missing dependency.
       - name: Install the playbook's collections
         if: steps.reach.outputs.server != 'false'
-        working-directory: ansible
-        run: |
-          for try in 1 2 3; do
-            [ "$try" = 1 ] || sleep 10
-            uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
-            rm -rf collections
-          done
-          exit 1
+        run: bash ansible/install-collections.sh
 
       - name: Run the server playbook here and check the result
         if: steps.reach.outputs.server != 'false'
         run: bash tests/server-playbook.sh
+        env:
+          SERVER_PLAYBOOK_PART: ${{ matrix.part }}
+
+  # main requires this name: it passes when both parts above did. always(),
+  # since a run cancelled while the parts ran would skip it, and a skipped
+  # required check passes.
+  playbook-result:
+    name: Server playbook on Ubuntu 24.04
+    if: always() && github.event_name != 'schedule'
+    needs: playbook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both parts passed
+        env:
+          RESULT: ${{ needs.playbook.result }}
+        run: test "$RESULT" = success
 
   macos:
     name: macOS 26
@@ -166,17 +170,8 @@ jobs:
       - name: Install chezmoi, shellcheck, age and the shell's tools
         run: brew install chezmoi shellcheck age fzf eza bat
 
-      # Galaxy now and then resets the connection, so three tries. A failed
-      # try's collections go, or the next would skip a missing dependency.
       - name: Install the playbook's collections
-        working-directory: ansible
-        run: |
-          for try in 1 2 3; do
-            [ "$try" = 1 ] || sleep 10
-            uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
-            rm -rf collections
-          done
-          exit 1
+        run: bash ansible/install-collections.sh
 
       - name: Run the tests
         run: bash tests/run.sh
