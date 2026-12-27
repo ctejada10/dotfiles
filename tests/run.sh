@@ -53,6 +53,7 @@ tests=(
   tests/finder-view.sh
   tests/downloads-links.sh
   tests/ssh-local.sh
+  tests/gmail-rules.sh
   tests/meeting-signal.sh
   tests/wake-signal.sh
   tests/takku-auto.sh
