@@ -483,6 +483,13 @@ out=$(post <<<"$big"); code=$?
 wide=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"\u20ac"*100000}]}, ensure_ascii=False))')
 out=$(post <<<"$wide"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "counts the 256 KiB in bytes, not characters" || fail "counts the 256 KiB in bytes, not characters" "$code: $out"
+emoji=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:30:00Z","records":[{"message":"\U0001F600"*50000}]}, ensure_ascii=False))')
+out=$(post <<<"$emoji"); code=$?
+size=$(wc -c <"$statefile" | tr -d ' ')
+[ "$code" = 0 ] && grep -q '09:30:00Z' "$statefile" && [ "$size" -le 262144 ] && pass "a snapshot under 256 KiB stays under it on disk" || fail "a snapshot under 256 KiB stays under it on disk" "$code: $size bytes"
+before=$(cksum <"$statefile")
+out=$(post <<<'{"generated_at":"2026-11-21T10:00:00Z","records":[{"message":"\ud800"}]}'); code=$?
+[ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && [ "$before" = "$(cksum <"$statefile")" ] && [ -s "$S/err" ] && pass "drops text no UTF-8 file can hold, keeps the last snapshot" || fail "drops text no UTF-8 file can hold, keeps the last snapshot" "$code: $out: $(cat "$S/err")"
 deep=$(python3 -c 'print("[" * 100000)')
 out=$(post <<<"$deep"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && pass "drops JSON nested too deep, still [SILENT]" || fail "drops JSON nested too deep, still [SILENT]" "$code: $out"
