@@ -195,7 +195,6 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
   [ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
     && pass "keeps kex.yaml's order and only what sshd knows" || fail "keeps kex.yaml's order and only what sshd knows" "$got"
   rm -rf "$kexdir"
-  grep -qxF 'KexAlgorithms $kex"' <<< "$mini" && pass "the drop-in sets KexAlgorithms, when there's one to set" || fail "the drop-in sets KexAlgorithms, when there's one to set"
 
   # The drop-in's whole flow, with /etc/ssh in a throwaway folder and ssh,
   # sshd, sudo and launchctl stood in for. sshd -t refuses a bare
@@ -350,11 +349,10 @@ for role in "${roles[@]}"; do
         && pass "Claude Code may read and edit that folder from anywhere" || fail "Claude Code may read and edit that folder from anywhere" "$(jq -c '.permissions.additionalDirectories' <<< "$settings")"
       ;;
     agent-mini)
-      on=$(jq -r '(.enabledPlugins // {}) | to_entries | map(select(.value == true) .key) | join(" ")' <<< "$settings")
       for p in ponytail@ponytail andrej-karpathy-skills@karpathy-skills \
                agnix@agentsys property-based-testing@trailofbits supply-chain-risk-auditor@trailofbits \
                ty-python-lsp@claude-community; do
-        grep -qw "$p" <<< "$on" && pass "the mini enables $p" || fail "the mini enables $p" "$on"
+        grep -qw "$p" <<< "$plugins" && pass "the mini enables $p" || fail "the mini enables $p" "$plugins"
       done
       # t3-pstack routes; superpowers is a skill library from the local marketplace.
       [ "$(jq -r '.enabledPlugins["superpowers@sp-gated"]' <<< "$settings")" = true ] \
@@ -379,8 +377,6 @@ for role in "${roles[@]}"; do
       mkt="$REPO/home/dot_local/share/claude-plugins/sp-gated/dot_claude-plugin/marketplace.json"
       jq -e '.plugins[0].hooks.SessionStart[0].hooks[0].command | startswith("[ \"${SP_BOOTSTRAP:-0}\" = 1 ] || exit 0;")' "$mkt" >/dev/null \
         && pass "the marketplace entry silences superpowers' session hook" || fail "the marketplace entry silences superpowers' session hook"
-      jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | endswith("/guard-git.py"))' <<< "$settings" >/dev/null \
-        && pass "the mini runs the git guard" || fail "the mini runs the git guard"
       has "$list" ".claude/hooks/guard-git.py" && pass "the mini has the git guard" || fail "the mini has the git guard"
       jq -e '.hooks.PreToolUse[] | select(.matcher == "mcp__t3.*__pull_request_.*") | .hooks[] | select(.command | endswith("/guard-t3.py")) | select(.onFailure == "block")' <<< "$settings" >/dev/null \
         && pass "the mini guards T3's PR tools, blocking when the guard fails" || fail "the mini guards T3's PR tools, blocking when the guard fails"

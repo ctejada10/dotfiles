@@ -16,7 +16,7 @@ SETTINGS_TMPL="$REPO/home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl"
 
 section "the starter allowlist"
 data=$(sandbox ci >/dev/null 2>&1 && cz data --format json; cleanup_sandbox)
-python3 -I -c '
+out=$(python3 -I -c '
 import json, sys
 f = json.loads(sys.argv[1])["freeze"]
 doms, hosts, ign = f["domains"], f["host_domains"], f["ignore"]
@@ -34,10 +34,9 @@ bad += ["sandboxed or root domain: " + d for d in doms if d in no]
 if not {"com.apple.dock persistent-apps", "com.apple.spaces app-bindings"} <= set(ign): bad.append("the other writers are not in ignore")
 if not f["hosts"]: bad.append("no expected hosts")
 print("\n".join(bad)); sys.exit(1 if bad else 0)
-' "$data" >"${TMPDIR:-/tmp}/mf-config.$$" 2>&1 \
+' "$data" 2>&1) \
   && pass "holds only Apple user-facing domains, none sandboxed or already reached through a variable" \
-  || fail "holds only Apple user-facing domains, none sandboxed or already reached through a variable" "$(cat "${TMPDIR:-/tmp}/mf-config.$$")"
-rm -f "${TMPDIR:-/tmp}/mf-config.$$"
+  || fail "holds only Apple user-facing domains, none sandboxed or already reached through a variable" "$out"
 # A domain the settings script names through a shell variable is root or
 # already managed: none may be on the list.
 vars=$(grep -oE '^[a-z_]+=(/Library/Preferences/)?com\.apple\.[A-Za-z.]+' "$SETTINGS_TMPL" | sed -E 's/^[a-z_]+=//; s#.*/##')
@@ -460,8 +459,7 @@ $(cat "$T/hermes.msgs")"
 
 section "publish: the settings section and the Brewfile block"
 git -C "$T/remote.git" show "$BRANCH:$SCRIPT_PATH" >"$T/script.tmpl"
-want_section='# mac-freeze begin laptop
-defaults_set NSGlobalDomain DocsFolder string "$HOME/Documents"
+want_section='defaults_set NSGlobalDomain DocsFolder string "$HOME/Documents"
 defaults_set NSGlobalDomain KeyRepeat int 2
 defaults_set NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled bool false
 defaults_set NSGlobalDomain com.apple.trackpad.scaling float 1.5
@@ -475,9 +473,9 @@ defaults_set com.apple.menuextra.clock ShowDate int 0
 defaults_set_host com.apple.screensaver idleTime int 600
 defaults_set com.example.Allowed Theme string dark'
 got_section=$(grep -vE '^\{\{|^# mac-freeze (begin|end)' "$T/script.tmpl" | sed -n '/^defaults_set NSGlobalDomain DocsFolder/,/^defaults_set com.example.Allowed/p')
-[ "$got_section" = "$(sed 1d <<< "$want_section")" ] \
+[ "$got_section" = "$want_section" ] \
   && pass "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" \
-  || fail "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" "$(diff <(sed 1d <<< "$want_section") <(echo "$got_section"))"
+  || fail "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" "$(diff <(echo "$want_section") <(echo "$got_section"))"
 [ "$(grep -c '^# mac-freeze begin laptop' "$T/script.tmpl")" = 1 ] && [ "$(grep -c '^# mac-freeze end laptop' "$T/script.tmpl")" = 1 ] \
   && awk '/^# mac-freeze end laptop/ {e=NR} /^restart_touched$/ {r=NR} END {exit !(e && r && e < r)}' "$T/script.tmpl" \
   && pass "sitting before restart_touched and the summary, so its settings are counted and restart what they change" \

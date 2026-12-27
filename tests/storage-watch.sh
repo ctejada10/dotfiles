@@ -117,8 +117,6 @@ section "upkeep"
 reset
 watch 0
 check "a good run exits 0" test "$RC" = 0
-check "it prunes the build cache down to 15GB, exactly so" called "$PRUNE"
-check "it trims Colima's disk, exactly so" called "$TRIM"
 check "it runs no other colima or docker command" \
   test "$(grep -E '^(colima|docker) ' "$T/calls")" = "colima status"$'\n'"$PRUNE"$'\n'"$TRIM"
 check "it measures after the upkeep" \

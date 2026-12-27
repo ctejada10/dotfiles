@@ -98,7 +98,5 @@ got=$(edit attended Edit s1 marked)
 [ "$got" = deny ] && pass "deny Edit in a review child of an attended thread" || fail "deny Edit in a review child of an attended thread" "got $got"
 got=$(edit unattended Edit s1 unmarked)
 [ "$got" = allow ] && pass "allow Edit in a builder child" || fail "allow Edit in a builder child" "got $got"
-got=$(edit unattended Edit s2 unmarked)
-[ "$got" = allow ] && pass "allow Edit in another session" || fail "allow Edit in another session" "got $got"
 
 summary

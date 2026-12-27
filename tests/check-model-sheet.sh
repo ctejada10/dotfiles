@@ -45,7 +45,7 @@ catches() {
   if [ -n "$(problems "$tmp/sheet")" ]; then pass "$label"; else fail "$label"; fi
 }
 catches "an xhigh effort" 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=high' 'feature, refactoring: claudeAgent/claude-sonnet-5-5 effort=xhigh'
-catches "a Neon builder at xhigh" 'bug-fix: antigravity/gemini-4-neon thinking_level=high' 'bug-fix: antigravity/gemini-4-neon thinking_level=xhigh'
+catches "a Neon builder below high" 'bug-fix: antigravity/gemini-4-neon thinking_level=high' 'bug-fix: antigravity/gemini-4-neon thinking_level=medium'
 catches "a max effort" 'hillclimb: claudeAgent/claude-opus-5-5 effort=high' 'hillclimb: claudeAgent/claude-opus-5-5 effort=max'
 catches "Codex above medium" 'codex/gpt-6.3-astra reasoningEffort=medium' 'codex/gpt-6.3-astra reasoningEffort=high'
 catches "fastMode" 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high' 'judgment and prose: claudeAgent/claude-opus-5-5 effort=high fastMode=true'

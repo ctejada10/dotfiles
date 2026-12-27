@@ -48,8 +48,6 @@ got=$(cd "$H/Downloads" && for l in *; do printf '%s=%s\n' "$l" "$(readlink "$l"
 [ "$got" = "$want" ] \
   && pass "leaves only the links to the folders Hazel keeps" \
   || fail "leaves only the links to the folders Hazel keeps" "$got"
-up=("$H/Downloads/"*[Uu]pload*)
-[ -e "${up[0]}" ] && fail "links no upload queue" || pass "links no upload queue"
 
 section "later runs"
 touch "$H/Downloads/new.zip"

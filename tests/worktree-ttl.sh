@@ -696,7 +696,6 @@ IGNLOCKED="$W/rb/ignlocked/data/locked"; chmod 000 "$IGNLOCKED"
 
 ADMIN_OPEN=$(git -C "$W/r/open" rev-parse --path-format=absolute --git-dir)
 IDX_BEFORE=$(stat -f %m "$ADMIN_OPEN/index")
-reach() { git -C "$MS" rev-list --all --reflog 2>/dev/null | grep -c "^$1$"; }
 
 snapshot() {
   {
@@ -915,8 +914,8 @@ chk "S4 renamed worktree still works" "git -C '$W/s/moved1-renamed' status --por
 chk "S4 staged file still staged" "git -C '$W/s/moved1-renamed' diff --cached --name-only | grep -qx staged.txt"
 chk "S4b original and copy both still work" "git -C '$W/s/orig' status >/dev/null 2>&1 && git -C '$W/s/orig-copy' status >/dev/null 2>&1"
 chk "S7 repo folder ~/worktrees/t2 kept" "[ -d '$W/t2' ]"
-chk "S10 commit still reachable" "[ \"\$(reach '$DETREF')\" -ge 1 ]"
-chk "S10b commit still reachable through the kept branch's reflog" "[ \"\$(reach '$RESETAWAY')\" -ge 1 ]"
+chk "S10 commit still reachable" "[ \"\$(reachin '$MS' '$DETREF')\" -ge 1 ]"
+chk "S10b commit still reachable through the kept branch's reflog" "[ \"\$(reachin '$MS' '$RESETAWAY')\" -ge 1 ]"
 chk "S10b branch kept" "git -C '$MS' rev-parse -q --verify refs/heads/worktree-resetaway >/dev/null"
 chk "S1c seed worktree gone" "[ ! -e '$W/s/seeded' ]"
 chk "the hook copied CLAUDE.md and CLAUDE.local.md in and recorded them" "[ '$HK_SEEDED' = yes ]"
@@ -973,7 +972,7 @@ echo "== S14b: a transcript folder whose name Claude Code cut at 200 characters"
 LONG=transcript-hashed-name-$(printf '%0200d' 0)
 hookwt "$MS" s "$LONG"; work "$W/s/$LONG" s14b
 pushwt "$W/s/$LONG"; age "$W/s/$LONG" 20
-E=$(enc "$W/s/$LONG"); echo "S14b encoded length: ${#E}"
+E=$(enc "$W/s/$LONG")
 CUT="$HOME/.claude/projects/${E:0:200}-1a2b3c"
 mkdir -p "$CUT"; echo '{}' >"$CUT/x.jsonl"
 /bin/bash "$JOB" --dry-run >"$T/s14b.out" 2>&1
@@ -991,10 +990,6 @@ else ok "no --force, -f, -D, or hash-object -w"; fi
 if grep -v 'maintenance.auto=false -c gc.auto=0 -c core.fsmonitor=false -c core.hooksPath=/dev/null' "$T/git-calls.log" | grep -vq '^--version$'; then
   bad "a git call without the guard settings"; grep -v 'maintenance.auto=false' "$T/git-calls.log" | sort -u | head -3
 else ok "every git call carries the guard settings"; fi
-grep -o 'worktree remove' "$T/git-calls.log" | wc -l | sed 's/^ */      worktree remove calls: /'
-sed -E 's/^(-c [^ ]+ )+//' "$T/git-calls.log" | awk '{ for (i = 1; i <= NF; i++) if ($i !~ /^-/ && $(i-1) != "-C") { print $i; break } }' |
-  sort | uniq -c | sort -rn | head -12 | sed 's/^/      /'
-wc -l <"$T/gh-calls.log" | sed 's/^ */      gh calls: /'
 if grep -Fq "worktree-recent" "$T/gh-calls.log"; then bad "gh called for a recent worktree"; else ok "gh only called for worktrees past the TTL"; fi
 if grep -Fq "worktree-idle" "$T/gh-calls.log"; then bad "gh called for a tip already in the default branch"; else ok "gh not called when the tip is already in the default branch"; fi
 
