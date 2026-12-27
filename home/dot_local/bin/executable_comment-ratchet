@@ -286,33 +286,53 @@ def code_only(path, source):
 
 def slash_code(source):
     """Code lines of a JavaScript or TypeScript file: // comments and /* */ blocks gone, the code beside them kept.
-    A comment marker inside a '', "" or `` string is code. A regex literal holding a quote or a marker isn't read."""
-    out, in_block, quote = [], False, ""
+    A comment marker inside a '', "" or `` string, or inside a ${ } in a template string, is read as the string or
+    the code it is. A regex literal holding a quote or a marker isn't read."""
+    out, in_block = [], False
+    # What is open, innermost last: a quote character, or for the code inside a ${ } the depth of its braces.
+    stack = []
     for raw in source.splitlines():
         kept, i = [], 0
         while i < len(raw):
             c = raw[i]
+            top = stack[-1] if stack else None
             if in_block:
                 end = raw.find("*/", i)
                 if end < 0:
                     break
                 in_block, i = False, end + 2
-            elif quote:
-                kept.append(raw[i:i + 2] if c == "\\" else c)
-                i += 2 if c == "\\" else 1
-                if c == quote:
-                    quote = ""
+            elif isinstance(top, str):
+                if c == "\\":
+                    kept.append(raw[i:i + 2])
+                    i += 2
+                elif top == "`" and raw.startswith("${", i):
+                    kept.append("${")
+                    stack.append(0)
+                    i += 2
+                else:
+                    kept.append(c)
+                    i += 1
+                    if c == top:
+                        stack.pop()
             elif raw.startswith("//", i):
                 break
             elif raw.startswith("/*", i):
                 in_block, i = True, i + 2
             else:
                 if c in "'\"`":
-                    quote = c
+                    stack.append(c)
+                elif c == "{" and stack:
+                    stack[-1] += 1
+                elif c == "}" and stack:
+                    if stack[-1]:
+                        stack[-1] -= 1
+                    else:
+                        stack.pop()
                 kept.append(c)
                 i += 1
-        if quote != "`":
-            quote = ""
+        # A '' or "" string ends with its line; a template string goes on.
+        while stack and stack[-1] in ("'", '"'):
+            stack.pop()
         text = "".join(kept).strip()
         if text:
             out.append(text)
