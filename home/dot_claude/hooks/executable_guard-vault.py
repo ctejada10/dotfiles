@@ -55,6 +55,8 @@ PREFIX_VALUED = {"env": ("-u", "-C", "-S", "--unset", "--chdir", "--split-string
                  "sudo": ("-u", "-g", "-C", "-D", "-h", "-p", "-R", "-r", "-t", "-T", "-U"),
                  "time": ("-f", "-o"), "nice": ("-n",), "exec": ("-a",),
                  "timeout": ("-s", "-k", "--signal", "--kill-after")}
+# Of those, the options that change the folder the command runs in.
+CHDIRS = {("env", "-C"), ("env", "--chdir"), ("sudo", "-D"), ("sudo", "--chdir")}
 ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 # Commands that set a variable some other way than NAME=value, and the ones of
 # them that also take plain NAME=value words.
@@ -374,7 +376,7 @@ def plain_values(pieces, inherited=None):
     them out. export, local, declare, typeset or readonly in front counts as
     plain. A name set from a substitution or any other way is left out. A
     here-document body starts from the ones its command knows."""
-    values, spoiled, uses = {}, set(), {}
+    values, spoiled = {}, set()
     for piece in pieces:
         words = words_of(piece.strip().lstrip("(").rstrip(")"))
         while words and words[0] in KEYWORDS:
@@ -384,8 +386,6 @@ def plain_values(pieces, inherited=None):
         if words and all(ASSIGNMENT.match(w) for w in words):
             for word in words:
                 name, value = ASSIGNMENT.match(word).groups()
-                uses.setdefault(name, set()).update(a or b for a, b in re.findall(
-                    r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))", value))
                 plain = dict(inherited or {}, **{n: v for n, v in values.items() if n not in spoiled})
                 value = os.path.expanduser(os.path.expandvars(substitute(value, plain)))
                 if "$" in value or "`" in value or values.get(name, value) != value:
@@ -395,12 +395,6 @@ def plain_values(pieces, inherited=None):
         spoiled.update(ASSIGNMENT.match(w).group(1) for w in words if ASSIGNMENT.match(w))
         if words and words[0] in SETTERS:
             spoiled.update(w.split("=", 1)[0] for w in words[1:])
-    # A name reassigned later, as in a loop, leaves the values built from it stale.
-    while True:
-        stale = {name for name, used in uses.items() if name not in spoiled and used & spoiled}
-        if not stale:
-            break
-        spoiled |= stale
     values = dict(inherited or {}, **values)
     return {name: value for name, value in values.items() if name not in spoiled}
 
@@ -410,15 +404,19 @@ def substitute(word, known):
                   lambda m: known.get(m.group(1) or m.group(2), m.group(0)), word)
 
 
-def command_words(piece, known):
+def command_words(piece, known, skipped=None):
     """The piece's words, from the command's name on, with known variables filled
     in. A here-document's <<heredoc:N is its input, not a path to search: grep -r
-    with only that searches the folder it runs in."""
+    with only that searches the folder it runs in. The wrapper options it passes
+    over are appended to skipped as (wrapper, option, value)."""
     words = [w for w in words_of(piece) if not BODY.fullmatch(w)]
     while words and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]) or words[0] in PREFIXES):
         head, words = words[0], words[1:]
         while head not in KEYWORDS and words and words[0].startswith("-") and words[0] != "-":
-            words = words[2:] if words[0] in PREFIX_VALUED.get(head, ()) else words[1:]
+            valued = words[0] in PREFIX_VALUED.get(head, ())
+            if skipped is not None:
+                skipped.append((head, words[0], words[1] if valued and len(words) > 1 else ""))
+            words = words[2:] if valued else words[1:]
         if head == "timeout" and words and re.match(r"^\d+(\.\d+)?[smhd]?$", words[0]):
             words = words[1:]
     return [substitute(word, known) for word in words]
@@ -455,7 +453,15 @@ def find_roots(words):
 
 
 def check_piece(piece, rest, cwd, known):
-    words = command_words(piece, known)
+    skipped = []
+    words = command_words(piece, known, skipped)
+    for head, option, value in skipped:
+        option, _, attached = option.partition("=")
+        value = substitute(value or attached, known)
+        if value and any(path.startswith(OBSIDIAN) for path in expand(value, cwd)):
+            block("this reads the vault's .obsidian folder.")
+        if value and (head, option) in CHDIRS:
+            cwd = real(value, cwd)
     if not words:
         return
     name = os.path.basename(words[0])

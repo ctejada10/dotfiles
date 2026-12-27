@@ -122,6 +122,13 @@ expect blocked "nice -n 5 grep -r token ~/Documents/armenelos"
 expect blocked "sudo -u carlos grep -r token ~/Documents/armenelos"
 expect blocked "env -u X rg --hidden token ~/Documents/armenelos"
 expect allowed "timeout 30 grep -r token ~/src/hurin"
+# The value of a wrapper's option is a path the command reads or runs in.
+expect blocked "env -C ~/Documents/armenelos/.obsidian/plugins/x cat data.json"
+expect blocked "sudo -D ~/Documents/armenelos/.obsidian/plugins/x cat data.json"
+expect blocked "time -o ~/Documents/armenelos/.obsidian/out.txt true"
+expect blocked "env -C ~/Documents/armenelos grep -r token ." "$home/src/hurin"
+expect blocked "sudo -D ~/Documents/armenelos grep -r token ." "$home/src/hurin"
+expect allowed "env -C ~/src/hurin grep -r token ." "$vault"
 
 section "separators inside quotes stay in the pattern"
 expect allowed 'grep -rn "foo|bar" "10 Projects"' "$vault"
@@ -259,6 +266,9 @@ expect allowed 'cd "$(mktemp -d)" && grep -rn SECRET .'
 expect blocked 'd=~/Documents; v=$d/armenelos; grep -r SECRET "$v"' "$home/src/hurin"
 expect blocked 'd="$HOME/Documents"; v="${d}/armenelos"; cat "$v/.obsidian/plugins/x/data.json"' "$home/src/hurin"
 expect allowed 'd=~/src; v=$d/hurin; grep -r SECRET "$v"' "$home/src/hurin"
+# bash keeps what v was set to when d changes afterwards.
+expect blocked 'd=~/Documents; v=$d/armenelos; d=~/src; grep -r SECRET "$v"' "$home/src/hurin"
+expect allowed 'd=~/src; v=$d/hurin; d=~/Documents; grep -r SECRET "$v"' "$home/src/hurin"
 }
 
 
