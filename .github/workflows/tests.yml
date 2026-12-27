@@ -71,14 +71,14 @@ jobs:
       - name: Scan the history for secrets
         run: gitleaks git --redact --no-banner .
 
-      # Galaxy now and then resets the connection, so three tries. A failed
-      # try's collections go, or the next would skip a missing dependency.
+      # A clone from GitHub now and then fails, so three tries. A failed
+      # try's collections go, so the next starts clean.
       - name: Install the playbook's collections
         working-directory: ansible
         run: |
           for try in 1 2 3; do
             [ "$try" = 1 ] || sleep 10
-            uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
+            uv run --locked ansible-galaxy collection install --no-deps -r requirements.yml && exit 0
             rm -rf collections
           done
           exit 1
@@ -127,15 +127,15 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
 
-      # Galaxy now and then resets the connection, so three tries. A failed
-      # try's collections go, or the next would skip a missing dependency.
+      # A clone from GitHub now and then fails, so three tries. A failed
+      # try's collections go, so the next starts clean.
       - name: Install the playbook's collections
         if: steps.reach.outputs.server != 'false'
         working-directory: ansible
         run: |
           for try in 1 2 3; do
             [ "$try" = 1 ] || sleep 10
-            uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
+            uv run --locked ansible-galaxy collection install --no-deps -r requirements.yml && exit 0
             rm -rf collections
           done
           exit 1
@@ -166,14 +166,14 @@ jobs:
       - name: Install chezmoi, shellcheck, age and the shell's tools
         run: brew install chezmoi shellcheck age fzf eza bat
 
-      # Galaxy now and then resets the connection, so three tries. A failed
-      # try's collections go, or the next would skip a missing dependency.
+      # A clone from GitHub now and then fails, so three tries. A failed
+      # try's collections go, so the next starts clean.
       - name: Install the playbook's collections
         working-directory: ansible
         run: |
           for try in 1 2 3; do
             [ "$try" = 1 ] || sleep 10
-            uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
+            uv run --locked ansible-galaxy collection install --no-deps -r requirements.yml && exit 0
             rm -rf collections
           done
           exit 1

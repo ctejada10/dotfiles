@@ -1,6 +1,6 @@
 # The servers, run from the laptop only, never from GitHub or the mini.
 # From this folder:
-#   uv run ansible-galaxy collection install -r requirements.yml
+#   uv run ansible-galaxy collection install --no-deps -r requirements.yml
 #   uv run ansible-playbook site.yml -e target=rivendell -K
 # A new server's first run, while its sshd still listens on 22 and cloud-init's
 # passwordless sudo is in place:

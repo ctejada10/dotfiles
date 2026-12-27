@@ -16,7 +16,7 @@ section "the pinned tools are there"
 if [ -d "$dir/collections/ansible_collections/devsec/hardening" ]; then
   pass "devsec.hardening is installed"
 else
-  fail "devsec.hardening is installed" "run: cd ansible && uv run ansible-galaxy collection install -r requirements.yml"
+  fail "devsec.hardening is installed" "run: cd ansible && uv run ansible-galaxy collection install --no-deps -r requirements.yml"
   summary
   exit 1
 fi
