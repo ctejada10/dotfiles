@@ -1380,6 +1380,15 @@ def check_git(words, cwd, env=None, blind=False):
                   "ever moves by a fast-forward from origin.")
 
 
+def last_draft(words):
+    """Whether gh pr create opens a draft: gh keeps the last -d, --draft or
+    --draft=<bool> it is given, so an earlier --draft is undone by a later
+    --draft=false."""
+    flags = [w for w in words if w in ("-d", "--draft") or w.startswith("--draft=")]
+    return bool(flags) and (flags[-1] in ("-d", "--draft")
+                            or re.fullmatch(r"--draft=(?i:true|t|1)", flags[-1]) is not None)
+
+
 def check_gh(words, cwd, blind=False):
     rest = [w for w in words[1:] if not w.startswith("-")]
     group = next((w for w in rest if w in ("pr", "issue", "api", "repo")), "")
@@ -1425,8 +1434,7 @@ def check_gh(words, cwd, blind=False):
                 if MERGES:
                     block("two merges in one command. Run each gh pr merge as its own command.")
                 MERGES.append(os.path.abspath(cwd))
-        if action in ("create", "new") and not any(
-                w in ("-d", "--draft") or re.fullmatch(r"--draft=(?i:true|t|1)", w) for w in words):
+        if action in ("create", "new") and not last_draft(words):
             block(f"`gh pr {action}` without --draft. Open it again with --draft, even "
                   "where a playbook says to open it ready.")
         if action == "checkout":
@@ -1763,8 +1771,7 @@ def check_unparsed(command, cwd):
         if re.search(r"\bgh\b.*\bpr\s+(merge|ready)\b", piece) or re.search(
                 r"/pulls/\d+/merge|mergePullRequest|markPullRequestReadyForReview|enablePullRequestAutoMerge", piece):
             block(f"{why} looks like a PR merge.")
-        if re.search(r"\bgh\b.*\bpr\s+(create|new)\b", piece) and not re.search(
-                r"(^|\s)(-d|--draft)(=(?i:true|t|1))?(\s|$)", piece):
+        if re.search(r"\bgh\b.*\bpr\s+(create|new)\b", piece) and not last_draft(piece.split()):
             block(f"{why} opens a PR without --draft.")
         if (current in protected(where) and "--ff-only" not in piece
                 and re.search(r"\bgit\b.*\b(" + "|".join(CHANGES_BRANCH) + r"|push)\b", piece)):

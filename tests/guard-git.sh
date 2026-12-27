@@ -435,6 +435,10 @@ expect blocked feature 'gh pr create --draft=false --fill'
 expect allowed feature 'gh pr create --draft=true --fill'
 expect blocked feature 'gh pr create --draft=false --title "unbalanced'
 expect allowed feature 'gh pr create --draft=true --title "unbalanced'
+expect blocked feature 'gh pr create --draft --draft=false --fill'
+expect blocked feature 'gh pr create -d --draft=0 --fill'
+expect allowed feature 'gh pr create --draft=false --draft --fill'
+expect blocked feature 'gh pr create --draft --draft=false --title "unbalanced'
 
 section "no AI credit in commits"
 expect blocked feature $'git commit -m "Add the parser" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"'
