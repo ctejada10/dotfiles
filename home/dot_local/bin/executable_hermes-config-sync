@@ -38,7 +38,6 @@ def hermes(*args):
     run = subprocess.run([HERMES, "config", *args], capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"hermes config {args[0]} {args[1]} failed")
-    return run.stdout.strip()
 
 
 def current(key):

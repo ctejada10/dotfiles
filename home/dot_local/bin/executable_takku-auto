@@ -56,9 +56,6 @@ def run(args: Sequence[str]) -> str:
         return ""
 
 
-Press = Callable[[], str]
-
-
 def press() -> str:
     """Sends Takku's shortcut; "" when it went, else what went wrong."""
     try:
@@ -121,10 +118,6 @@ def load_signal(path: Path = SIGNAL) -> ModuleType:
     return module
 
 
-def in_meeting(signal: ModuleType, processes: Sequence[str]) -> bool:
-    return signal.read_signal(processes).state == "on"
-
-
 def decide(state: State, meeting: bool, recording: bool, now: float) -> str:
     """The next move, and the new streaks in `state`: "start", "stop" or "". """
     state.on, state.off = (state.on + 1, 0) if meeting else (0, state.off + 1)
@@ -139,20 +132,13 @@ def decide(state: State, meeting: bool, recording: bool, now: float) -> str:
     return ""
 
 
-def main(
-    argv: Sequence[str] = (),
-    read: Run = run,
-    signal: ModuleType | None = None,
-    send: Press = press,
-    now: Callable[[], float] = time.time,
-    state_path: Path = STATE,
-) -> int:
+def main(argv: Sequence[str] = ()) -> int:
     dry = "--dry-run" in argv
     if not Path(TAKKU).exists():
         print("takku-auto: Takku isn't installed", file=sys.stderr)
         return 2
     try:
-        signal = signal or load_signal()
+        signal = load_signal()
     except (OSError, SyntaxError) as error:
         print(f"takku-auto: can't read the meeting check: {error}", file=sys.stderr)
         return 2
@@ -161,33 +147,33 @@ def main(
         for p in os.environ.get("MEETING_PROCESSES", "").split(",")
         if p.strip()
     ) or tuple(signal.DEFAULT_PROCESSES)
-    meeting = in_meeting(signal, processes)
-    state = load_state(state_path)
-    if not takku_running(read):
+    meeting = signal.read_signal(processes).state == "on"
+    state = load_state(STATE)
+    if not takku_running():
         if meeting and state.on + 1 >= START_AFTER and not dry:
-            read(["/usr/bin/open", "-a", "Takku"])
+            run(["/usr/bin/open", "-a", "Takku"])
         print("takku-auto: Takku isn't running")
         state.on, state.off = (state.on + 1, 0) if meeting else (0, state.off + 1)
         if not dry:
-            save_state(state, state_path)
+            save_state(state, STATE)
         return 0
-    recording = is_recording(read)
-    move = decide(state, meeting, recording, now())
+    recording = is_recording()
+    move = decide(state, meeting, recording, time.time())
     print(
         f"takku-auto: meeting={meeting} recording={recording} "
         f"on={state.on} off={state.off} started={state.started} move={move or '-'}"
     )
     if move and not dry:
-        error = send()
+        error = press()
         if error:
             # Not counted as a toggle, so the next run tries again.
             print(f"takku-auto: couldn't send the shortcut: {error}", file=sys.stderr)
-            save_state(state, state_path)
+            save_state(state, STATE)
             return 1
-        state.toggled_at = now()
+        state.toggled_at = time.time()
         state.started = move == "start"
     if not dry:
-        save_state(state, state_path)
+        save_state(state, STATE)
     return 0
 
 

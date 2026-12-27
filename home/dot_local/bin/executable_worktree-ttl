@@ -171,9 +171,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     -n | --dry-run) DRY_RUN=1 ;;
     --ttl-days) shift; TTL_DAYS=${1:-} ;;
-    --ttl-days=*) TTL_DAYS=${1#*=} ;;
     --landed-days) shift; LANDED_DAYS=${1:-x} ;;
-    --landed-days=*) LANDED_DAYS=${1#*=}; LANDED_DAYS=${LANDED_DAYS:-x} ;;
     --keep-branches) DELETE_BRANCHES=0 ;;
     --keep-missing) CLEAR_MISSING=0 ;;
     --root) shift; ROOTS="$ROOTS${1:-}
@@ -230,18 +228,14 @@ log() {
 # git with the guards this job relies on. -c settings reach the child
 # `git status` that `git worktree remove` runs, so untracked files are
 # always seen and no fsmonitor daemon is started in a main checkout's .git.
-g() {
-  "$GIT" -c maintenance.auto=false -c gc.auto=0 -c core.fsmonitor=false \
-    -c core.hooksPath=/dev/null -c status.showUntrackedFiles=normal \
-    -c color.ui=false "$@" </dev/null
-}
-
-# The same, for the two calls that read from a pipe.
 g_stdin() {
   "$GIT" -c maintenance.auto=false -c gc.auto=0 -c core.fsmonitor=false \
     -c core.hooksPath=/dev/null -c status.showUntrackedFiles=normal \
     -c color.ui=false "$@"
 }
+
+# The same, with stdin closed, for every call that reads no input.
+g() { g_stdin "$@" </dev/null; }
 
 norm_dir() { (cd -P -- "$1" 2>/dev/null && pwd -P); }
 
@@ -2200,8 +2194,7 @@ cleanup() {
 }
 trap cleanup EXIT
 for f in roots toolroots registered found clones toolcount mains allwt pointers \
-  parents attention cwds tcwd merged-logs t3.threads t3.open t3.paths t3.nongit \
-  steps steps.err; do
+  parents attention cwds tcwd merged-logs; do
   : >"$TMP/$f"
 done
 NOISE="$TMP/noise-excludes"

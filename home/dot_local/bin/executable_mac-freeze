@@ -222,6 +222,14 @@ def parse_freeze_yaml(text):
     return out
 
 
+def chezmoi_root(path):
+    try:
+        with open(os.path.join(path, ".chezmoiroot"), encoding="utf-8") as f:
+            return os.path.join(path, f.read().strip())
+    except OSError:
+        return path
+
+
 def load_config(source):
     path = os.path.join(source, ".chezmoidata", "freeze.yaml")
     try:
@@ -258,10 +266,9 @@ def condition(expr, role):
     match = re.fullmatch(r'eq \.role "([^"]+)"', expr)
     if match:
         return role == match.group(1)
-    match = re.fullmatch(r"(not )?\.(isAgent|isMac|isServer|ci|isHeadless|use1Password)", expr)
+    match = re.fullmatch(r"(not )?\.(isAgent|isMac|isServer|ci)", expr)
     if match:
-        value = {"isAgent": role == "agent-mini", "isMac": True, "isServer": False, "ci": False,
-                 "isHeadless": role == "agent-mini", "use1Password": role == "laptop"}[match.group(2)]
+        value = {"isAgent": role == "agent-mini", "isMac": True, "isServer": False, "ci": False}[match.group(2)]
         return value != bool(match.group(1))
     if expr.startswith("and .isMac"):
         return True
@@ -652,7 +659,7 @@ def capture(args, log):
             log("DRYRUN  candidate domain: %s" % name)
         for name in drift:
             log("DRYRUN  drifted: %s" % name)
-        return 0
+        return
     problem = backups_problem(dest)
     if problem:
         raise Stop(problem)
@@ -672,7 +679,6 @@ def capture(args, log):
             raise Stop("macOS refused the write to %s (Operation not permitted); give /bin/bash Full Disk Access" % dest)
         raise Stop("could not write %s: %s" % (target, failure.strerror))
     log("WROTE   %s: %s" % (target, summary))
-    return 0
 
 
 # ------------------------------------------------------------------- publish
@@ -959,10 +965,7 @@ def clean_settings(record, config, managed, words):
             kept.append({"domain": domain, "key": key, "type": kind, "value": value, "host": host})
         else:
             dropped += 1
-    seen = {}
-    for s in kept:
-        seen[(s["host"], s["domain"], s["key"])] = s
-    return list(seen.values()), dropped
+    return list({(s["host"], s["domain"], s["key"]): s for s in kept}.values()), dropped
 
 
 # --- the PR
@@ -1120,12 +1123,7 @@ def publish_host(path, name, repo, prs, args, log, today):
     record["_age"] = "%dd %dh" % (age.days, age.seconds // 3600) if age.days else "%dh" % (age.seconds // 3600)
     repo.must("checkout", "-q", "-f", "--detach", "origin/" + repo.default)
     repo.must("clean", "-fdxq")
-    root = repo.path
-    try:
-        with open(os.path.join(root, ".chezmoiroot"), encoding="utf-8") as f:
-            root = os.path.join(root, f.read().strip())
-    except OSError:
-        pass
+    root = chezmoi_root(repo.path)
     config = load_config(root)
     words = private_words(info)
     managed, _ = managed_keys(root, info["role"], HOME.rstrip("/"))
@@ -1161,8 +1159,7 @@ def publish_host(path, name, repo, prs, args, log, today):
     with open(brewfile_path, encoding="utf-8") as f:
         brewfile = f.read()
     new_script = set_settings_section(script, info["role"], settings_block(info["role"], settings) if settings else None)
-    brew_lines = record["brew"] or []
-    missing, absent, skipped_brew = brew_changes(brewfile, info["role"], brew_lines) if record["brew"] is not None else ([], [], collections.Counter())
+    missing, absent, skipped_brew = brew_changes(brewfile, info["role"], record["brew"]) if record["brew"] is not None else ([], [], collections.Counter())
     # Names exclude matches stay out of the Brewfile block and the PR body.
     exclude = config["exclude"]
     kept = [e for e in missing if not excluded(e[1], exclude["packages"])]
@@ -1173,7 +1170,7 @@ def publish_host(path, name, repo, prs, args, log, today):
     apps_nothing = []
     if record["apps"] is not None and record["cask_apps"] is not None:
         apps_nothing = sorted(a["name"] for a in record["apps"]
-                              if isinstance(a, dict) and not a.get("mas") and a.get("name") not in record["cask_apps"])
+                              if not a["mas"] and a["name"] not in record["cask_apps"])
     kept = [a for a in apps_nothing if not excluded(a, exclude["apps"])]
     left_out += len(apps_nothing) - len(kept)
     apps_nothing = kept
@@ -1248,13 +1245,7 @@ def publish(args, log):
         log("START   publish %d capture file(s) dry_run=%d remote=%s" % (len(files), int(args.dry_run), args.remote))
         try:
             repo.clone()
-            root = path
-            try:
-                with open(os.path.join(path, ".chezmoiroot"), encoding="utf-8") as f:
-                    root = os.path.join(path, f.read().strip())
-            except OSError:
-                pass
-            expected = load_config(root)["hosts"]
+            expected = load_config(chezmoi_root(path))["hosts"]
         except (Stop, Skip) as why:
             results.append({"status": "failed", "name": "the repo", "reason": str(why)})
             expected = []
