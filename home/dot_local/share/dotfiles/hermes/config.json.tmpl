@@ -141,8 +141,6 @@
         "url" (printf "%s/run" $base)
         "headers" (dict "Authorization" "Bearer ${MCP_MORWEN_RUN_API_KEY}")
         "trust" "full") -}}
-{{- end -}}
-{{- if $h.morwen.enabled -}}
 {{-   range $name, $r := $routes -}}
 {{-     if and (hasKey $r "prompt") (not (get $r "deliver_only")) (not (hasKey $r "toolsets")) -}}
 {{-       fail (printf "the %s route must name its toolsets: with Morwen on, a route with none gets Morwen's MCP servers" $name) -}}

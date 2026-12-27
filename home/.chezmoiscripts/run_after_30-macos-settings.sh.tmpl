@@ -493,7 +493,6 @@ keyonly_in=0
 if [ "$keyonly_now" = "$keyonly_want" ]; then
   # The right lines, so sshd is key-only. Owner and mode count too: sshd
   # doesn't check them, and whoever can write the file can change its settings.
-  keyonly_in=1
   if [ "$keyonly_mode" = "root:wheel 644" ]; then
     UNCHANGED=$((UNCHANGED + 1))
   elif [ "$CHECK" = 1 ]; then
