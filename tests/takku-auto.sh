@@ -83,7 +83,7 @@ check("a recording that ended on its own clears 'started'",
 check("it waits out the cooldown after a press, then tries again if Takku still isn't recording",
       run_steps([(True, False)] * 4) == ["", "start", "", "start"])
 
-import json, tempfile, pathlib
+import tempfile, pathlib
 d = pathlib.Path(tempfile.mkdtemp())
 state = ta.State(on=2, off=0, started=True, toggled_at=5.0)
 ta.save_state(state, d / "s" / "state.json")

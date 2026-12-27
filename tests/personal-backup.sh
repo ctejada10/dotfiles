@@ -285,7 +285,6 @@ stage_left() {
     if [ -e "$d" ]; then printf '%s\n' "${d##*/}"; fi
   done
 }
-calls_since() { tail -n +"$(($1 + 1))" "$T/git-calls.log"; }
 fresh_clone() { git clone -q "$T/remote/$1.git" "$2" 2>/dev/null; }
 
 section "the first run archives each clone's own files and the data folder"

@@ -53,7 +53,7 @@ for role in "${roles[@]}"; do
       has "$list" ".claude/rules/job-search.md" && pass "has the job-search rules" || fail "has the job-search rules"
       lacks "$list" ".claude/claude-rules.md" && lacks "$list" ".local/share/dotfiles/t3-pstack/models.md" \
         && pass "has no agent rules or t3-pstack sheet" || fail "has no agent rules or t3-pstack sheet"
-      bad=$(grep -E '^\.codex|^\.claude/(skills/(rpi-|grill|to-spec|i-have-adhd|github-actions|openscad|read-only-log|frontend-e2e|codebase-design|domain-modeling|improve-codebase|writing-for-agents|go/|pack-)|agents/(rpi-|ecc-|adversarial-reviewer))|^\.local/share/(openscad|georgeskills|dotfiles/git/read)' <<< "$list" | grep -v '^\.local/share/dotfiles/git/read-only-hooks' || true)
+      bad=$(grep -E '^\.codex|^\.claude/(skills/(rpi-|grill|to-spec|i-have-adhd|github-actions|openscad|read-only-log|frontend-e2e|codebase-design|domain-modeling|improve-codebase|writing-for-agents|go/|pack-)|agents/(rpi-|ecc-|adversarial-reviewer))|^\.local/share/(openscad|georgeskills|dotfiles/git/read)' <<< "$list" || true)
       [ -z "$bad" ] && pass "has no development rules, skills, agents or tools" || fail "has no development rules, skills, agents or tools" "$bad"
       has "$list" "Library/CloudStorage/Dropbox/config-files/1Password/ssh/agent.toml" \
         && pass "writes 1Password's agent.toml into Dropbox's config-files" || fail "writes 1Password's agent.toml into Dropbox's config-files"
@@ -473,7 +473,7 @@ mkdir -p "$SANDBOX/home/.claude"
 printf '%s' '{"enabledPlugins":{"obsidian@obsidian-skills":true,"ty-python-lsp@claude-community":true},"hooks":{"PreToolUse":[{"matcher":"Read","hooks":[{"type":"command","command":"/opt/other/hook.sh"}]}],"Stop":[{"hooks":[{"type":"command","command":"/opt/other/stop.sh"}]}]}}' \
   > "$SANDBOX/home/.claude/settings.json"
 settings=$(cz cat "$SANDBOX/home/.claude/settings.json" 2>/dev/null)
-mkdir -p "$SANDBOX/again" && printf '%s' "$settings" > "$SANDBOX/home/.claude/settings.json"
+printf '%s' "$settings" > "$SANDBOX/home/.claude/settings.json"
 again=$(cz cat "$SANDBOX/home/.claude/settings.json" 2>/dev/null)
 cleanup_sandbox
 [ "$(jq -r '.enabledPlugins["ty-python-lsp@claude-community"]' <<< "$settings")" = false ] \

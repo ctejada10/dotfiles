@@ -157,8 +157,7 @@ log revokeship "$(typed 'full send')" "$(typed "not yet, don't ship")"
 
 # The guard runs merge-check.py from its own folder, so these run a copy of it
 # beside a stand-in check that logs its arguments, one per line after a
-# separator, exits with the status in $work/hooks/status (0 if absent), and
-# on success prints $work/hooks/out if it exists.
+# separator, and exits with the status in $work/hooks/status (0 if absent).
 stub_check() {
   mkdir -p "$1"
   cp "$hook" "$1/guard-git.py"
@@ -173,8 +172,6 @@ except OSError:
     status = 0
 if status:
     print("stub: the PR has a red check", file=sys.stderr)
-elif os.path.exists(os.path.join(here, "out")):
-    print(open(os.path.join(here, "out")).read())
 sys.exit(status)
 EOF
 }

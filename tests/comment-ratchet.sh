@@ -116,7 +116,6 @@ git -C "$repo" checkout -q src/app.py
 expect 0 "baseline never raises a count back" cr baseline
 grep -q '"src/app.py": 2' "$repo/.comment-baseline.json" && pass "so the total only goes down" || fail "so the total only goes down"
 expect 1 "and check then fails on the comment that came back" cr check
-git -C "$repo" checkout -q .comment-baseline.json 2>/dev/null || true
 
 section "excludes"
 printf '{"files": {}, "exclude": ["web/*"]}\n' > "$repo/.comment-baseline.json"
