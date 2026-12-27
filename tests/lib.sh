@@ -17,6 +17,23 @@ pass() { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 fail() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/        /'; }
 section() { printf '\n%s\n' "$1"; }
 
+# expect_exit <exit> <label> <command...>: the command exits as said.
+expect_exit() {
+  local want="$1" label="$2" got; shift 2
+  "$@" >/dev/null 2>&1; got=$?
+  [ "$got" = "$want" ] && pass "$label" || fail "$label" "exit $got, wanted $want"
+}
+
+# hook_outcome <exit status>: what Claude Code makes of a hook's exit. Only 2
+# blocks; any other failure, such as a crash, lets the call through.
+hook_outcome() {
+  case "$1" in
+    0) echo allowed ;;
+    2) echo blocked ;;
+    *) echo "a crash (exit $1), which lets the call through" ;;
+  esac
+}
+
 # sandbox <role> [hostname] [displayName]: sets SANDBOX and defines cz.
 sandbox() {
   local role="$1" host="${2:-test-$1}" display="${3:-Test ${1}}"

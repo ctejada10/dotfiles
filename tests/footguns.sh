@@ -12,20 +12,14 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/footguns.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 fg() { HOME="$work" /usr/bin/python3 -B "$script" "$@"; }
 
-expect() {
-  local want="$1" label="$2" got; shift 2
-  "$@" >/dev/null 2>&1; got=$?
-  [ "$got" = "$want" ] && pass "$label" || fail "$label" "exit $got, wanted $want"
-}
-
 section "logging"
-expect 0 "logs a finding" fg add hurin untimed-subprocess '#12' none 'subprocess.run with no timeout in the sync job'
+expect_exit 0 "logs a finding" fg add hurin untimed-subprocess '#12' none 'subprocess.run with no timeout in the sync job'
 [ -f "$work/agent-drafts/hurin/footguns.md" ] && pass "in agent-drafts/<repo>/footguns.md" || fail "in agent-drafts/<repo>/footguns.md"
 grep -q '| #12 | untimed-subprocess | none | subprocess.run with no timeout' "$work/agent-drafts/hurin/footguns.md" \
   && pass "as one line with every field" || fail "as one line with every field" "$(cat "$work/agent-drafts/hurin/footguns.md")"
-expect 1 "refuses a kind that isn't kebab-case" fg add hurin "Untimed Subprocess" '#12' none x
-expect 1 "refuses a repo name with a slash" fg add ../etc untimed '#1' none x
-expect 1 "refuses too few arguments" fg add hurin untimed-subprocess '#12'
+expect_exit 1 "refuses a kind that isn't kebab-case" fg add hurin "Untimed Subprocess" '#12' none x
+expect_exit 1 "refuses a repo name with a slash" fg add ../etc untimed '#1' none x
+expect_exit 1 "refuses too few arguments" fg add hurin untimed-subprocess '#12'
 fg add hurin pipe-in-note '#13' none 'a | b' && grep -q 'a / b' "$work/agent-drafts/hurin/footguns.md" \
   && pass "keeps a pipe in a note from splitting the line" || fail "keeps a pipe in a note from splitting the line"
 
@@ -50,7 +44,7 @@ section "kinds and show"
 grep -q $'^hurin\tuntimed-subprocess\t5$' < <(fg kinds hurin) && pass "kinds counts each kind" || fail "kinds counts each kind" "$(fg kinds hurin)"
 grep -q '^scripts' < <(fg kinds) && pass "kinds with no repo lists every repo" || fail "kinds with no repo lists every repo"
 grep -q 'No footguns' < <(fg show nothing-here) && pass "show on an empty repo says so" || fail "show on an empty repo says so"
-expect 2 "an unknown command" fg frobnicate
-expect 1 "due with a bad option" fg due --max 3
+expect_exit 2 "an unknown command" fg frobnicate
+expect_exit 1 "due with a bad option" fg due --max 3
 
 summary

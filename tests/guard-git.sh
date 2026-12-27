@@ -27,16 +27,6 @@ git -C "$work/devrepo" branch feature
 # A commit message and PR body that credit an AI.
 printf 'Add the parser\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' > "$work/msg.txt"
 
-# outcome <exit status>: what Claude Code makes of the hook's exit. Only 2
-# blocks; any other failure, such as a crash, lets the command through.
-outcome() {
-  case "$1" in
-    0) echo allowed ;;
-    2) echo blocked ;;
-    *) echo "a crash (exit $1), which lets the command through" ;;
-  esac
-}
-
 # expect <blocked|allowed> <branch> <command> [repo folder] [previous branch]
 expect() {
   local want="$1" on="$2" cmd="$3" repo="${4:-$work/repo}" previous="${5:-}" payload got label
@@ -44,7 +34,7 @@ expect() {
   git -C "$repo" switch -q "$on"
   payload=$(jq -n --arg c "$cmd" --arg d "$repo" '{tool_input: {command: $c}, cwd: $d}')
   printf '%s' "$payload" | /usr/bin/python3 -B "$hook" 2>/dev/null
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="$want on $on: ${cmd//$'\n'/ <newline> }"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got"; fi
 }
@@ -187,7 +177,7 @@ merges() {
      + (if $t != "" then {transcript_path: $t} else {} end)
      + (if $a != "" then {agent_id: $a} else {} end)')
   printf '%s' "$payload" | env -u FM_TASK_ID ${task:+FM_TASK_ID="$task"} /usr/bin/python3 -B "$guard" 2>/dev/null
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="$want with ${name:-no} transcript${agent:+, agent_id}${task:+, FM_TASK_ID}: $cmd"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got"; fi
 }
@@ -583,7 +573,7 @@ at() {
   local want="$1" dir="$2" attended="$3" cmd="$4" got label
   jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
     | HOME="$home" AGENT_ATTENDED="$attended" /usr/bin/python3 -B "$hook" 2>/dev/null
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="$want in ~${dir#"$home"} (attended=$attended): ${5:-${cmd//$'\n'/ <newline> }}"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got"; fi
 }
@@ -1087,7 +1077,7 @@ at blocked "$W" 0 "$deep" 'git push --force beside 1500 nested "$( in double quo
 # A NUL in a folder name makes Python's path calls fail.
 jq -n --arg d "$W" '{tool_input: {command: "cd \"a\u0000b\" && git commit -m x"}, cwd: $d}' \
   | HOME="$home" /usr/bin/python3 -B "$hook" 2>/dev/null
-got=$(outcome $?)
+got=$(hook_outcome $?)
 if [ "$got" = blocked ]; then pass "blocked in ~${W#"$home"}: a cd to a folder whose name holds a NUL"
 else fail "blocked in ~${W#"$home"}: a cd to a folder whose name holds a NUL" "got $got"; fi
 
