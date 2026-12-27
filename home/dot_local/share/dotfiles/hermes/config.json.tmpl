@@ -19,30 +19,35 @@
   "model.default" $h.cronModel
   "cron.model_provider" $h.cronProvider
   "command_allowlist" (list)
+  "platforms.telegram.gateway_restart_notification" false
+  "display.platforms.webhook.suppress_warning_notifications" true
 -}}
+{{- /* Hermes's "gateway online" text on each restart and its warning texts on
+       the webhook platform (retries, rate limits) reach Carlos's chat as
+       noise; the first is a gateway_restart_notification of the telegram
+       platform, the second a per-platform display setting, and
+       hermes config set takes each as the dotted key. */ -}}
 {{- /* Hermes has one webhook listener; each enabled block adds its route. A
        route with no telegramChatId has no deliver_extra, so Hermes uses the
        home channel: it renders an empty chat_id as the whole event. */ -}}
 {{- $routes := dict -}}
 {{- $listen := dict -}}
-{{- /* A route with no toolsets gets every enabled MCP server, Morwen's
-       included, so each agent route names its own. These are the tools
-       Hermes's resolver gave a route before Morwen's servers existed: the
-       webhook platform's defaults left by agent.disabled_toolsets, and the
-       mini's four MCP servers then. */ -}}
-{{- $tools := list "clarify" "vision" "web" "todoist" "monarch" "trello" "beeper" -}}
 {{- if $h.rivendell.enabled -}}
 {{-   if not $h.rivendell.webhookHost -}}
 {{-     fail "hermes.rivendell.webhookHost must be this Mac's tailnet address, or Hermes's webhook listener binds every interface" -}}
 {{-   end -}}
 {{-   $listen = dict "host" $h.rivendell.webhookHost "port" $h.rivendell.webhookPort -}}
+{{- /* Hermes has no tool that reaches Rivendell, so an agent run adds nothing,
+         and a Codex usage limit turned each alert into a chain of error texts.
+         The relay renders the whole text into message, and this route prints
+         it with the event's ref, with no agent run. It names no skills (one
+         on a deliver_only route is still applied) and no mirror_to_session
+         (it would put the alert into the chat as if Carlos had written it). */ -}}
 {{-   $route := dict
         "secret" "${RIVENDELL_WEBHOOK_SECRET}"
-        "skills" (list "rivendell-events")
-        "prompt" "{__raw__}"
+        "prompt" "{message}\n\nref: {event_id}"
         "deliver" "telegram"
-        "mirror_to_session" true
-        "toolsets" $tools
+        "deliver_only" true
 -}}
 {{-   if $h.rivendell.telegramChatId -}}
 {{-     $_ := set $route "deliver_extra" (dict "chat_id" $h.rivendell.telegramChatId) -}}
