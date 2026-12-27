@@ -16,10 +16,36 @@ section "the pinned tools are there"
 if [ -d "$dir/collections/ansible_collections/devsec/hardening" ]; then
   pass "devsec.hardening is installed"
 else
-  fail "devsec.hardening is installed" "run: cd ansible && uv run ansible-galaxy collection install --no-deps -r requirements.yml"
+  fail "devsec.hardening is installed" "run: cd ansible && uv run ansible-galaxy collection install -r requirements.yml"
   summary
   exit 1
 fi
+
+# install-collections.sh falls back to requirements-github.yml when Galaxy is
+# down. It installs with --no-deps, so it lists the three pinned collections at
+# requirements.yml's versions and the four they depend on, each from its own repo.
+section "the GitHub fallback pins what Galaxy does"
+pins=$(cd "$dir" && uv run --quiet python -c '
+import yaml
+repos = {
+    "devsec.hardening": "dev-sec/ansible-collection-hardening",
+    "community.general": "ansible-collections/community.general",
+    "ansible.posix": "ansible-collections/ansible.posix",
+    "community.crypto": "ansible-collections/community.crypto",
+    "community.mysql": "ansible-collections/community.mysql",
+    "community.library_inventory_filtering_v1": "ansible-collections/community.library_inventory_filtering",
+    "ansible.mysql": "ansible-collections/ansible.mysql",
+}
+url = {name: f"https://github.com/{repo}.git" for name, repo in repos.items()}
+github = {c["name"]: c["version"] for c in yaml.safe_load(open("requirements-github.yml"))["collections"]}
+galaxy = {c["name"]: c["version"] for c in yaml.safe_load(open("requirements.yml"))["collections"]}
+problems = [f"{n} is not from {url[n]}" for n in repos if url[n] not in github]
+problems += [f"{n} is {github.get(url[n])} on GitHub, {v} on Galaxy" for n, v in galaxy.items() if github.get(url[n]) != v]
+problems += [f"{u} is not a known collection repo" for u in github if u not in url.values()]
+print("; ".join(problems) or "same")
+' 2>&1)
+[ "$pins" = same ] && pass "requirements-github.yml pins requirements.yml's versions and their dependencies" \
+  || fail "requirements-github.yml pins requirements.yml's versions and their dependencies" "$pins"
 
 section "playbooks parse"
 for book in site.yml cloud-init.yml bootstrap.yml; do

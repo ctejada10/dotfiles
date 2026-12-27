@@ -112,8 +112,8 @@ bash tests/run.sh
 ```
 
 In a new clone or worktree, install the playbook's pinned collections first,
-from `ansible/`: `uv run --locked ansible-galaxy collection install --no-deps
--r requirements.yml`. They aren't committed, and `tests/ansible.sh` fails without
+from `ansible/`: `uv run --locked ansible-galaxy collection install -r
+requirements.yml`. They aren't committed, and `tests/ansible.sh` fails without
 them rather than skip.
 
 Everything runs in throwaway homes; no test reads 1Password, a key or a

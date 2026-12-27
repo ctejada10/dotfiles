@@ -16,7 +16,7 @@ Back to the [README](../README.md).
 From `ansible/`, once:
 
 ```sh
-uv run ansible-galaxy collection install --no-deps -r requirements.yml
+uv run ansible-galaxy collection install -r requirements.yml
 ```
 
 A run's last step clones this repo onto the server, so the repo has to stay
