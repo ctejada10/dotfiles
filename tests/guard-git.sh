@@ -1164,10 +1164,14 @@ done
 
 section "what a block offers instead"
 # says <folder> <command> <text>: the block's message contains text.
+# message <folder> <command>: what the hook says to the model, on stderr.
+message() {
+  jq -n --arg c "$2" --arg d "$1" '{tool_input: {command: $c}, cwd: $d}' \
+    | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1
+}
 says() {
   local dir="$1" cmd="$2" text="$3" out
-  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
-          | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1)
+  out=$(message "$dir" "$cmd")
   if grep -qF -- "$text" <<< "$out"; then pass "$cmd: says $text"; else fail "$cmd: says $text" "$out"; fi
 }
 says "$A" 'git switch -c add-parser' 'git worktree add --no-track -b <branch> ~/worktrees/agentrepo/<branch> origin/HEAD'
@@ -1183,15 +1187,13 @@ says "$W" 'echo ~/src/agentrepo reset --hard | xargs git -C' 'Name the subcomman
 # ends <folder> <command> <text>: the block's message ends with text.
 ends() {
   local dir="$1" cmd="$2" text="$3" out
-  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
-          | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1)
+  out=$(message "$dir" "$cmd")
   if [[ "$out" == *"$text" ]]; then pass "$cmd: ends with $text"; else fail "$cmd: ends with $text" "$out"; fi
 }
 # omits <folder> <command> <text>: the block's message doesn't contain text.
 omits() {
   local dir="$1" cmd="$2" text="$3" out
-  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
-          | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1)
+  out=$(message "$dir" "$cmd")
   if grep -qF -- "$text" <<< "$out"; then fail "$cmd: never says $text" "$out"; else pass "$cmd: never says $text"; fi
 }
 says "$A" 'git reset --hard' "agentrepo's main checkout in ~/src"

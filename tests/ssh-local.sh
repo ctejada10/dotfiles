@@ -66,6 +66,7 @@ grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
 printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/bin/op"
 out=$(run 2>&1); status=$?
 [ "$status" = 0 ] && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
+  && grep -q "1Password's CLI isn't available" <<< "$out" \
   && pass "without 1Password it warns and leaves the file" || fail "without 1Password it warns and leaves the file" "$status $out"
 rm -rf "$SANDBOX"
 

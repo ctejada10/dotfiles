@@ -79,7 +79,7 @@ check("a short gap doesn't stop it",
       "stop" not in run_steps([(True, False)] * 2 + [(False, True)] * 2 + [(True, True)] * 3 + [(False, True)] * 2))
 check("a recording you started is never stopped", run_steps([(False, True)] * 6) == [""] * 6)
 check("a recording that ended on its own clears 'started'",
-      run_steps([(False, False), (False, True)] * 3, started=True)[-1] == "")
+      "stop" not in run_steps([(False, False), (False, True)] * 3, started=True))
 check("it waits out the cooldown after a press, then tries again if Takku still isn't recording",
       run_steps([(True, False)] * 4) == ["", "start", "", "start"])
 

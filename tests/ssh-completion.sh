@@ -35,7 +35,9 @@ complete() {
 }
 
 section "ssh completes each box to its name"
-for name in $(cz execute-template '{{ range $n, $h := .hosts }}{{ $n }} {{ end }}{{ range $n, $m := .macs }}{{ with $m.alias }}{{ . }} {{ end }}{{ end }}'); do
+names=$(cz execute-template '{{ range $n, $h := .hosts }}{{ $n }} {{ end }}{{ range $n, $m := .macs }}{{ with $m.alias }}{{ . }} {{ end }}{{ end }}')
+[ -n "$names" ] || fail "there are boxes to complete"
+for name in $names; do
   got=$(complete "${name:0:3}")
   [ "$got" = "ssh $name" ] && pass "${name:0:3} -> $name" || fail "${name:0:3} -> $name" "got: $got"
 done

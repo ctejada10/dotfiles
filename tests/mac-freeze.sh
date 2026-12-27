@@ -394,7 +394,11 @@ echo '[]' >"$T/gh-prlist.json"
 OPEN_PR='[{"number":7,"headRefName":"freeze/frodo-box-2026-12-19","isCrossRepository":false,"headRepositoryOwner":{"login":"o"},"url":"https://github.com/o/dotfiles/pull/7"}]'
 
 CLONE="$HOME/Library/Caches/mac-freeze/clone"
-publish() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/remote.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+# fresh_remote NAME: another GitHub, $T/NAME.git, as the seed left it.
+fresh_remote() { rm -rf "$T/$1.git"; git clone -q --bare "$SEED" "$T/$1.git"; }
+# pub_to NAME [option...]: publish to $T/NAME.git.
+pub_to() { local r="$1"; shift; "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/$r.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+publish() { pub_to remote "$@"; }
 refs() { git -C "$T/remote.git" for-each-ref --format='%(refname) %(objectname)'; }
 messages() { [ -f "$T/hermes.args" ] && wc -l <"$T/hermes.args" | tr -d ' ' || echo 0; }
 calls() { if [ -f "$T/gh.log" ]; then grep -c "^$1" "$T/gh.log" || true; else echo 0; fi; }
@@ -637,30 +641,25 @@ shown=$(git -C "$T/remote.git" show "$branch:$SCRIPT_PATH" "$branch:Brewfile" 2>
 cp "$T/fresh.json" "$J"
 
 section "publish: after its PR is merged"
-git clone -q --bare "$SEED" "$T/merged.git"
+fresh_remote merged
 echo '[]' >"$T/gh-prlist.json"
-publish_merged() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/merged.git" --repo o/dotfiles >"$T/out" 2>&1; RC=$?; }
-publish_merged
+pub_to merged
 git -C "$T/merged.git" update-ref refs/heads/main "refs/heads/$BRANCH"
 git -C "$T/merged.git" update-ref -d "refs/heads/$BRANCH"
 git -C "$T/merged.git" for-each-ref --format='%(refname) %(objectname)' >"$T/refs.before"
 n=$(messages)
-publish_merged
+pub_to merged
 [ "$RC" = 0 ] && [ "$(git -C "$T/merged.git" for-each-ref --format='%(refname) %(objectname)')" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = "$n" ] \
   && pass "the settings it wrote are not taken as managed: the same capture changes nothing" || fail "the settings it wrote are not taken as managed: the same capture changes nothing" "$(cat "$T/out")"
 set_live NSGlobalDomain KeyRepeat 6
 recapture
-publish_merged
+pub_to merged
 nb=$(git -C "$T/merged.git" for-each-ref --format='%(refname:short)' 'refs/heads/freeze/*' | head -1)
 git -C "$T/merged.git" show "$nb:$SCRIPT_PATH" | sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' >"$T/merged-section"
 [ "$RC" = 0 ] && [ "$(grep -c '^defaults_set' "$T/merged-section")" = 13 ] && grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 6' "$T/merged-section" \
   && [ "$(git -C "$T/merged.git" diff --numstat main "$nb" -- "$SCRIPT_PATH" | cut -f1,2)" = "$(printf '1\t1')" ] \
   && pass "and a changed value rewrites just its own line of the merged section" || fail "and a changed value rewrites just its own line of the merged section" "$(cat "$T/out"; git -C "$T/merged.git" diff main "$nb")"
 
-# fresh_remote NAME: another GitHub, $T/NAME.git, as the seed left it.
-fresh_remote() { rm -rf "$T/$1.git"; git clone -q --bare "$SEED" "$T/$1.git"; }
-# pub_to NAME [option...]: publish to $T/NAME.git.
-pub_to() { local r="$1"; shift; "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/$r.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
 # commit_to NAME BRANCH MESSAGE COMMAND: a commit on BRANCH (made from main
 # when it is new) of what COMMAND changes, pushed to $T/NAME.git, as a person would.
 commit_to() {
