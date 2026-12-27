@@ -227,7 +227,7 @@ section "the scan fails only on a port that answers undeclared"
 scan_that=$(cd "$dir" && uv run --quiet python -c '
 import yaml
 play = next(p for p in yaml.safe_load(open("site.yml")) if "scan" in p.get("tags", []))
-task = next(t for t in play["tasks"] if "ansible.builtin.assert" in t)
+task = next(t for t in play["tasks"] if t.get("name") == "Fail when a port answers that isn'"'"'t declared")
 print(task["ansible.builtin.assert"]["that"])')
 scan() { (cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.assert -a "that='$scan_that'" -e "{\"open\": $1, \"expected\": $2}" 2>&1); }
 out=$(scan '[6969]' '[80, 443, 6969]') && pass "passes with a declared port closed" || fail "passes with a declared port closed" "$out"
