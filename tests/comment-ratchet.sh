@@ -170,7 +170,7 @@ done
 
 section "same: JavaScript lines that start like a comment"
 git -C "$repo" switch -q main; git -C "$repo" switch -q -c slashbase
-printf 'class A {\n  *items() { return 1; }\n}\nconst t = a\n  * rate;\n/* a */ send();\n/** doc\n * body\n */\nrun();\n' > "$repo/web/gen.js"
+printf 'class A {\n  *items() { return 1; }\n}\nconst t = a\n  * rate;\n/* a */ send();\n/** doc\n * body\n */\nrun();\nconst open = "/*";\nlet x = 1;\nconst tick = `//`;\nlet y = 1;\nconst q = "it'\''s"; // note\nlet z = 1;\n' > "$repo/web/gen.js"
 commit slashbase
 slash_case() {
   local label="$1" from="$2" to="$3" want="$4"
@@ -183,6 +183,10 @@ slash_case "a generator method line that changed fails" '\*items() {' '*other() 
 slash_case "a continuation line starting with * that changed fails" '  \* rate;' '  * rate2;' 1
 slash_case "code after a one-line block comment that changed fails" '/\* a \*/ send();' '/* a */ drop();' 1
 slash_case "a changed doc comment body still passes" ' \* body' ' * other body' 0
+slash_case "code after a /* inside a double-quoted string that changed fails" 'let x = 1;' 'let x = 2;' 1
+slash_case "code after a // inside a template string that changed fails" 'let y = 1;' 'let y = 2;' 1
+slash_case "code after an apostrophe inside a string that changed fails" 'let z = 1;' 'let z = 2;' 1
+slash_case "a changed comment after a string still passes" '// note' '// other note' 0
 
 section "next and audited"
 git -C "$repo" switch -q main

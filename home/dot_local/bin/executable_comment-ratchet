@@ -285,28 +285,37 @@ def code_only(path, source):
 
 
 def slash_code(source):
-    """Code lines of a JavaScript or TypeScript file: // lines and /* */ blocks gone, the code beside a block kept."""
-    out, in_block = [], False
+    """Code lines of a JavaScript or TypeScript file: // comments and /* */ blocks gone, the code beside them kept.
+    A comment marker inside a '', "" or `` string is code. A regex literal holding a quote or a marker isn't read."""
+    out, in_block, quote = [], False, ""
     for raw in source.splitlines():
-        line = raw.strip()
-        kept_text = ""
-        while line:
+        kept, i = [], 0
+        while i < len(raw):
+            c = raw[i]
             if in_block:
-                end = line.find("*/")
+                end = raw.find("*/", i)
                 if end < 0:
-                    line = ""
-                else:
-                    in_block, line = False, line[end + 2:].strip()
-            elif line.startswith("//"):
-                line = ""
-            elif line.startswith("/*"):
-                in_block, line = True, line[2:]
+                    break
+                in_block, i = False, end + 2
+            elif quote:
+                kept.append(raw[i:i + 2] if c == "\\" else c)
+                i += 2 if c == "\\" else 1
+                if c == quote:
+                    quote = ""
+            elif raw.startswith("//", i):
+                break
+            elif raw.startswith("/*", i):
+                in_block, i = True, i + 2
             else:
-                start = line.find("/*")
-                kept_text += line if start < 0 else line[:start]
-                line = "" if start < 0 else line[start:]
-        if kept_text.strip():
-            out.append(kept_text.strip())
+                if c in "'\"`":
+                    quote = c
+                kept.append(c)
+                i += 1
+        if quote != "`":
+            quote = ""
+        text = "".join(kept).strip()
+        if text:
+            out.append(text)
     return out
 
 
