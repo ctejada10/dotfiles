@@ -148,7 +148,7 @@ This covers commit messages, PR bodies, review replies, code comments, docs and 
 ### morwen
 
 - Python 3.14 with uv. The gates are `make lint` (ruff over `src/`, `tests/`, `bridge/`, `runner/` and `shortcuts/`), `uv run pyright` and `make test`, which runs the suite with coverage, then the `bridge/` and `runner/` packages' own tests. Record them as the repo's `.claude/skills/verify/SKILL.md` says.
-- The code acts on real accounts. Each upstream write is an adapter method marked `@write` (`src/morwen/kernel/effects.py`) under `src/morwen/adapters/`: Monarch through `monarch_writes.py`, which only `jobs/money` may import, and Todoist, the vault, the calendar, Trakt, Toggl, Tessie, Home Assistant, GitHub, Pushover, Pushcut and Hermes, among others. The suite fakes every upstream. Never run a job, the scheduler or the server against real data or accounts.
+- The code acts on real accounts. Each upstream write is an adapter method marked `@write` (`src/morwen/kernel/effects.py`) under `src/morwen/adapters/`: Monarch through `monarch_writes.py`, which only `jobs/money` may import, and Todoist, the vault, the calendar, Trakt, Toggl, Tessie, Home Assistant, GitHub, Pushover, Pushcut and Hermes, among others. The wire (`src/morwen/kernel/net.py`) sends each op through its handler in `src/morwen/kernel/upstreams/`, and `src/morwen/jobs/money/` computes what reaches Monarch; the merge wait list holds all of these. The suite fakes every upstream. Never run a job, the scheduler or the server against real data or accounts.
 - Merging to `main` deploys to dor-lomin: the Deploy workflow runs once CI passes on the push to `main`, goes through the server's deploy gate, and checks that `https://dor-lomin.middlearth.io/system/health` reports the new SHA. Squash is the merge method. Rollback is `gh workflow run deploy.yml -f sha=<sha>` with an earlier commit on `main`. Under the merge grant, a merge here is a production deploy, so be strict: merge only when you can say what each hunk changes in production and the rollback above would undo it, and wait for Carlos when the diff touches `src/morwen/adapters/`, `src/morwen/kernel/effects.py`, `config/`, `deploy/`, `docker/` or `scripts/deploy.sh`, the list `merge-wait.json` holds. After merging, watch the Deploy run to the end; if it fails, stop and give Carlos the rollback command without running it.
 - Commit subjects are plain sentences, some with an area prefix such as `journal:`, and no conventional-commit type.
 
@@ -162,7 +162,7 @@ This covers commit messages, PR bodies, review replies, code comments, docs and 
 ### scripts
 
 - Personal automations: one CLI, `scripts`, behind the Raycast commands, Hazel rules and phone widgets in `interfaces/`, in Python 3.14 with uv. Its README covers setup, settings and secrets, and `interfaces/WIDGETS.md` and each widget's CHANGELOG cover widget changes. `uv run pytest` needs no settings, secrets or network. There is no CI. Commits are conventional, as `feat:` and `fix:`.
-- Never change Hazel itself: fix what its rule runs and write Carlos the steps to apply the rule by hand in Hazel. A widget reaches the phone only when Carlos pastes it in.
+- Never change Hazel itself: fix what its rule runs and write Carlos the steps to apply the rule by hand in Hazel. A widget reaches the phone only when Carlos pastes it in. Morwen's `/button` spends a single-use nonce per press, so a 409 means a replay.
 
 ### cad-a11y
 

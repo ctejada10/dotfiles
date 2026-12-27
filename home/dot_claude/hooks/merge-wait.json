@@ -7,7 +7,7 @@
     "cargo.toml", "setup.py", "setup.cfg", "pipfile", "pipfile.lock"
   ],
   "ctejada10/morwen": [
-    "src/morwen/adapters/*", "src/morwen/kernel/effects.py", "config/*", "deploy/*", "docker/*", "scripts/deploy.sh"
+    "src/morwen/adapters/*", "src/morwen/kernel/effects.py", "src/morwen/kernel/upstreams/*", "src/morwen/kernel/net.py", "src/morwen/jobs/money/*", "config/*", "deploy/*", "docker/*", "scripts/deploy.sh"
   ],
   "ctejada10/rivendell": [
     "docker-compose.tpl", "env.json*", "backup*", "config_files/*", "scripts/*", "rivendell.py"

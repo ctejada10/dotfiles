@@ -208,6 +208,12 @@ reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{pat
 mkdir -p "$work/home/agent-drafts/morwen/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/morwen/feature/merge-verdict.txt"
 record suite 0 0 "$head" "$work/home/agent-drafts/morwen/feature/proof"
 check unsafe "morwen's adapters, which write to real accounts" "src/morwen/adapters/todoist.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/kernel/upstreams/monarch.py"}]'
+check unsafe "morwen's upstream handlers, which send the writes" "src/morwen/kernel/upstreams/monarch.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/kernel/net.py"}]'
+check unsafe "morwen's wire, which picks the real or fake upstreams" "src/morwen/kernel/net.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/jobs/money/ledger.py"}]'
+check unsafe "morwen's money jobs, which compute what reaches Monarch" "src/morwen/jobs/money/ledger.py"
 reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/web/app.py"}]'
 check safe "morwen's web app"
 reset; pr '.url = "https://github.com/ctejada10/rivendell/pull/12" | .files = [{path: "docker-compose.tpl"}]'
