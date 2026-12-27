@@ -60,6 +60,8 @@
   isMac = {{ eq $os "darwin" }}
   isServer = {{ eq $role "server" }}
   isAgent = {{ eq $role "agent-mini" }}
+  isHeadless = {{ has $role (list "agent-mini" "server" "ci") }}
+  use1Password = {{ eq $role "laptop" }}
   ci = {{ eq $role "ci" }}
 {{- if eq $os "darwin" }}
   # The laptop's ~/.config links here, so its app configs sync through Dropbox.
