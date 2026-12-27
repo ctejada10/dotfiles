@@ -64,3 +64,16 @@ op_usable() {
 
 say()  { printf '%s: %s\n' "$SCRIPT" "$*"; }
 warn() { printf '%s: %s\n' "$SCRIPT" "$*" >&2; }
+
+# bootout_wait DOMAIN/LABEL: unloads a LaunchAgent and waits until launchd has
+# let go of it. Bootout returns before launchd lets go of a running job, and
+# bootstrap fails while the label is still loaded. launchd kills the job 20
+# seconds after asking it to stop, so 30 seconds is enough.
+bootout_wait() {
+  local tries=0
+  launchctl bootout "$1" 2>/dev/null || true
+  while launchctl print "$1" >/dev/null 2>&1 && [ "$tries" -lt 30 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+}
