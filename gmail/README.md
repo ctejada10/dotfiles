@@ -13,7 +13,8 @@ chezmoi doesn't deploy this folder (`.chezmoiroot` is `home`).
   its labels, forwards and rules. A rule becomes one filter per label.
 - `Engine.gs`: shared by both accounts. Its header lists the entry points:
   `dryRun`, `applyLabels`, `applyFilters`, `backfill`, `router`,
-  `housekeeping`, `installTriggers`, `reviewDigest` and `unsubscribe`.
+  `housekeeping`, `installTriggers`, `reviewDigest`, `applyWeeklyRules` and
+  `unsubscribe`.
 - `Survey.gs`: the read-only backup and sender inventory the redesign started
   from. It is the personal project's `Code.gs`.
 - `appsscript.json`: the manifest. It lists every scope explicitly, because
@@ -74,22 +75,50 @@ template. To add a field, add its reference here and to the item.
 3. Run `dryRun` and read `dryrun-<account>.json` in the Drive folder Gmail
    Redesign.
 4. Run `applyLabels`, then `applyFilters`. `applyFilters` first backs up the
-   current filters to `filters-before-apply-*.json`, then replaces them all.
+   current filters to `filters-before-apply-*.json`, then replaces them all and
+   adds the weekly review's back.
 5. Run `backfill` only for a new rule, and repeat it until it reports DONE. It
    only adds labels, and it skips Notify and `_fwd/*`, so old mail is never
    forwarded.
 
 ## The weekly review
 
-On Sunday mornings, a scheduled Claude task reviews both accounts. It
-looks for mail that no rule caught but that Carlos archived, deleted or left in
-the inbox, and for rules that may have misfired. It puts its proposals in one
-Todoist task and changes nothing. When a proposed sender belongs to a
-1Password list, the task names the field.
+On Sunday mornings, a scheduled Claude task reviews both accounts and adds the
+rules that are missing, by itself. It looks for mail that no rule caught but
+that Carlos archived, deleted or left in the inbox, and for rules that misfired.
 
-The task can only reach the personal account, so at 6 AM the work project's
+It can't create a filter itself, so it asks each account's project to:
+
+1. The task writes one file per account to the Drive folder Weekly Gmail rules,
+   inside Gmail Redesign: `weekly-<account>-<yyyy-mm-dd>.json`, with the rules
+   to `add` and the ids to `remove`. The format is in `Engine.gs`, above
+   `RD_WEEKLY`. No file is ever changed, so the folder is the history. To undo
+   a week, delete its file.
+2. Within the hour, `applyWeeklyRules()` creates or removes the filters.
+3. What was added, removed or refused goes in `weekly-result-<account>.json` in
+   Gmail Redesign. The next review reads it.
+
+A rule from the review can only name senders and subject phrases, then file,
+archive or delete. The project refuses any that:
+
+- names a bank, a health provider, a client, family or Carlos himself. Those
+  lists are `protect` in each account's `CONFIG`.
+- names an address at a mail provider such as Gmail or iCloud, or anyone Carlos
+  has ever written to.
+- would delete mail that is starred or that another rule files (`keepLabels`),
+  going by the last year.
+- would archive or delete mail that notifies.
+- forwards, uses a hidden label, or comes in a file of more than 40.
+
+These rules are only for mail from now on, and they stay out of this repo, since
+they name whoever writes to Carlos. When a rule here is the one that's wrong,
+the review leaves a Todoist task with the change to make.
+
+The task can only reach the personal account. So at 6 AM the work project's
 `reviewDigest()` mails the personal account the same evidence about the work
-account, as JSON. That evidence is what no rule caught, plus what rules
-archived or deleted. The personal rule `review-data` files it under the hidden
-label `_review`, and the mail goes to Trash after 35 days. An account sends a
-digest only when its `CONFIG.reviewTo` is set.
+account, as JSON: what no rule caught, what rules archived or deleted, and what
+the last week's file did. The personal rule `review-data` files it under the
+hidden label `_review`, and the mail goes to Trash after 35 days. The work
+project reads its file from the same folder, which the personal project shares
+with it to read. An account sends a digest only when its `CONFIG.reviewTo` is
+set.
