@@ -73,6 +73,8 @@ while IFS= read -r file; do
   if cp "$file" "$fonts/"; then count=$((count + 1)); else failed=$((failed + 1)); fi
 done <<< "$found"
 if [ "$failed" -gt 0 ]; then
+  # The files that did copy would read as this version and pass for the family.
+  find "$fonts" -maxdepth 1 -iname 'MonoLisa*' -exec rm -f {} +
   warn "couldn't copy $failed of $((count + failed)) MonoLisa files; the next apply tries again"
   exit 0
 fi

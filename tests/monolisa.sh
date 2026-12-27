@@ -38,10 +38,17 @@ if [ -n "${FAIL_BOLD:-}" ]; then
 fi
 exec /bin/cp "$@"
 STUB
+# Spotlight reads every installed file as this version, as it does a font a
+# failed copy left behind.
+version=$(sed -n "s/^version='\(.*\)'$/\1/p" "$script")
+cat > "$SANDBOX/bin/mdls" <<STUB
+#!/bin/sh
+echo "Version $version"
+STUB
 # With a brew on PATH the script's library doesn't put Homebrew's own bin, and
 # any real op in it, ahead of the stand-in.
 printf '#!/bin/sh\nexit 0\n' > "$SANDBOX/bin/brew"
-chmod +x "$SANDBOX/bin/op" "$SANDBOX/bin/cp" "$SANDBOX/bin/brew"
+chmod +x "$SANDBOX/bin/op" "$SANDBOX/bin/cp" "$SANDBOX/bin/brew" "$SANDBOX/bin/mdls"
 marker="$H/.local/state/dotfiles/fonts/monolisa.version"
 run() { HOME="$H" XDG_STATE_HOME="$H/.local/state" PATH="$SANDBOX/bin:/usr/bin:/bin:/usr/sbin:/sbin" bash "$script" </dev/null 2>&1; }
 
@@ -50,6 +57,8 @@ out=$(FAIL_BOLD=1 run)
 [ ! -e "$marker" ] && pass "writes no version marker, so the next apply tries again" \
   || fail "writes no version marker, so the next apply tries again" "marker says $(cat "$marker"); $out"
 grep -q "couldn't copy" <<< "$out" && pass "and says so" || fail "and says so" "$out"
+ls "$H"/Library/Fonts/MonoLisa* >/dev/null 2>&1 && fail "leaves no half-installed family" "$(ls "$H/Library/Fonts")" \
+  || pass "leaves no half-installed family, which a later apply would take for the right version"
 
 section "the retry"
 out=$(run)
