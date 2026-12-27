@@ -5,7 +5,8 @@
 # --no-deps: Galaxy is the only place ansible-galaxy looks for a dependency,
 # so every collection the playbook needs is listed here, community.crypto
 # included for devsec.hardening's ssh role. devsec.hardening also declares
-# community.mysql, which only its MySQL role uses and the playbook never runs.
+# community.mysql, and its MySQL role calls ansible.mysql modules; the
+# playbook never runs that role, so neither is listed.
 # devsec.hardening's 11.0.0 tag reports 10.6.0: its galaxy.yml version is
 # written only when the release is published to Galaxy.
 collections:
