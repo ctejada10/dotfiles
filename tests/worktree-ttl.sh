@@ -1433,7 +1433,8 @@ for sig in PROF KILL TERM HUP; do
       bad "watchdog killed by $sig left the call running"
       kill -KILL "$call" 2>/dev/null
     else
-      chk "watchdog killed by $sig stops the call and fails" "[ \"\$(cat '$T/call.rc')\" = 1 ]"
+      chk "watchdog killed by $sig stops the call and says so" \
+        "[ \"\$(cat '$T/call.rc')\" = 1 ] && [ \"\$(cat '$T/call.err')\" = 'perl lost its watchdog' ]"
     fi
   else
     bad "could not send $sig to the watchdog"

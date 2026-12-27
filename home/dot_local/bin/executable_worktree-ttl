@@ -962,9 +962,11 @@ timed() {
         if [ "$limit" -gt 0 ] && read -r -t "$limit" rc && [[ $rc = "exit "* ]]; then
           exit "${rc#exit }"
         fi
-        kill -0 "$dog" 2>/dev/null || lost=1
-        if kill "$pid" 2>/dev/null && ! read -r -t 1 rc; then
+        kill "$pid" 2>/dev/null
+        if ! read -r -t 1 rc; then
           kill -9 "$pid" 2>/dev/null
+          # No status even after the KILL: the watchdog is gone.
+          read -r -t 1 rc || lost=1
         fi
       else
         # No PID in time: the watchdog's trap stops the call.
