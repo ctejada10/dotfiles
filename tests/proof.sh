@@ -22,7 +22,7 @@ index="$work/home/agent-drafts/repo/fix/proof/index.tsv"
 
 section "recording"
 expect_exit 2 "no proof yet: check fails" proof check
-expect_exit 0 "a passing run exits 0" proof run suite -- sh -c 'echo 3 passed'
+expect_exit 0 "a passing run exits 0" proof run suite -- sh -c 'echo $((1+2)) passed'
 [ -f "$index" ] && pass "writes the index under agent-drafts/<repo>/<branch>/proof" || fail "writes the index" "$index"
 head=$(git -C "$work/repo" rev-parse HEAD)
 grep -q "$head" "$index" && pass "records the full head SHA" || fail "records the full head SHA"
