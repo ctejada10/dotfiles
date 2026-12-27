@@ -22,6 +22,26 @@ while IFS= read -r key; do
     fail "the retired key ${key: -12} carries a valid-before date" "$line"
   fi
 done <<< "$retired"
+
+# The rendered line's options, with a throwaway key in place of the retired
+# one (whose private half is gone), run through ssh-keygen: a signature made
+# before the date verifies, one made after it doesn't. 20261030Z is the date
+# in keys.yaml; change the two verify times with it.
+key=$(head -n 1 <<< "$retired")
+line=$(grep -F "$key" <<< "$out" | head -n 1)
+principal=${line%% *}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/allowed-signers.XXXXXX") || { fail "a temp folder for the verify check"; summary; exit 1; }
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/k" -C throwaway
+printf 'a commit\n' > "$tmp/data"
+ssh-keygen -q -Y sign -f "$tmp/k" -n git "$tmp/data" 2>/dev/null
+printf '%s\n' "${line/"$key"/$(cut -d' ' -f1,2 "$tmp/k.pub")}" > "$tmp/signers"
+verify() { ssh-keygen -Y verify -f "$tmp/signers" -I "$principal" -n git -s "$tmp/data.sig" -Overify-time="$1" < "$tmp/data" >/dev/null 2>&1; }
+if verify 20261029Z && ! verify 20261031Z; then
+  pass "ssh-keygen accepts a signature before valid-before and rejects one after it"
+else
+  fail "ssh-keygen accepts a signature before valid-before and rejects one after it" "$line"
+fi
+rm -rf "$tmp"
 rm -rf "$SANDBOX"
 
 summary
