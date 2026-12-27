@@ -438,6 +438,11 @@ expect allowed feature 'gh pr create --draft=true --title "unbalanced'
 expect blocked feature 'gh pr create --draft --draft=false --fill'
 expect blocked feature 'gh pr create -d --draft=0 --fill'
 expect allowed feature 'gh pr create --draft=false --draft --fill'
+expect blocked feature 'gh pr create --draft -d=false --fill'
+expect blocked feature 'gh pr create -d -d=0 --fill'
+expect blocked feature 'gh pr create --draft -d=false --title "unbalanced'
+expect allowed feature 'gh pr create -d=true --fill'
+expect allowed feature 'gh pr create -d=false -d --fill'
 expect blocked feature 'gh pr create --draft --draft=false --title "unbalanced'
 
 section "no AI credit in commits"

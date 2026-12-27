@@ -1395,12 +1395,12 @@ def check_git(words, cwd, env=None, blind=False):
 
 
 def last_draft(words):
-    """Whether gh pr create opens a draft: gh keeps the last -d, --draft or
-    --draft=<bool> it is given, so an earlier --draft is undone by a later
-    --draft=false."""
-    flags = [w for w in words if w in ("-d", "--draft") or w.startswith("--draft=")]
+    """Whether gh pr create opens a draft: gh keeps the last -d, --draft,
+    -d=<bool> or --draft=<bool> it is given, so an earlier --draft is undone
+    by a later --draft=false."""
+    flags = [w for w in words if w in ("-d", "--draft") or w.startswith(("--draft=", "-d="))]
     return bool(flags) and (flags[-1] in ("-d", "--draft")
-                            or re.fullmatch(r"--draft=(?i:true|t|1)", flags[-1]) is not None)
+                            or re.fullmatch(r"(?:--draft|-d)=(?i:true|t|1)", flags[-1]) is not None)
 
 
 def check_gh(words, cwd, blind=False):
