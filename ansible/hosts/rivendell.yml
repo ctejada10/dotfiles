@@ -5,19 +5,18 @@
 # answers differs from this.
 public_ports:
   - { port: 32400, proto: tcp, comment: plex }
-  # Plex's compose file publishes UDP 32400 too. Whether Plex stays public is
-  # still to decide; until then it is declared as it is.
-  - { port: 32400, proto: udp, comment: plex }
 # Open to the home network only. Rivendell isn't on it.
 lan_ports: []
 # Rules to delete from UFW, matched as they were added: nothing listens on
 # 548 or 636, and 80 and 443 closed when the Cloudflare Tunnel replaced SWAG
 # (ctejada10/rivendell#84): the tunnel dials out, so the web reaches nothing here.
+# Plex needs only TCP on 32400.
 ufw_remove:
   - { port: "548" }
   - { port: "636" }
   - { port: "80", proto: tcp }
   - { port: "443", proto: tcp }
+  - { port: "32400", proto: udp }
 
 docker: true
 # Off until Rivendell's compose file publishes Plex on an explicit 0.0.0.0, or
