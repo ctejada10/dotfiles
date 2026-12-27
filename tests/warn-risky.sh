@@ -41,6 +41,8 @@ expect warns "git gc && git push -f origin x" "force-push"
 section "everything else is quiet"
 expect quiet "git status"
 expect quiet "make test"
+expect quiet "uv run pytest tests/test_api.py"
+expect quiet "uv run pytest -k widget"
 printf 'not json' | bash "$hook" > "$work/out" 2>&1
 rc=$?
 [ "$rc" = 0 ] && [ ! -s "$work/out" ] && pass "quiet: input that isn't JSON" || fail "quiet: input that isn't JSON" "exit $rc: $(cat "$work/out")"

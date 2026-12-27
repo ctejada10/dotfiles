@@ -214,6 +214,10 @@ reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{pat
 check unsafe "morwen's wire, which picks the real or fake upstreams" "src/morwen/kernel/net.py"
 reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/jobs/money/ledger.py"}]'
 check unsafe "morwen's money jobs, which compute what reaches Monarch" "src/morwen/jobs/money/ledger.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/jobs/button/tasks.py"}]'
+check unsafe "morwen's other jobs, which send writes through ctx.do" "src/morwen/jobs/button/tasks.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/kernel/ctx.py"}]'
+check unsafe "morwen's ctx, which hands jobs their writes" "src/morwen/kernel/ctx.py"
 reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/web/app.py"}]'
 check safe "morwen's web app"
 reset; pr '.url = "https://github.com/ctejada10/rivendell/pull/12" | .files = [{path: "docker-compose.tpl"}]'
