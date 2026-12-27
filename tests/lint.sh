@@ -42,7 +42,8 @@ for file in "$REPO"/tests/*.sh "$REPO"/.githooks/pre-commit \
             "$REPO"/home/dot_local/bin/executable_worktree-ttl \
             "$REPO"/home/dot_local/bin/executable_repo-snapshots \
             "$REPO"/home/dot_local/share/dotfiles/hermes/storage-watch.sh \
-            "$REPO"/home/dot_local/bin/executable_personal-backup; do
+            "$REPO"/home/dot_local/bin/executable_personal-backup \
+            "$REPO"/ansible/install-collections.sh; do
   name="${file#"$REPO"/}"
   if out=$(shellcheck -S warning -x "$file" 2>&1); then pass "$name"; else fail "$name" "$out"; fi
 done
