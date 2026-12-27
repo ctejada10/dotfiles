@@ -1198,6 +1198,23 @@ def from_origin(sub, args, directory):
     return all(s in upstream for s in sources)
 
 
+def short_no_verify(args):
+    """Whether git commit -n, which is --no-verify, is in these args, also in a
+    cluster such as -anm or -nm"msg", up to an option that takes the rest of
+    the word as its value. A bare -m, -F, -c, -C or -t takes the next word as
+    its value, so that word is no cluster."""
+    value = False
+    for arg in args:
+        if value:
+            value = False
+        elif re.match(r"-[A-Za-z]", arg):
+            head, option, tail = (re.split(r"([mFcCtSu])", arg[1:], maxsplit=1) + ["", ""])[:3]
+            if "n" in head:
+                return True
+            value = option in tuple("mFcCt") and tail == ""
+    return False
+
+
 def check_git(words, cwd, env=None, blind=False):
     """Check one git command. env holds the GIT_ variables set for it; blind
     means xargs or find runs it, with words not known here."""
@@ -1288,10 +1305,7 @@ def check_git(words, cwd, env=None, blind=False):
         block("`git stash`: its stack is shared by every worktree of the repo. Commit work in progress on your branch.")
     if sub == "branch" and ("-D" in args or ("--delete" in args and ("--force" in args or "-f" in args))):
         block("`git branch -D` deletes unmerged work. Leave the branch, or ask in the PR.")
-    # git commit -n is --no-verify, also in a cluster such as -anm, up to an
-    # option that takes the rest of the word as its value.
-    skips_checks = "--no-verify" in args or (sub == "commit" and any(
-        "n" in re.split(r"[mFcCtSu]", a[1:], maxsplit=1)[0] for a in args if re.fullmatch(r"-[A-Za-z]+", a)))
+    skips_checks = "--no-verify" in args or (sub == "commit" and short_no_verify(args))
     if sub in ("commit", "push") and skips_checks:
         block(f"`git {sub} --no-verify` skips the repo's own checks. Fix what they report instead.")
     if sub == "push" and (any(a in ("--delete", "-d") for a in args) or any(r.startswith(":") for r in args if not r.startswith("-"))):
