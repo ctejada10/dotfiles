@@ -60,6 +60,8 @@ section "what a run changes or prints"
 expect 0 "a command that edits a tracked file still exits 0" proof run fmt -- sh -c "echo edited >> '$work/repo/a.txt'"
 expect 2 "but its run is not proof of the commit it started on" proof check
 out=$(proof check 2>&1); grep -q uncommitted <<< "$out" && pass "and says why" || fail "and says why" "$out"
+log=$(find "$work/home/agent-drafts/repo/fix/proof" -name '*-fmt.log' | sort | tail -1)
+grep -qx '# dirty: 1' "$log" && pass "its log header says the tree was dirtied too" || fail "its log header says the tree was dirtied too" "$(head -6 "$log")"
 git -C "$work/repo" checkout -q a.txt
 expect 0 "rerunning it on the unchanged tree" proof run fmt -- true
 expect 0 "passes the check again" proof check

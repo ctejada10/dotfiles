@@ -134,6 +134,7 @@ def cmd_run(args):
     folder = where()
     os.makedirs(folder, exist_ok=True)
     sha, was_dirty = git("rev-parse", "HEAD"), dirty()
+    started_dirty = was_dirty
     name = next_name(folder, label, ".log")
     started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     with open(os.path.join(folder, name), "w", encoding="utf-8") as log:
@@ -158,6 +159,13 @@ def cmd_run(args):
         print("proof: HEAD moved while it ran, so the record counts for neither commit.", file=sys.stderr)
         code = code or 1
         was_dirty = "1"
+    if was_dirty != started_dirty:
+        # The header was written before the command ran; the index says it, so the log does too.
+        path = os.path.join(folder, name)
+        with open(path, encoding="utf-8", errors="replace") as log:
+            text = log.read()
+        with open(path, "w", encoding="utf-8") as log:
+            log.write(text.replace(f"# dirty: {started_dirty}\n", f"# dirty: {was_dirty}\n", 1))
     append(folder, {"time": started, "sha": sha, "dirty": was_dirty, "exit": code, "kind": "run",
                     "label": label, "file": name, "command": " ".join(command)})
     print(f"proof: recorded `{label}` (exit {code}) on {sha[:12]} in {os.path.join(folder, name)}", file=sys.stderr)
