@@ -1150,7 +1150,10 @@ updates it, and it stops without touching `~/.hermes` if the version differs
 from `hermes.version` in `home/.chezmoidata/hermes.yaml`. It backs up
 `config.yaml`, `.env` and the skills once, then sets only the keys in
 `home/dot_local/share/dotfiles/hermes/config.json.tmpl` that differ, and
-restarts the gateway only if something changed. Those keys now win over the
+restarts the gateway only if something changed. Two of those keys keep the chat
+quiet: `platforms.telegram.gateway_restart_notification` is false, so a restart
+sends no text, and `display.platforms.webhook.suppress_warning_notifications`
+is true, so a webhook run's warnings stay in the logs. Those keys now win over the
 commands above, and `command_allowlist` holds only what tilde puts there, so an
 "Always" you tap in Telegram is removed on the next apply and reported. It
 also keeps [the storage job](#the-storage-job)'s script in `~/.hermes/scripts`
@@ -1187,8 +1190,20 @@ network after a reboot until someone unlocks it.
 - **`rivendell.enabled`, off:** two webhook routes from Rivendell's
   `hermes-relay`, both signed with the same secret. On `rivendell` it sends
   Carlos's alerts: failed backups, services down or up, and Erestor's run
-  summaries and failures. Hermes runs each with the `rivendell-events` skill
-  and delivers it on Telegram. On `rivendell-state` it sends a snapshot of
+  summaries and failures. The relay writes each alert out in full in `message`,
+  and the route is `deliver_only`: Hermes prints `{message}` and the event's
+  ref on Telegram with no agent run, so a Codex usage limit can't turn an
+  alert into a chain of error texts. It names no skill (one on a
+  `deliver_only` route is still applied) and no `mirror_to_session` (it would
+  put the alert into the chat as if Carlos had written it). The
+  `rivendell-events` skill answers his replies, which arrive with the alert
+  quoted, and his questions. Deploy Rivendell's relay change that writes
+  `message` in full and retries with a fresh request id
+  (`ctejada10/rivendell`, branch `quieter-hermes-relay`) before an apply
+  turns this route on or makes it `deliver_only`: Hermes keeps a failed
+  `deliver_only` delivery's `X-Request-ID` and drops a retry with the same
+  id, and the older relay's alerts carry neither the full text nor a fresh id.
+  On `rivendell-state` it sends a snapshot of
   everything else (the latest record of each other event type, and whether
   each service is up) every few minutes. That route has no skill or delivery:
   its script, `~/.hermes/scripts/rivendell-state.py`, stores the snapshot in
@@ -1231,10 +1246,9 @@ network after a reboot until someone unlocks it.
   carries Carlos's replies to Morwen's messages to `event_reply`.
 
   Hermes gives a route with no `toolsets` every enabled MCP server, so each
-  route that starts an agent run names its own. `rivendell` has `clarify`,
-  `vision`, `web` and the `todoist`, `monarch`, `trello` and `beeper` servers,
-  what it had before Morwen's servers existed, and `hurin` has the same plus
-  `hurin_read` and `hurin_act`. A new MCP server reaches them only when added
+  route that starts an agent run names its own. `hurin` has `clarify`,
+  `vision`, `web`, the `todoist`, `monarch`, `trello` and `beeper` servers, and
+  `hurin_read` and `hurin_act`; `rivendell` only delivers, so it has none. A new MCP server reaches them only when added
   to that list in `config.json.tmpl`, and with Morwen on the template fails
   on an agent route that names none. The Telegram chat still holds Morwen's
   servers, as Morwen's design expects.
@@ -1466,8 +1480,8 @@ once, check `hermes cron doctor` and delete the canary.
    send while the mini restarts are kept; and no progress messages, so the
    chat is mostly answers and approvals. The tools list shows browser,
    image_gen and computer_use disabled.
-6. Message Bree "hello". The gateway also posts "Gateway online" whenever it
-   starts.
+6. Message Bree "hello". The gateway posts nothing when it starts, since the
+   apply sets `platforms.telegram.gateway_restart_notification` to false.
 
 ### Beeper and approvals
 
@@ -1889,9 +1903,17 @@ sends to Telegram, when free space is under 50 GiB, or the per-user temp
 folder (`getconf DARWIN_USER_TEMP_DIR`) or `~/agent-drafts` is over 20 GiB,
 naming each with its size. A step that failed is a line in the same message
 that names the step; what the tool said is only in the log. A new condition,
-a different failed step included, goes at once and the same ones at most once
-in 24 hours. A message counts as sent once it is recorded, just before it
-prints; when it can't be recorded, as on a full disk, it says it may repeat.
+a failed step included, goes at once, and so does one that cleared and came
+back. One already sent goes again only when it got worse (a folder 5 GiB past
+the size last sent, free space 10 GiB below the value last sent or under
+20 GiB from above it) or after 7 days, and daily while free space is under
+20 GiB or a measurement fails. A record with no size to compare, as the
+version before sizes were kept wrote, counts as worse. What was sent is kept
+only for the conditions that still hold. A message counts as sent once it is
+recorded, just before it prints; when it can't be recorded, as on a full
+disk, it says it may repeat. One real run goes at a time: one that starts
+while another is going, as when you ask for a run during the cron run, logs
+`SKIP` and prints nothing.
 The script exits 0 unless it can't run
 at all, which Hermes reports as a failed job. The job deletes nothing on the
 Mac: what to delete is yours to decide. It logs to
