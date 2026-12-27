@@ -1,0 +1,15 @@
+# The same collections as requirements.yml, from their release tags on GitHub,
+# for when Galaxy is down (install-collections.sh). Keep the versions in step:
+# tests/ansible.sh fails when they differ. devsec.hardening's tag still says
+# 10.6.0 in its galaxy.yml, because devsec bumps that only in the Galaxy build;
+# its files match Galaxy's 11.0.0.
+collections:
+  - name: https://github.com/dev-sec/ansible-collection-hardening.git
+    type: git
+    version: "11.0.0"
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: "13.5.0"
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: "2.2.2"

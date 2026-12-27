@@ -21,6 +21,21 @@ else
   exit 1
 fi
 
+# install-collections.sh falls back to requirements-github.yml when Galaxy is
+# down, so both files must pin the same version of each collection.
+section "the GitHub fallback pins what Galaxy does"
+pins=$(cd "$dir" && uv run --quiet python -c '
+import yaml
+galaxy = yaml.safe_load(open("requirements.yml"))["collections"]
+github = yaml.safe_load(open("requirements-github.yml"))["collections"]
+same = len(galaxy) == len(github) and all(
+    g["name"].split(".")[-1] in h["name"] and g["version"] == h["version"]
+    for g, h in zip(galaxy, github))
+print("same" if same else f"galaxy {galaxy} github {github}")
+' 2>&1)
+[ "$pins" = same ] && pass "requirements-github.yml pins requirements.yml's versions" \
+  || fail "requirements-github.yml pins requirements.yml's versions" "$pins"
+
 section "playbooks parse"
 for book in site.yml cloud-init.yml bootstrap.yml; do
   if out=$(ap --syntax-check "$book" -e target=all 2>&1); then pass "$book"; else fail "$book" "$out"; fi
