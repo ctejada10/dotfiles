@@ -220,7 +220,8 @@ record suite 0 0 "$head" "$work/home/agent-drafts/rivendell/feature/proof"
 # Rivendell's services, images, volumes, server paths, secrets and sign-in.
 for path in compose.yaml stacks/plex/compose.yaml stacks/edge/compose.yaml stacks/plex/secrets.op.env \
             rivendell.env warden/warden.py stacks/plex/erestor/Dockerfile stacks/edge/traefik/dynamic/routes.yaml \
-            renovate.json5 scripts/deploy.sh backup/excludes.txt; do
+            renovate.json5 scripts/deploy.sh backup/excludes.txt tests/check-secrets.sh \
+            stacks/plex/custom-cont-init.d/50-fix-codec-perms.sh; do
   reset; pr ".url = \"https://github.com/ctejada10/rivendell/pull/12\" | .files = [{path: \"$path\"}]"
   check unsafe "rivendell: $path" "$path"
 done

@@ -13,7 +13,7 @@
   ],
   "ctejada10/rivendell": [
     "compose.yaml", "stacks/*/compose.yaml", "rivendell.env", "*.op.env", "warden/*", "Dockerfile",
-    "stacks/edge/traefik/*", "renovate.json5", "backup*", "scripts/*"
+    "stacks/edge/traefik/*", "stacks/plex/custom-cont-init.d/*", "renovate.json5", "backup*", "scripts/*"
   ],
   "ctejada10/dotfiles": [
     "home/dot_claude/hooks/*", "home/dot_claude/routing.md", "home/dot_claude/claude-rules.md",
