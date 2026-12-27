@@ -10,7 +10,7 @@ cd "$(dirname "$0")" || exit 1
 for try in 1 2 3; do
   [ "$try" = 1 ] || sleep "${GALAXY_RETRY_DELAY:-10}"
   uv run --locked ansible-galaxy collection install -r requirements.yml && exit 0
-  rm -rf collections
+  rm -rf collections || exit 1
 done
 
 echo "install-collections: Galaxy failed three times, installing from GitHub" >&2
