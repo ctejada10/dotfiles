@@ -10,7 +10,8 @@
     "src/morwen/adapters/*", "src/morwen/kernel/effects.py", "src/morwen/kernel/upstreams/*", "src/morwen/kernel/net.py", "src/morwen/kernel/ctx.py", "src/morwen/jobs/*", "config/*", "deploy/*", "docker/*", "scripts/deploy.sh"
   ],
   "ctejada10/rivendell": [
-    "docker-compose.tpl", "env.json*", "backup*", "config_files/*", "scripts/*", "rivendell.py"
+    "compose.yaml", "stacks/*/compose.yaml", "rivendell.env", "*.op.env", "warden/*", "Dockerfile",
+    "stacks/edge/traefik/*", "stacks/plex/custom-cont-init.d/*", "renovate.json5", "backup*", "scripts/*"
   ],
   "ctejada10/dotfiles": [
     "home/dot_claude/hooks/*", "home/dot_claude/routing.md", "home/dot_claude/claude-rules.md",

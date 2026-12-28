@@ -25,10 +25,12 @@ case "$cmd" in
   *"git gc"*|*"git repack"*|*"git prune"*)
     warn "git gc/repack/prune rewrites the object store. Never in a repo under ~/Library/CloudStorage/Dropbox, where one object store has already been destroyed; the clones in ~/src aren't there." ;;
 esac
-case "$cmd" in
-  *"push --force"*|*"push -f "*)
-    warn "force-push. Check what you are overwriting on the remote first." ;;
-esac
+# A trailing space, so a -f that ends the command is a word too; the -f has to
+# come before the next separator, or an rm -f after a push would count.
+push_f='push[[:space:]]([^;&|[:cntrl:]]*[[:space:]])?-f[[:space:]]'
+if [[ "$cmd " == *"push --force"* || "$cmd " =~ $push_f ]]; then
+  warn "force-push. Check what you are overwriting on the remote first."
+fi
 case "$cmd" in
   *armenelos*)
     case "$cmd" in

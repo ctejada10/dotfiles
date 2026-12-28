@@ -82,9 +82,10 @@ shows what an apply would change: keep its output with
 ### rivendell
 
 - `proof run suite -- make test`, then `proof run lint -- make lint`.
-- The compose template: `proof run template -- uv run pytest --no-cov tests/test_compose_template.py`.
-- The CLI renders only on the server with a decrypted `env.json`, so a change to what it renders can't be
-  proven here: name it as not proven, and the merge waits for Carlos.
+- The compose files: `proof run compose -- make check-compose`, which needs Docker, and
+  `proof run stacks -- uv run pytest tests/test_stacks.py`. There is no coverage plugin, so never add `--no-cov`.
+- The stack runs only on the server, so what a change does to the running containers can't be proven here:
+  name it as not proven, and the merge waits for Carlos when it changes images, services, volumes or secrets.
 
 ### scripts
 
