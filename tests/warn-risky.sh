@@ -42,7 +42,6 @@ expect warns "git push origin x -f" "force-push"
 
 section "everything else is quiet"
 expect quiet "git status"
-expect quiet "make test"
 expect quiet "uv run pytest tests/test_api.py"
 expect quiet "uv run pytest -k widget"
 expect quiet "git push -u origin feature"

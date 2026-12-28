@@ -109,7 +109,6 @@ if [ -s "$key_file" ]; then
   [ -n "$CHANGED" ] && rm -f "$marker"
 fi
 
-[ -d "$folder" ] && chmod 700 "$folder"
 [ -f "$key_file" ] && chmod 600 "$key_file"
 [ -f "$plist" ] || exit 0
 if [ ! -s "$key_file" ]; then

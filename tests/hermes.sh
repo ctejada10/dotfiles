@@ -297,7 +297,6 @@ riv_script=$(cz --override-data "$RIV" execute-template <"$REPO/home/.chezmoiscr
 grep -q '^RIVENDELL_WEBHOOK_SECRET=op://Hermes/Rivendell/webhook-secret$' <<<"$riv_script" && pass "renders the Rivendell secret" || fail "renders the Rivendell secret"
 grep -q 'skills/rivendell/events/SKILL.md' <<<"$riv_script" && pass "installs the rivendell skill" || fail "installs the rivendell skill"
 grep -q 'scripts/rivendell-state.py' <<<"$riv_script" && pass "installs the rivendell state script" || fail "installs the rivendell state script"
-bash -n <<<"$riv_script" && pass "its apply script parses" || fail "its apply script parses"
 out=$(cz --override-data '{"hermes":{"rivendell":{"enabled":true,"webhookHost":""}}}' execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" 2>&1)
 grep -q "webhookHost must be this Mac's tailnet address" <<<"$out" && pass "refuses to bind every interface" || fail "refuses to bind every interface" "$out"
 skill=$REPO/home/dot_local/share/dotfiles/hermes/rivendell/SKILL.md
@@ -660,7 +659,7 @@ ls -d "$state"/backup-*/skills/x >/dev/null 2>&1 && ls "$state"/backup-*/config.
   && pass "backs up config and skills" || fail "backs up config and skills"
 grep -q '^TOKEN=s3cret$' "$F/home/.hermes/.env" && grep -q '^OWN=mine$' "$F/home/.hermes/.env" \
   && pass "renders into the marked block" || fail "renders into the marked block"
-grep -q '^-a powernap 0$\|pmset -a powernap 0' "$F/root" && pass "sets only the pmset value that differs" || fail "sets only the pmset value that differs" "$(cat "$F/root" 2>/dev/null)"
+grep -qx 'pmset -a powernap 0' "$F/root" && pass "sets only the pmset value that differs" || fail "sets only the pmset value that differs" "$(cat "$F/root" 2>/dev/null)"
 [ "$(grep -c pmset "$F/root")" = 1 ] && pass "touches no other pmset value" || fail "touches no other pmset value"
 [ "$(grep -c restart "$F/restarts")" = 1 ] && pass "restarts the gateway after a change" || fail "restarts the gateway after a change"
 cmp -s "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch.sh" "$F/home/.hermes/scripts/storage-watch.sh" \

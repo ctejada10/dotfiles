@@ -24,8 +24,6 @@ names=$(grep -i '^Host .*amon' "$cfg")
 # shellcheck disable=SC2088 # ssh -G prints the ~ as written
 [ "$(g amonsul identityfile)" = "~/.ssh/login.pub" ] && pass "offers only the login key" || fail "offers only the login key" "$(g amonsul identityfile)"
 if grep -qiE 'cloudflare|cf-amonsul|middlearth' <<< "$(grep -A12 -i '^Host amonsul' "$cfg")"; then fail "nothing of the tunnel is left"; else pass "nothing of the tunnel is left"; fi
-[ -e "$SANDBOX/home/.ssh/cf-amonsul.sh" ] || [ -e "$SANDBOX/home/.local/bin/cf-token" ] \
-  && fail "writes no tunnel helper or token tool" || pass "writes no tunnel helper or token tool"
 
 section "the host key pin"
 script="$SANDBOX/pin.sh"

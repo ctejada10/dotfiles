@@ -57,7 +57,7 @@ run >/dev/null 2>&1
 [ "$(cat "$H/.ssh/config.local")" = "$before" ] && pass "a second run changes nothing" || fail "a second run changes nothing"
 printf '192.0.2.11\n' > "$answer"
 run >/dev/null 2>&1
-grep -qx 1 < <(grep -c '^# >>> tilde' "$H/.ssh/config.local") && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
+[ "$(grep -c '^# >>> tilde' "$H/.ssh/config.local")" = 1 ] && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
   && pass "a new IP replaces the block, not adds one" || fail "a new IP replaces the block, not adds one" "$(cat "$H/.ssh/config.local")"
 printf 'not an address; rm -rf /\n' > "$answer"
 out=$(run 2>&1)
@@ -66,6 +66,7 @@ grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
 printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/bin/op"
 out=$(run 2>&1); status=$?
 [ "$status" = 0 ] && grep -qxF '  HostName 192.0.2.11' "$H/.ssh/config.local" \
+  && grep -q "1Password's CLI isn't available" <<< "$out" \
   && pass "without 1Password it warns and leaves the file" || fail "without 1Password it warns and leaves the file" "$status $out"
 
 section "an end marker that was edited away"

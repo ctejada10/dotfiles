@@ -15,12 +15,6 @@ git init -q -b main "$repo"
 commit() { git -C "$repo" add -A && git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m "$1"; }
 cr() { (cd "$repo" && /usr/bin/python3 -B "$script" "$@"); }
 
-expect() {
-  local want="$1" label="$2" got; shift 2
-  "$@" >/dev/null 2>&1; got=$?
-  [ "$got" = "$want" ] && pass "$label" || fail "$label" "exit $got, wanted $want"
-}
-
 mkdir -p "$repo/src" "$repo/vendor/lib" "$repo/web"
 cat > "$repo/src/app.py" <<'EOF'
 #!/usr/bin/env python3
@@ -96,27 +90,26 @@ git -C "$repo" rm -q -f src/today.sh src/other.sh
 edit() { local new; new=$(sed "$1" "$2") && printf '%s\n' "$new" > "$2"; }
 
 section "the ratchet"
-expect 1 "check needs a baseline" cr check
-expect 0 "baseline --init writes one" cr baseline --init
-expect 1 "baseline --init won't overwrite it" cr baseline --init
-expect 0 "check passes at the baseline" cr check
+expect_exit 1 "check needs a baseline" cr check
+expect_exit 0 "baseline --init writes one" cr baseline --init
+expect_exit 1 "baseline --init won't overwrite it" cr baseline --init
+expect_exit 0 "check passes at the baseline" cr check
 printf '# Retry three times.\n' >> "$repo/src/job.sh"
-expect 1 "a new comment in a counted file fails" cr check
+expect_exit 1 "a new comment in a counted file fails" cr check
 out=$(cr check 2>&1); grep -q 'src/job.sh: 3 comments, baseline 2' <<< "$out" && pass "and names the file and counts" || fail "and names the file and counts" "$out"
 git -C "$repo" checkout -q src/job.sh
 printf 'x = 1  # set x\n' > "$repo/src/new.py"; git -C "$repo" add src/new.py
-expect 1 "a comment in a file the baseline doesn't name fails" cr check
+expect_exit 1 "a comment in a file the baseline doesn't name fails" cr check
 git -C "$repo" rm -q -f src/new.py
 edit '/Loop over the items/d' "$repo/src/app.py"
-expect 0 "fewer comments pass" cr check
+expect_exit 0 "fewer comments pass" cr check
 grep -q 'under their baseline' < <(cr check) && pass "and it says to lock that in" || fail "and it says to lock that in"
-expect 0 "baseline lowers the count" cr baseline
+expect_exit 0 "baseline lowers the count" cr baseline
 grep -q '"src/app.py": 2' "$repo/.comment-baseline.json" && pass "to today's count" || fail "to today's count" "$(cat "$repo/.comment-baseline.json")"
 git -C "$repo" checkout -q src/app.py
-expect 0 "baseline never raises a count back" cr baseline
+expect_exit 0 "baseline never raises a count back" cr baseline
 grep -q '"src/app.py": 2' "$repo/.comment-baseline.json" && pass "so the total only goes down" || fail "so the total only goes down"
-expect 1 "and check then fails on the comment that came back" cr check
-git -C "$repo" checkout -q .comment-baseline.json 2>/dev/null || true
+expect_exit 1 "and check then fails on the comment that came back" cr check
 
 section "excludes"
 printf '{"files": {}, "exclude": ["web/*"]}\n' > "$repo/.comment-baseline.json"
@@ -154,9 +147,9 @@ git -C "$repo" switch -q -c audit
 edit '/simplified for now/d; s/  # print it//' "$repo/src/app.py"
 edit '/Run the job/d' "$repo/src/job.sh"
 commit audit
-expect 0 "deleting comments only passes" cr same main
+expect_exit 0 "deleting comments only passes" cr same main
 printf 'echo extra\n' >> "$repo/src/job.sh"; commit code
-expect 1 "a code change fails" cr same main
+expect_exit 1 "a code change fails" cr same main
 out=$(cr same main 2>&1); grep -q 'src/job.sh: its code changed' <<< "$out" && pass "and names the file" || fail "and names the file" "$out"
 
 section "same: files the ratchet does not count"
@@ -164,7 +157,7 @@ git -C "$repo" switch -q main
 for file in config.json src/App.swift src/tool; do
   git -C "$repo" switch -q main; git -C "$repo" switch -q -c "uncounted-${file//\//-}"
   printf 'changed\n' > "$repo/$file"; commit "$file"
-  expect 1 "a change to $file fails" cr same main
+  expect_exit 1 "a change to $file fails" cr same main
   out=$(cr same main 2>&1); grep -q "$file: its code changed" <<< "$out" && pass "and names it" || fail "and names it" "$out"
 done
 
@@ -176,7 +169,7 @@ slash_case() {
   local label="$1" from="$2" to="$3" want="$4"
   git -C "$repo" switch -q slashbase; git -C "$repo" switch -q -c "slash-case"
   edit "s|$from|$to|" "$repo/web/gen.js"; commit slash-case
-  expect "$want" "$label" cr same slashbase
+  expect_exit "$want" "$label" cr same slashbase
   git -C "$repo" switch -q slashbase; git -C "$repo" branch -q -D slash-case
 }
 slash_case "a generator method line that changed fails" '\*items() {' '*other() {' 1
@@ -203,7 +196,7 @@ cr audited "$second" >/dev/null
 cr baseline >/dev/null && grep -q '"audited"' "$repo/.comment-baseline.json" && pass "baseline keeps the audited list" || fail "baseline keeps the audited list"
 
 section "usage"
-expect 2 "no subcommand" cr
-expect 1 "diff with no base" cr diff
+expect_exit 2 "no subcommand" cr
+expect_exit 1 "diff with no base" cr diff
 
 summary

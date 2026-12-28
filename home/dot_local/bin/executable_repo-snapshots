@@ -82,7 +82,6 @@ while [ $# -gt 0 ]; do
     --root) shift; ROOT=${1:-} ;;
     --dest) shift; DEST=${1:-} ;;
     --keep) shift; KEEP=${1:-} ;;
-    --keep=*) KEEP=${1#*=} ;;
     -h | --help) usage; exit 0 ;;
     *) printf '%s: unknown option: %s\n' "$PROG" "$1" >&2; usage >&2; exit 2 ;;
   esac

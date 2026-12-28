@@ -30,7 +30,6 @@ import shutil
 import subprocess
 import sys
 
-TAIL = 12
 HEADER_LINES = 6
 FIELDS = ("time", "sha", "dirty", "exit", "kind", "label", "file", "command")
 
@@ -102,9 +101,7 @@ def problems(rows, sha):
     mine = [r for r in rows if r["sha"] == sha]
     if not mine:
         return [f"No proof was recorded on {sha[:12]}. Run the change's checks with `proof run`."]
-    latest = {}
-    for row in mine:
-        latest[row["label"]] = row
+    latest = {r["label"]: r for r in mine}
     found = []
     for label, row in latest.items():
         if row["dirty"] != "0":
@@ -114,7 +111,7 @@ def problems(rows, sha):
     return found
 
 
-def tail(path, lines=TAIL):
+def tail(path, lines):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             body = [line.rstrip("\n") for line in f]
@@ -221,9 +218,7 @@ def cmd_summary(_args):
     folder, sha, rows = head_rows()
     if not rows:
         sys.exit(f"proof: no proof on {sha[:12]} yet")
-    latest = {}
-    for row in rows:
-        latest[row["label"]] = row
+    latest = {r["label"]: r for r in rows}
     print(f"Recorded by `proof` on {sha[:12]}; the logs are in `{folder}`.")
     print()
     for label, row in latest.items():

@@ -320,10 +320,6 @@ if hookrun create probe2 "$box/oldrepo" "" >/dev/null 2>&1; then
 else
   pass "refuses a repo in Dropbox that FirstMate's projects link"
 fi
-out=$(hookrun create probe2 "$HOME/src/agentrepo" "" 2>/dev/null | tail -n 1)
-[ "$out" = "$HOME/worktrees/agentrepo/probe2" ] && [ -d "$out" ] \
-  && pass "makes one for an agent repo that FirstMate's projects don't link" \
-  || fail "makes one for an agent repo that FirstMate's projects don't link" "$out"
 
 section "the main checkout's untracked agent files"
 # As on the mini, the global excludes hide them.

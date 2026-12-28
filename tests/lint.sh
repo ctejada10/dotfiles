@@ -62,7 +62,6 @@ section "the shared rules file"
 rules="$REPO/home/dot_codex/AGENTS.md"
 if [ -f "$rules" ]; then
   pass "exists"
-  grep -n $'\xe2\x80\x94' "$rules" >/dev/null && fail "has no em dashes" "$(grep -n $'\xe2\x80\x94' "$rules")" || pass "has no em dashes"
   grep -n '<!--' "$rules" >/dev/null && fail "has no HTML comments" || pass "has no HTML comments"
   odd=$(LC_ALL=C grep -n '[^ -~]' "$rules" || true)
   [ -z "$odd" ] && pass "is plain ASCII: no en dashes or invisible characters" || fail "is plain ASCII: no en dashes or invisible characters" "$odd"
@@ -83,7 +82,6 @@ fi
 # limits, since an @ outside backticks would be read as another import.
 section "Claude Code's rules file"
 cc="$REPO/home/dot_claude/claude-rules.md"
-grep -n $'\xe2\x80\x94' "$cc" >/dev/null && fail "has no em dashes" "$(grep -n $'\xe2\x80\x94' "$cc")" || pass "has no em dashes"
 odd=$(LC_ALL=C grep -n '[^ -~]' "$cc" || true)
 [ -z "$odd" ] && pass "is plain ASCII" || fail "is plain ASCII" "$odd"
 stray=$(sed 's/`[^`]*`//g' "$cc" | grep -n '@' || true)

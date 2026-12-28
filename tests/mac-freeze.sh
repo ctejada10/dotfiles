@@ -16,7 +16,7 @@ SETTINGS_TMPL="$REPO/home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl"
 
 section "the starter allowlist"
 data=$(sandbox ci >/dev/null 2>&1 && cz data --format json; cleanup_sandbox)
-python3 -I -c '
+out=$(python3 -I -c '
 import json, sys
 f = json.loads(sys.argv[1])["freeze"]
 doms, hosts, ign = f["domains"], f["host_domains"], f["ignore"]
@@ -34,10 +34,9 @@ bad += ["sandboxed or root domain: " + d for d in doms if d in no]
 if not {"com.apple.dock persistent-apps", "com.apple.spaces app-bindings"} <= set(ign): bad.append("the other writers are not in ignore")
 if not f["hosts"]: bad.append("no expected hosts")
 print("\n".join(bad)); sys.exit(1 if bad else 0)
-' "$data" >"${TMPDIR:-/tmp}/mf-config.$$" 2>&1 \
+' "$data" 2>&1) \
   && pass "holds only Apple user-facing domains, none sandboxed or already reached through a variable" \
-  || fail "holds only Apple user-facing domains, none sandboxed or already reached through a variable" "$(cat "${TMPDIR:-/tmp}/mf-config.$$")"
-rm -f "${TMPDIR:-/tmp}/mf-config.$$"
+  || fail "holds only Apple user-facing domains, none sandboxed or already reached through a variable" "$out"
 # A domain the settings script names through a shell variable is root or
 # already managed: none may be on the list.
 vars=$(grep -oE '^[a-z_]+=(/Library/Preferences/)?com\.apple\.[A-Za-z.]+' "$SETTINGS_TMPL" | sed -E 's/^[a-z_]+=//; s#.*/##')
@@ -396,7 +395,11 @@ echo '[]' >"$T/gh-prlist.json"
 OPEN_PR='[{"number":7,"headRefName":"freeze/frodo-box-2026-12-19","isCrossRepository":false,"headRepositoryOwner":{"login":"o"},"url":"https://github.com/o/dotfiles/pull/7"}]'
 
 CLONE="$HOME/Library/Caches/mac-freeze/clone"
-publish() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/remote.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+# fresh_remote NAME: another GitHub, $T/NAME.git, as the seed left it.
+fresh_remote() { rm -rf "$T/$1.git"; git clone -q --bare "$SEED" "$T/$1.git"; }
+# pub_to NAME [option...]: publish to $T/NAME.git.
+pub_to() { local r="$1"; shift; "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/$r.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
+publish() { pub_to remote "$@"; }
 refs() { git -C "$T/remote.git" for-each-ref --format='%(refname) %(objectname)'; }
 messages() { [ -f "$T/hermes.args" ] && wc -l <"$T/hermes.args" | tr -d ' ' || echo 0; }
 calls() { if [ -f "$T/gh.log" ]; then grep -c "^$1" "$T/gh.log" || true; else echo 0; fi; }
@@ -461,8 +464,7 @@ $(cat "$T/hermes.msgs")"
 
 section "publish: the settings section and the Brewfile block"
 git -C "$T/remote.git" show "$BRANCH:$SCRIPT_PATH" >"$T/script.tmpl"
-want_section='# mac-freeze begin laptop
-defaults_set NSGlobalDomain DocsFolder string "$HOME/Documents"
+want_section='defaults_set NSGlobalDomain DocsFolder string "$HOME/Documents"
 defaults_set NSGlobalDomain KeyRepeat int 2
 defaults_set NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled bool false
 defaults_set NSGlobalDomain com.apple.trackpad.scaling float 1.5
@@ -476,9 +478,9 @@ defaults_set com.apple.menuextra.clock ShowDate int 0
 defaults_set_host com.apple.screensaver idleTime int 600
 defaults_set com.example.Allowed Theme string dark'
 got_section=$(grep -vE '^\{\{|^# mac-freeze (begin|end)' "$T/script.tmpl" | sed -n '/^defaults_set NSGlobalDomain DocsFolder/,/^defaults_set com.example.Allowed/p')
-[ "$got_section" = "$(sed 1d <<< "$want_section")" ] \
+[ "$got_section" = "$want_section" ] \
   && pass "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" \
-  || fail "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" "$(diff <(sed 1d <<< "$want_section") <(echo "$got_section"))"
+  || fail "one section for the role: sorted defaults_set and defaults_set_host lines, values quoted, the home path as \$HOME" "$(diff <(echo "$want_section") <(echo "$got_section"))"
 [ "$(grep -c '^# mac-freeze begin laptop' "$T/script.tmpl")" = 1 ] && [ "$(grep -c '^# mac-freeze end laptop' "$T/script.tmpl")" = 1 ] \
   && awk '/^# mac-freeze end laptop/ {e=NR} /^restart_touched$/ {r=NR} END {exit !(e && r && e < r)}' "$T/script.tmpl" \
   && pass "sitting before restart_touched and the summary, so its settings are counted and restart what they change" \
@@ -640,30 +642,25 @@ shown=$(git -C "$T/remote.git" show "$branch:$SCRIPT_PATH" "$branch:Brewfile" 2>
 cp "$T/fresh.json" "$J"
 
 section "publish: after its PR is merged"
-git clone -q --bare "$SEED" "$T/merged.git"
+fresh_remote merged
 echo '[]' >"$T/gh-prlist.json"
-publish_merged() { "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/merged.git" --repo o/dotfiles >"$T/out" 2>&1; RC=$?; }
-publish_merged
+pub_to merged
 git -C "$T/merged.git" update-ref refs/heads/main "refs/heads/$BRANCH"
 git -C "$T/merged.git" update-ref -d "refs/heads/$BRANCH"
 git -C "$T/merged.git" for-each-ref --format='%(refname) %(objectname)' >"$T/refs.before"
 n=$(messages)
-publish_merged
+pub_to merged
 [ "$RC" = 0 ] && [ "$(git -C "$T/merged.git" for-each-ref --format='%(refname) %(objectname)')" = "$(cat "$T/refs.before")" ] && [ "$(messages)" = "$n" ] \
   && pass "the settings it wrote are not taken as managed: the same capture changes nothing" || fail "the settings it wrote are not taken as managed: the same capture changes nothing" "$(cat "$T/out")"
 set_live NSGlobalDomain KeyRepeat 6
 recapture
-publish_merged
+pub_to merged
 nb=$(git -C "$T/merged.git" for-each-ref --format='%(refname:short)' 'refs/heads/freeze/*' | head -1)
 git -C "$T/merged.git" show "$nb:$SCRIPT_PATH" | sed -n '/^# mac-freeze begin laptop/,/^# mac-freeze end laptop/p' >"$T/merged-section"
 [ "$RC" = 0 ] && [ "$(grep -c '^defaults_set' "$T/merged-section")" = 13 ] && grep -qx 'defaults_set NSGlobalDomain KeyRepeat int 6' "$T/merged-section" \
   && [ "$(git -C "$T/merged.git" diff --numstat main "$nb" -- "$SCRIPT_PATH" | cut -f1,2)" = "$(printf '1\t1')" ] \
   && pass "and a changed value rewrites just its own line of the merged section" || fail "and a changed value rewrites just its own line of the merged section" "$(cat "$T/out"; git -C "$T/merged.git" diff main "$nb")"
 
-# fresh_remote NAME: another GitHub, $T/NAME.git, as the seed left it.
-fresh_remote() { rm -rf "$T/$1.git"; git clone -q --bare "$SEED" "$T/$1.git"; }
-# pub_to NAME [option...]: publish to $T/NAME.git.
-pub_to() { local r="$1"; shift; "$PY" -B "$JOB" publish --dest "$DEST" --remote "$T/$r.git" --repo o/dotfiles "$@" >"$T/out" 2>&1; RC=$?; }
 # commit_to NAME BRANCH MESSAGE COMMAND: a commit on BRANCH (made from main
 # when it is new) of what COMMAND changes, pushed to $T/NAME.git, as a person would.
 commit_to() {

@@ -44,13 +44,6 @@ Host {{ . }}{{ if ne $mac.address . }} {{ $mac.address }}{{ end }}
   AddKeysToAgent yes
   ServerAliveInterval 30
   ServerAliveCountMax 3
-{{-     else }}
-
-Host {{ $name }}
-  HostName {{ $mac.address }}
-  User {{ $mac.user }}
-  IdentityFile ~/.ssh/login.pub
-  IdentitiesOnly yes
 {{-     end }}
 {{-   end }}
 
