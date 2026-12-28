@@ -82,7 +82,7 @@ uv run bandit -r .                                # Security scan
 uv run pytest --cov=app --cov-report=term-missing # Test coverage
 ```
 
-In hurin, rivendell and media-organizer, coverage is set in pytest's `addopts`, so a run of a subset of the tests needs `--no-cov` (for example `uv run pytest --no-cov tests/test_foo.py`). Without it the run fails on coverage even when every test passes.
+In hurin and media-organizer, coverage is set in pytest's `addopts`, so a run of a subset of the tests needs `--no-cov` (for example `uv run pytest --no-cov tests/test_foo.py`). Without it the run fails on coverage even when every test passes.
 
 ## Review Output Format
 

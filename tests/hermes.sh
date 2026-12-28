@@ -404,8 +404,8 @@ grep -q 'skills/morwen/events/SKILL.md' <<<"$mor_script" && pass "installs the m
 bash -n <<<"$mor_script" && pass "its apply script parses" || fail "its apply script parses"
 mskill=$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md
 grep -q '^name: morwen-events$' "$mskill" && pass "the skill is morwen-events" || fail "the skill is morwen-events"
-grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3, 4 or 5,' "$mskill" \
-  && pass "the skill replies through event_reply and takes contract versions 2, 3, 4 and 5" || fail "the skill replies through event_reply and takes contract versions 2, 3, 4 and 5"
+grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3, 4, 5 or 6,' "$mskill" \
+  && pass "the skill replies through event_reply and takes contract versions 2 to 6" || fail "the skill replies through event_reply and takes contract versions 2 to 6"
 grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
   && fail "the morwen skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$mskill")" \
   || pass "the morwen skill names Carlos, never he or his"
@@ -514,6 +514,16 @@ out=$(post <<<"$older")
 big=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"x"*300000}]}))')
 out=$(post <<<"$big"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "drops a snapshot over 256 KiB" || fail "drops a snapshot over 256 KiB" "$code: $out"
+wide=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"\u20ac"*100000}]}, ensure_ascii=False))')
+out=$(post <<<"$wide"); code=$?
+[ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "counts the 256 KiB in bytes, not characters" || fail "counts the 256 KiB in bytes, not characters" "$code: $out"
+emoji=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:30:00Z","records":[{"message":"\U0001F600"*50000}]}, ensure_ascii=False))')
+out=$(post <<<"$emoji"); code=$?
+size=$(wc -c <"$statefile" | tr -d ' ')
+[ "$code" = 0 ] && grep -q '09:30:00Z' "$statefile" && [ "$size" -le 262144 ] && pass "a snapshot under 256 KiB stays under it on disk" || fail "a snapshot under 256 KiB stays under it on disk" "$code: $size bytes"
+before=$(cksum <"$statefile")
+out=$(post <<<'{"generated_at":"2026-11-21T10:00:00Z","records":[{"message":"\ud800"}]}'); code=$?
+[ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && [ "$before" = "$(cksum <"$statefile")" ] && [ -s "$S/err" ] && pass "drops text no UTF-8 file can hold, keeps the last snapshot" || fail "drops text no UTF-8 file can hold, keeps the last snapshot" "$code: $out: $(cat "$S/err")"
 deep=$(python3 -c 'print("[" * 100000)')
 out=$(post <<<"$deep"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && pass "drops JSON nested too deep, still [SILENT]" || fail "drops JSON nested too deep, still [SILENT]" "$code: $out"
