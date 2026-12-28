@@ -345,6 +345,18 @@
       changed_when: false
       check_mode: false
 
+    # A name that doesn't resolve makes nmap scan nothing and exit 0, which
+    # would leave no open ports to object to.
+    - name: Fail when nmap scanned no host
+      ansible.builtin.assert:
+        that: item.stdout is search('(?m)^# Nmap done .* -- [1-9][0-9]* IP address')
+        fail_msg: "nmap scanned no host for {{ item.item }}, so none of its ports were checked. Does its address resolve?"
+        quiet: true
+      loop: "{{ scans.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item is not skipped
+
     # A declared port can be closed, as 443 is before the server's proxy runs.
     - name: Fail when a port answers that isn't declared
       ansible.builtin.assert:

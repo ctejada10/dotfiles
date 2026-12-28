@@ -529,6 +529,13 @@ for role in "${roles[@]}"; do
                 grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
     *)             grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
   esac
+  # The mini imports AGENTS.md instead of carrying the rule; the rest carry it themselves.
+  if [ "$role" != agent-mini ]; then
+    grep -qiE 'attribution.*unless|unless.*(repo|file).*(says|asks)' <<< "$out" \
+      && fail "$role lets no repo file ask for an attribution trailer" "$(grep -iE 'attribution|Co-Authored' <<< "$out")" \
+      || pass "$role lets no repo file ask for an attribution trailer"
+    grep -qi 'Co-Authored-By' <<< "$out" && pass "$role forbids a Co-Authored-By trailer" || fail "$role forbids a Co-Authored-By trailer"
+  fi
 done
 
 section "the mini's Git config"

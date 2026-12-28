@@ -43,17 +43,18 @@ KEYSTROKE = (
     "using {control down, option down, command down}"
 )
 
-Run = Callable[[Sequence[str]], str]
+Run = Callable[[Sequence[str]], str | None]
 
 
-def run(args: Sequence[str]) -> str:
-    """A command's output, or "" when it fails or is missing."""
+def run(args: Sequence[str]) -> str | None:
+    """A command's output, or None when it fails, times out or is missing."""
     try:
-        return subprocess.run(  # noqa: S603
+        done = subprocess.run(  # noqa: S603
             list(args), capture_output=True, text=True, timeout=15, check=False
-        ).stdout
+        )
     except OSError, subprocess.TimeoutExpired:
-        return ""
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 Press = Callable[[], str]
@@ -96,16 +97,17 @@ def save_state(state: State, path: Path = STATE) -> None:
     temp.replace(path)
 
 
-def is_recording(read: Run = run) -> bool:
-    """Whether `takku status` lists a meeting being recorded. Processing ones start
-    with another word."""
-    return any(
-        line.startswith("recording") for line in read([TAKKU, "status"]).splitlines()
-    )
+def is_recording(read: Run = run) -> bool | None:
+    """Whether `takku status` lists a meeting being recorded, or None when it can't be
+    read. Processing ones start with another word."""
+    status = read([TAKKU, "status"])
+    if status is None:
+        return None
+    return any(line.startswith("recording") for line in status.splitlines())
 
 
 def takku_running(read: Run = run) -> bool:
-    return bool(read(["/usr/bin/pgrep", "-x", "Takku"]).strip())
+    return bool((read(["/usr/bin/pgrep", "-x", "Takku"]) or "").strip())
 
 
 def load_signal(path: Path = SIGNAL) -> ModuleType:
@@ -172,6 +174,12 @@ def main(
             save_state(state, state_path)
         return 0
     recording = is_recording(read)
+    if recording is None:
+        print("takku-auto: couldn't read Takku's status; doing nothing this run")
+        state.on, state.off = (state.on + 1, 0) if meeting else (0, state.off + 1)
+        if not dry:
+            save_state(state, state_path)
+        return 0
     move = decide(state, meeting, recording, now())
     print(
         f"takku-auto: meeting={meeting} recording={recording} "

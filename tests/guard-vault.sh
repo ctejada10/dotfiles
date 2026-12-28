@@ -10,7 +10,8 @@ set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
 hook="$REPO/home/dot_claude/hooks/executable_guard-vault.py"
-home="$(cd "$(mktemp -d)" && pwd -P)"
+home="$(mktemp -d)" || exit 1
+home="$(cd "$home" && pwd -P)"
 trap 'rm -rf "$home"' EXIT
 vault="$home/Documents/armenelos"
 # The vault and hurin are Git repos, as the real ones are.

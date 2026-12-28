@@ -52,7 +52,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 PY=/usr/bin/python3
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mac-freeze.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/mac-freeze.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 mkdir -p "$T/bin" "$T/fixture/host" "$T/src/.chezmoidata" "$T/src/.chezmoiscripts" "$T/src/.chezmoitemplates" "$T/tmp"
 export HOME="$T/home" TMPDIR="$T/tmp"
@@ -958,6 +959,15 @@ bad = ["100.101.102.103", "smb to 192.168.1.20 now", "box.tail1a2b.ts.net", "htt
 passed = [v for v in bad if m.accept("Foo", v, words)[1] is None]
 print(*passed); sys.exit(1 if passed else 0)' >"$T/filters" 2>&1 \
   && pass "an IPv4 address or a tailnet name is dropped" || fail "an IPv4 address or a tailnet name is dropped" "$(cat "$T/filters")"
+job_py 'text = "{{ if eq .role \"laptop\" }}\ndefaults_set a k string x\n{{ else if .isMac }}\ndefaults_set b k string y\n{{ else }}\ndefaults_set c k string z\n{{ end }}\n"
+bad = []
+for role, want in (("laptop", {"a": True, "b": False, "c": False}), ("agent-mini", {"a": False, "b": True, "c": False})):
+    got = {e["domain"]: e["active"] for e in m.settings_lines(text, role, "/h")}
+    if got != want:
+        bad.append("%s: %r, wanted %r" % (role, got, want))
+print("\n".join(bad)); sys.exit(1 if bad else 0)' >"$T/filters" 2>&1 \
+  && pass "an else if branch is active only where the earlier branches are not" \
+  || fail "an else if branch is active only where the earlier branches are not" "$(cat "$T/filters")"
 job_py 'script = "a\n\n" + m.markers(m.SETTINGS_BEGIN, "laptop") + "\n" + m.markers(m.SETTINGS_BEGIN, "agent-mini") + "\nrestart_touched\n"
 s = {"domain": "com.apple.dock", "key": "autohide", "type": "bool", "value": True, "host": False}
 full = m.set_settings_section(script, "laptop", m.settings_block("laptop", [s]))

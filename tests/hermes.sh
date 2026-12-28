@@ -525,10 +525,19 @@ done
 section "hermes-health counts gateways"
 H=$(mktemp -d "${TMPDIR:-/tmp}/hermes-health.XXXXXX")
 mkdir -p "$H/.local/bin"
-cz execute-template <"$REPO/home/dot_local/bin/executable_hermes-health.tmpl" >"$H/health"
+# The script puts $HOME/.local/bin first on its PATH and Tailscale at a fixed
+# path, so every tool it calls beyond the shell's own is a stand-in here: none
+# reaches 1Password, the keychain, a webhook or this Mac's launchd.
+cz execute-template <"$REPO/home/dot_local/bin/executable_hermes-health.tmpl" | sed "s|^tailscale=.*|tailscale=$H/.local/bin/tailscale|" >"$H/health"
 printf '#!/bin/bash\necho "Hermes Agent v0.22.5"\n' >"$H/.local/bin/hermes"
 printf '#!/bin/bash\ncut -d" " -f1 "%s/procs"\n' "$H" >"$H/.local/bin/pgrep"
 printf '#!/bin/bash\nawk -v p="$4" '"'"'$1==p {print $2}'"'"' "%s/procs"\n' "$H" >"$H/.local/bin/ps"
+for tool in launchctl defaults tailscale curl; do
+  printf '#!/bin/bash\necho %s >>"%s/stub-calls"\n' "$tool" "$H" >"$H/.local/bin/$tool"
+done
+printf '#!/bin/bash\necho "FileVault is Off."\n' >"$H/.local/bin/fdesetup"
+printf '#!/bin/bash\nexit 44\n' >"$H/.local/bin/security"
+printf '#!/bin/bash\necho called >>"%s/op-called"\n' "$H" >"$H/.local/bin/op"
 chmod +x "$H/.local/bin/"*
 # launchd starts a wrapper, which starts Hermes's launcher, which starts the gateway.
 printf '10 1\n11 10\n12 11\n' >"$H/procs"
@@ -537,12 +546,11 @@ grep -q 'ok    one gateway service' <<<"$out" && pass "a wrapper chain is one ga
 printf '10 1\n11 10\n12 11\n20 1\n21 20\n' >"$H/procs"
 out=$(HOME=$H bash "$H/health" 2>&1)
 grep -q 'FAIL  2 gateway services' <<<"$out" && pass "two chains are two gateways" || fail "two chains are two gateways" "$out"
-printf '#!/bin/bash\nexit 44\n' >"$H/.local/bin/security"
-printf '#!/bin/bash\necho called >>"%s/op-called"\n' "$H" >"$H/.local/bin/op"
-chmod +x "$H/.local/bin/"*
 out=$(HOME=$H bash "$H/health" 2>&1)
 grep -q "FAIL  1Password's token is in the login keychain" <<<"$out" && pass "names a missing keychain token" || fail "names a missing keychain token" "$out"
 [ -e "$H/op-called" ] && fail "and never runs op without it, which would ask to add an account" || pass "and never runs op without it, which would ask to add an account"
+grep -qx launchctl "$H/stub-calls" && grep -qx defaults "$H/stub-calls" && grep -qx tailscale "$H/stub-calls" \
+  && pass "launchctl, defaults and Tailscale were the stand-ins, not this Mac's" || fail "launchctl, defaults and Tailscale were the stand-ins, not this Mac's" "$(cat "$H/stub-calls" 2>&1)"
 rm -rf "$H"
 
 section "the apply script"

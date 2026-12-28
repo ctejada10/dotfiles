@@ -29,23 +29,29 @@
       no_log: true
 
     # The playbook's own floor for a sudo password. The OS role's passwdqc
-    # only warns when root sets one, as chpasswd does here.
-    - name: Refuse a mismatch, or a password below the playbook's floor
-      ansible.builtin.assert:
-        that:
-          - first_entry.user_input == second_entry.user_input
-          - first_entry.user_input | length <= 40
-          - (first_entry.user_input | length >= 12 and classes | int >= 3) or (first_entry.user_input | length >= 8 and classes | int == 4)
-        fail_msg: >-
-          The two didn't match, or the password breaks the rule in the prompt.
-          Nothing changed; run the playbook again.
-        quiet: true
+    # only warns when root sets one, as chpasswd does here. no_log hides a
+    # task's whole result, message included, so only the verdict is computed
+    # under it and the refusal is a separate task.
+    - name: Check the two entries against the playbook's floor
+      ansible.builtin.set_fact:
+        password_ok: >-
+          {{ first_entry.user_input == second_entry.user_input
+             and first_entry.user_input | length <= 40
+             and ((first_entry.user_input | length >= 12 and classes | int >= 3)
+                  or (first_entry.user_input | length >= 8 and classes | int == 4)) }}
       vars:
         classes: >-
           {{ [first_entry.user_input is search('[a-z]'), first_entry.user_input is search('[A-Z]'),
               first_entry.user_input is search('[0-9]'), first_entry.user_input is search('[^a-zA-Z0-9]')]
              | select | list | length }}
       no_log: true
+
+    - name: Refuse a mismatch, or a password below the playbook's floor
+      ansible.builtin.fail:
+        msg: >-
+          The two didn't match, or the password breaks the rule in the prompt.
+          Nothing changed; run the playbook again.
+      when: not password_ok | bool
 
     - name: Set it
       ansible.builtin.command: chpasswd

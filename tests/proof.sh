@@ -56,6 +56,20 @@ expect 127 "a command that doesn't exist" proof run missing -- /nonexistent/comm
 expect 2 "fails the check" proof check
 expect 0 "rerun it with a real command" proof run missing -- true
 
+section "what a run changes or prints"
+expect 0 "a command that edits a tracked file still exits 0" proof run fmt -- sh -c "echo edited >> '$work/repo/a.txt'"
+expect 2 "but its run is not proof of the commit it started on" proof check
+out=$(proof check 2>&1); grep -q uncommitted <<< "$out" && pass "and says why" || fail "and says why" "$out"
+log=$(find "$work/home/agent-drafts/repo/fix/proof" -name '*-fmt.log' | sort | tail -1)
+grep -qx '# dirty: 1' "$log" && pass "its log header says the tree was dirtied too" || fail "its log header says the tree was dirtied too" "$(head -6 "$log")"
+git -C "$work/repo" checkout -q a.txt
+expect 0 "rerunning it on the unchanged tree" proof run fmt -- true
+expect 0 "passes the check again" proof check
+expect 0 "a command whose output has lines starting with '# '" proof run tap -- sh -c 'printf "# tests %s\n# fail %s\n" 3 1'
+out=$(proof summary); grep -qF '# fail 1' <<< "$out" && pass "summary keeps them" || fail "summary keeps them" "$out"
+grep -q '# label:' <<< "$out" && fail "but not the log's own header" "$out" || pass "but not the log's own header"
+grep -q '# exit:' <<< "$out" && fail "or its exit trailer" "$out" || pass "or its exit trailer"
+
 section "files"
 printf 'png' > "$work/shot.png"
 expect 0 "keeps a screenshot" proof add home-screen "$work/shot.png" the home page after the fix

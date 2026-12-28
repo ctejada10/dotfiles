@@ -21,7 +21,7 @@ ssh:
   # signatures still verify; validBefore stops them vouching for anything new.
   retiredSigning:
     - public: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDBVuQhsH411/O/wIZ8ARUHtYaRB3mZbrwQUKSbmq7WR"
-      validBefore: ""
+      validBefore: "20261030Z"
   # Phones and tablets that log in to the servers and the mini, each with a key
   # of its own held by its SSH app, Blink Shell. The iPhone's and the iPad's are
   # RSA keys, not Secure Enclave ones; a new device's key is made in the Secure

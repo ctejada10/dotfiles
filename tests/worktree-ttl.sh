@@ -18,7 +18,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 JOB="$REPO/home/dot_local/bin/executable_worktree-ttl"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/worktree-ttl.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/worktree-ttl.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases take read permission away; give it back so the sandbox can go.
 trap 'chmod -R u+rwx -- "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 REALGIT=$(command -v git)
