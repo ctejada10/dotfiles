@@ -109,6 +109,26 @@ expect blocked "find . ~/Documents -not -path './.obsidian/*' -exec cat {} +" "$
 expect blocked "grep -rn '--exclude-dir={.git,.obsidian}' SECRET ~/Documents"
 expect blocked "rg -u -u SECRET ." "$vault"
 expect blocked "rg --unrestricted --unrestricted SECRET ." "$vault"
+# An exclusion leaves out a folder a search walks into, never a file named on
+# the command line.
+expect blocked "grep --exclude-dir=.obsidian -i token ~/Documents/armenelos/.obsidian/plugins/x/data.json"
+expect blocked "rg -g '!.obsidian' token ~/Documents/armenelos/.obsidian/plugins/x/data.json"
+expect blocked "grep -r --exclude-dir=.obsidian token .obsidian" "$vault"
+
+section "wrappers and their options in front of the command"
+expect blocked "timeout 30 grep -r token ~/Documents/armenelos"
+expect blocked "timeout -s KILL 30 grep -r token ~/Documents/armenelos"
+expect blocked "nice -n 5 grep -r token ~/Documents/armenelos"
+expect blocked "sudo -u carlos grep -r token ~/Documents/armenelos"
+expect blocked "env -u X rg --hidden token ~/Documents/armenelos"
+expect allowed "timeout 30 grep -r token ~/src/hurin"
+# The value of a wrapper's option is a path the command reads or runs in.
+expect blocked "env -C ~/Documents/armenelos/.obsidian/plugins/x cat data.json"
+expect blocked "sudo -D ~/Documents/armenelos/.obsidian/plugins/x cat data.json"
+expect blocked "time -o ~/Documents/armenelos/.obsidian/out.txt true"
+expect blocked "env -C ~/Documents/armenelos grep -r token ." "$home/src/hurin"
+expect blocked "sudo -D ~/Documents/armenelos grep -r token ." "$home/src/hurin"
+expect allowed "env -C ~/src/hurin grep -r token ." "$vault"
 
 section "separators inside quotes stay in the pattern"
 expect allowed 'grep -rn "foo|bar" "10 Projects"' "$vault"
@@ -242,6 +262,13 @@ expect allowed 'V="$HOME/Documents/armenelos/10 Projects"; grep -rn SECRET "$V"'
 expect allowed 'cd "$(git rev-parse --show-toplevel)" && grep -rn SECRET .' "$home/src/hurin"
 expect allowed 'cd "$(dirname "$0")" && grep -rn SECRET .' "$home/src/hurin"
 expect allowed 'cd "$(mktemp -d)" && grep -rn SECRET .'
+# A value built from another plain value.
+expect blocked 'd=~/Documents; v=$d/armenelos; grep -r SECRET "$v"' "$home/src/hurin"
+expect blocked 'd="$HOME/Documents"; v="${d}/armenelos"; cat "$v/.obsidian/plugins/x/data.json"' "$home/src/hurin"
+expect allowed 'd=~/src; v=$d/hurin; grep -r SECRET "$v"' "$home/src/hurin"
+# bash keeps what v was set to when d changes afterwards.
+expect blocked 'd=~/Documents; v=$d/armenelos; d=~/src; grep -r SECRET "$v"' "$home/src/hurin"
+expect allowed 'd=~/src; v=$d/hurin; d=~/Documents; grep -r SECRET "$v"' "$home/src/hurin"
 }
 
 
