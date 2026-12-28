@@ -2003,8 +2003,8 @@ it, the licence-friendly route is a private repo pulled as a chezmoi external.
 
 ### What the mini never holds
 
-The personal age key on disk (a [re-seal](setup-servers.md#re-sealing-secrets)
-reads it from 1Password and keeps it in memory), the app-settings blob, a key
+The personal age key on disk (a `personal-backup restore` reads it from
+1Password and keeps it in memory), the app-settings blob, a key
 that can log in to the servers, Ansible (`bash tests/run.sh` in a dotfiles
 worktree puts it in that worktree's `ansible/.venv` to check the playbook's
 syntax, and never runs it against a host), Docker Desktop, the Claude desktop

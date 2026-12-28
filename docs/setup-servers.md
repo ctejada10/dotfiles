@@ -78,14 +78,10 @@ minutes from the laptop, most of it the `nmap` scan.
    prints every key GitHub doesn't take yet, or says it couldn't ask when
    GitHub doesn't answer; its last play lists where each repo stands. Add each to its repo as a read-only deploy
    key (Settings → Deploy keys), then run again: that run clones the checkout
-   at `deploy_repo` and makes the folders its containers write in
-   (`deploy_owned_dirs`). A key taken off GitHub later sends that repo's
+   at `deploy_repo`. A key taken off GitHub later sends that repo's
    fetches back the way they went before, at the next run. A repo moved to
    `deploy_retired_repos` loses its read key, alias and URL rewrite at the
-   next run; delete its deploy key on GitHub by hand. For Húrin, add
-   the age key the run printed to the repo's `.sops.yaml` and
-   [re-seal](#re-sealing-secrets) its secrets. Rivendell and Manwë read
-   1Password and have no sealed secrets.
+   next run; delete its deploy key on GitHub by hand.
 
 Until a first run has finished, the admin user has no password, so a provider
 console can't log in; after it, the console takes the sudo password.
@@ -283,9 +279,6 @@ it, so delete it and take the write bit off for others:
 
 The old tilde's secure-mode timer restarts sshd every minute on taniquetil
 until the run stops it, so a run can stop early as unreachable; run it again.
-Once Rivendell is key-only, Húrin's plex-collection-suggest can't log in to it
-with its password, so its Rivendell step fails until the task *Stop Húrin
-writing into the old checkout* replaces that login.
 
 ## What a run does
 
@@ -299,7 +292,7 @@ writing into the old checkout* replaces that login.
   leaves out ML-KEM. `sshd -T` and the SSH units' state are checked after.
 - UFW, one named rule at a time, never reset. Docker and Tailscale come from
   their own apt repositories, each key checked against the fingerprint in
-  `pins.yml`; chezmoi, sops and age are pinned by checksum.
+  `pins.yml`; chezmoi is pinned by checksum.
 - Unattended upgrades reboot for a new kernel at each server's
   `reboot_time`; Rivendell's containers restart themselves after it, Samba
   included: it's published on the Tailscale address, which tailscale0 may not
@@ -320,9 +313,7 @@ writing into the old checkout* replaces that login.
   disk's own `/tmp` holds at that first reboot stays on the disk under the
   tmpfs, out of sight and never cleared, so empty it of anything large
   before you reboot.
-- A deploy part on the servers that deploy: the `deploy` user, sops, age,
-  and a post-quantum age key made on the server, whose public half the run
-  prints. Where
+- A deploy part on the servers that deploy: the `deploy` user. Where
   the host file sets `deploy_op_token_ref` (Rivendell and taniquetil), also
   1Password's CLI, pinned by checksum, and the service account token that reference names,
   read from 1Password on the laptop. A run therefore asks the laptop's
@@ -362,9 +353,9 @@ repo-scout agents, as on the laptop ([its guide](setup-macs.md#claude-code-on-th
 
 The deploy key that can only ask the gate for a deploy goes in, in this order.
 
-1. Add the age key the run printed to the deploy repo's `.sops.yaml` and
-   [re-seal](#re-sealing-secrets), since the gate decrypts with the server's
-   own key. Rivendell reads 1Password instead, and skips the re-seal: its
+1. Put the deploy's secrets where the server reads them, since none come from
+   GitHub. Morwen's sit on the server in its env file, rendered from its vault
+   by its `deploy/render.sh`. Rivendell reads 1Password: its
    values go in the vault "Rivendell", and a read-only service account,
    `rivendell-deploy`, may read that vault and nothing else. Make it with
    `op service-account create rivendell-deploy --vault Rivendell:read_items`
@@ -373,10 +364,10 @@ The deploy key that can only ask the gate for a deploy goes in, in this order.
    run reads it there, on the laptop, and writes it to
    `/etc/rivendell/op-token`, readable by root and `deploy` only.
 2. Make the new key in 1Password, one per repo:
-   `op item create --category "SSH Key" --title "SSH Key - Hurin Deploy" --vault Private --ssh-generate-key ed25519`.
+   `op item create --category "SSH Key" --title "SSH Key - Morwen Deploy" --vault Private --ssh-generate-key ed25519`.
    Rivendell's is "SSH Key - Rivendell Deploy". Set the host file's
    `deploy_public_key_ref` to its public half,
-   `op://Private/SSH Key - Hurin Deploy/public key`, and run: the run reads it from
+   `op://Private/SSH Key - Morwen Deploy/public key`, and run: the run reads it from
    1Password on the laptop. A host file never holds the key itself.
 3. In the repo's settings, make an environment named `production` whose
    deployment branches are limited to `main` (Settings → Environments → New
@@ -386,42 +377,36 @@ The deploy key that can only ask the gate for a deploy goes in, in this order.
    first, with no branch rule; set the rule all the same.
 4. Set the secret there straight from 1Password, so the private half never
    touches a disk or the screen:
-   `op read "op://Private/SSH Key - Hurin Deploy/private key?ssh-format=openssh" | gh secret set VPS_SSH_KEY --env production -R ctejada10/hurin`.
+   `op read "op://Private/SSH Key - Morwen Deploy/private key?ssh-format=openssh" | gh secret set VPS_SSH_KEY --env production -R ctejada10/morwen`.
    The same line sets it again when a repo is recreated.
 5. Add the Actions variables the gate's workflow reads: `VPS_HOST`,
-   `VPS_PORT` and `VPS_USER`, which today's workflow reads as secrets (Húrin's
-   writes its port in as 6969), and `VPS_HOST_KEY`, set to what the run
-   printed.
+   `VPS_PORT` and `VPS_USER`, and `VPS_HOST_KEY`, set to what the run printed.
 6. Only then merge the change that moves the repo's Deploy workflow to the
    gate, while no Deploy run is in progress: the old workflow's runs neither
    wait in the new one's queue nor take the gate's lock. The first deploy
    through the gate is the Deploy run that starts by itself once CI passes on
-   the merge (Húrin's CI takes 11 to 14 minutes); a Run workflow before the
+   the merge; a Run workflow before the
    merge runs the old workflow and proves nothing about the gate. If that run
    stops on a setting, fix it and re-run it. The repo's commits need an
    executable `scripts/deploy.sh`, or the gate refuses them.
-7. Once it passes, on taniquetil, where Húrin was built, run `docker builder
-   prune -af` once as `deploy`: deploys before the gate left the decrypted
-   files in Docker's build cache.
-8. Delete the repository-level secrets today's workflow used, which the
-   gate's doesn't read: `VPS_SSH_KEY` (today's key), `SOPS_AGE_KEY` (the age
-   key it decrypts with), `VPS_HOST`, `VPS_USER`, and `HEALTH_API_KEY` on
-   Húrin or `VPS_PORT` on Rivendell. Until they are gone, re-running a Deploy
+7. Delete the repository-level secrets today's workflow used, which the
+   gate's doesn't read: `VPS_SSH_KEY` (today's key), `VPS_HOST`, `VPS_USER`,
+   and `VPS_PORT` on Rivendell. Until they are gone, re-running a Deploy
    run from before the merge runs the old workflow, around the gate.
-9. Put today's unrestricted key in `deploy_retired_keys` and run again, which
+8. Put today's unrestricted key in `deploy_retired_keys` and run again, which
    takes it out.
-10. The keys `deploy` fetched with before stay on GitHub until you delete
-    them. A run that couldn't ask GitHub still passes, and so does a deploy on
-    the old key, so go by the list the run prints at its end ("Say where each
-    repo deploy fetches stands"): each repo there must say GitHub takes its
-    read key and Git fetches it through its alias.
-    `sudo -u deploy git -C <deploy_repo> remote get-url origin` then prints
-    `git@github-hurin:ctejada10/hurin.git` (on Rivendell
-    `git@github-rivendell:ctejada10/rivendell.git`). Once a
-    run has passed with every line saying so and a deploy through the gate
-    has passed, delete hurin's `hurin-server-repo-access` and rivendell's
-    `github-actions-deploy` (Settings → Deploy keys). rivendell's can also
-    push, so check its last use there first for a push nothing explains.
+9. The keys `deploy` fetched with before stay on GitHub until you delete
+   them. A run that couldn't ask GitHub still passes, and so does a deploy on
+   the old key, so go by the list the run prints at its end ("Say where each
+   repo deploy fetches stands"): each repo there must say GitHub takes its
+   read key and Git fetches it through its alias.
+   `sudo -u deploy git -C <deploy_repo> remote get-url origin` then prints
+   `git@github-morwen:ctejada10/morwen.git` (on Rivendell
+   `git@github-rivendell:ctejada10/rivendell.git`). Once a
+   run has passed with every line saying so and a deploy through the gate
+   has passed, delete rivendell's `github-actions-deploy` (Settings → Deploy
+   keys). It can also push, so check its last use there first for a push
+   nothing explains.
 
 ## Phones and tablets
 
@@ -474,50 +459,6 @@ The login key lives in 1Password, not on the laptop. On any Mac, sign in to
 esgaroth and the mini, then log in as from the laptop and add the new devices'
 keys. If SSH itself fails, each VPS's provider console takes
 the admin user and its sudo password, also in 1Password.
-
-## Re-sealing secrets
-
-Rivendell and Manwë read 1Password and have no sealed files, so this section is
-Húrin's alone. Once Húrin's first re-seal is done, every sealed file in it
-opens with two keys: the personal age key, which lives only in 1Password as "Age Key -
-Dotfiles" (its public half is in `home/.chezmoidata/keys.yaml`), and
-the key of the server it deploys to, which the playbook makes on that server
-and whose public half its run prints.
-
-Both are post-quantum, `age1pq1…`, since a sealed file sits in a repo anyone
-with access can copy. sops 3.13 seals to them and opens with them. A server
-whose deploy already had a classical key keeps it next to the new one, so
-what is sealed to the old key still opens, and the run says which key to put
-in `.sops.yaml` in its place. Once no sealed file needs the old server key,
-delete its three lines (two comments and the key) from
-`~deploy/.config/sops/age/keys.txt` by hand. No Mac keeps the personal key on disk. On the mini,
-1Password's CLI integration stays off except during a re-seal or a MonoLisa
-upgrade, Claude Code denies `op`, and the rules every agent there reads
-(`~/.codex/AGENTS.md`, Codex's and Claude Code's alike) forbid it. To add a
-server's key, replace a server or drop an old key:
-
-1. In a worktree of the repo on the mini, put the new public half in
-   `.sops.yaml` next to the one it replaces.
-2. Turn 1Password's CLI integration back on on the mini for this step, then in
-   that worktree run
-   `SOPS_AGE_KEY="$(op item get 'Age Key - Dotfiles' --vault Private --fields label=password --reveal)" make secrets-reseal`
-   and turn the integration off again. Húrin's first re-seal is the
-   exception: until then the personal key doesn't open its blobs. Tilde's old
-   key (`age1qmu9…`), kept in the note of "Age Key - Tilde", opens Húrin's,
-   so that run reads `op://Private/Age Key - Tilde/notesPlain` instead, and the
-   old keys step 3 removes are that one and `age198t3…`.
-3. Commit, push and open the PR. Once a deploy passes with the new key, remove
-   the old one from `.sops.yaml` and re-seal the same way.
-
-Húrin has no `secrets-reseal` target yet; it comes with the work that moves
-its deploy to the gate. It runs `sops updatekeys -y` on every sealed file,
-which never writes a plaintext to disk, and two things come first. sops picks
-a `.sops.yaml` rule by the name it's given, here the sealed file's, and
-Húrin's rules for the job list and the two settings files match only the
-plaintext names, so `updatekeys` stops with "no matching creation rules
-found". And Húrin's whole-file blobs need `--input-type binary`, or sops
-writes them back as YAML, which the deploy's
-`sops --decrypt --input-type=binary` can't read.
 
 ## Metrics
 

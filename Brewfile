@@ -186,8 +186,6 @@ end
 # folder, for the repos' snapshots (Selective Sync, set by hand).
 
 if role == "agent-mini"
-  tap "hudochenkov/sshpass"
-
   # Containers run in Colima's Linux VM; the docker CLI finds Compose and
   # Buildx through the links in ~/.docker/cli-plugins.
   brew "colima"
@@ -201,8 +199,6 @@ if role == "agent-mini"
   brew "go"
   brew "herdr"
   brew "shellcheck"
-  # Húrin's SSH helpers call it.
-  brew "hudochenkov/sshpass/sshpass", trusted: true
 
   cask "openscad@snapshot"
 end

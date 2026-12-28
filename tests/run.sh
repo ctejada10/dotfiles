@@ -42,7 +42,6 @@ tests=(
   tests/personal-backup.sh
   tests/amonsul-ssh.sh
   tests/deploy-gate.sh
-  tests/deploy-age-key.sh
   tests/rivendell-units.sh
   tests/reboot-check.sh
   tests/ansible.sh
