@@ -2,8 +2,7 @@
 # PreToolUse advisory for Bash. Never blocks (always exit 0). Its warnings go out
 # as additionalContext in one JSON object on stdout: stderr from a hook that
 # exits 0 reaches nobody. Claude reads it with the tool's result, after the
-# command has run: in time for an explanation like the pytest one, too late
-# for advice. Those commands are gated elsewhere: on the laptop each has an ask
+# command has run: too late for advice. Those commands are gated elsewhere: on the laptop each has an ask
 # or deny rule (when one matches, Claude Code builds the prompt from the rule
 # and drops a hook's reason). On the mini force-pushes are denied, guard-git.py
 # refuses every git command in Dropbox's repositories folder, and there is no
@@ -37,14 +36,6 @@ case "$cmd" in
     case "$cmd" in
       rm\ *|*" rm "*|mv\ *|*" mv "*)
         warn "rm/mv inside the vault breaks inbound wikilinks. Use the Obsidian CLI move/rename so links update, and move unwanted notes to '00 Meta/08 Quarantine/' instead of deleting. The vault has no .trash and no git." ;;
-    esac ;;
-esac
-case "$cmd" in
-  *pytest*)
-    case "$cmd" in
-      *--no-cov*|*"make test"*) : ;;
-      *tests/*|*-k\ *)
-        warn "subset pytest run: hurin and media-organizer weld --cov into addopts with a fail_under floor, so this will fail on coverage even if every test passes. Add --no-cov." ;;
     esac ;;
 esac
 

@@ -204,17 +204,27 @@ section "the wait list"
 reset; pr '.files = [{path: "src/app.py"}, {path: ".github/workflows/ci.yml"}]'; check unsafe "a CI workflow, in any repo" ".github/workflows/ci.yml"
 reset; pr '.files = [{path: "uv.lock"}]'; check unsafe "a lockfile, in any repo" "uv.lock"
 reset; pr '.files = [{path: "db/migrations/0002_add.py"}]'; check unsafe "a migration, in any repo" "db/migrations/0002_add.py"
-reset; pr '.files = [{path: "config/settings.py"}]'; check safe "a config folder, outside hurin"
+reset; pr '.files = [{path: "config/settings.py"}]'; check safe "a config folder, outside morwen"
 # gh pr view lists a renamed file by its new path only; the compare API names the old one too.
 reset; pr '.files = [{path: "docs/ci.old"}]'
 printf '{"behind_by": 0, "ahead_by": 1, "files": [{"filename": "docs/ci.old", "status": "renamed", "previous_filename": ".github/workflows/ci.yml"}]}' > "$fake/compare.json"
 check unsafe "a CI workflow renamed away" ".github/workflows/ci.yml"
-reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "config/jobs/x.yaml"}]'
-mkdir -p "$work/home/agent-drafts/hurin/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/hurin/feature/merge-verdict.txt"
-record suite 0 0 "$head" "$work/home/agent-drafts/hurin/feature/proof"
-check unsafe "hurin's jobs config" "config/jobs/x.yaml"
-reset; pr '.url = "https://github.com/ctejada10/hurin/pull/12" | .files = [{path: "src/hurin/web/app.py"}]'
-check safe "hurin's web app"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/adapters/todoist.py"}]'
+mkdir -p "$work/home/agent-drafts/morwen/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/morwen/feature/merge-verdict.txt"
+record suite 0 0 "$head" "$work/home/agent-drafts/morwen/feature/proof"
+check unsafe "morwen's adapters, which write to real accounts" "src/morwen/adapters/todoist.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/kernel/upstreams/monarch.py"}]'
+check unsafe "morwen's upstream handlers, which send the writes" "src/morwen/kernel/upstreams/monarch.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/kernel/net.py"}]'
+check unsafe "morwen's wire, which picks the real or fake upstreams" "src/morwen/kernel/net.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/jobs/money/ledger.py"}]'
+check unsafe "morwen's money jobs, which compute what reaches Monarch" "src/morwen/jobs/money/ledger.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/jobs/button/tasks.py"}]'
+check unsafe "morwen's other jobs, which send writes through ctx.do" "src/morwen/jobs/button/tasks.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/kernel/ctx.py"}]'
+check unsafe "morwen's ctx, which hands jobs their writes" "src/morwen/kernel/ctx.py"
+reset; pr '.url = "https://github.com/ctejada10/morwen/pull/12" | .files = [{path: "src/morwen/web/app.py"}]'
+check safe "morwen's web app"
 mkdir -p "$work/home/agent-drafts/rivendell/feature/proof"; printf 'MERGE %s\n' "$head" > "$work/home/agent-drafts/rivendell/feature/merge-verdict.txt"
 record suite 0 0 "$head" "$work/home/agent-drafts/rivendell/feature/proof"
 # Rivendell's services, images, volumes, server paths, secrets and sign-in.

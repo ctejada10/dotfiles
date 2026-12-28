@@ -22,7 +22,6 @@ repos:
     cv: ctejada10/cv
     scripts: ctejada10/scripts
   agent-mini:
-    hurin: ctejada10/hurin
     rivendell: ctejada10/rivendell
     scripts: ctejada10/scripts
     cad-a11y: cad-accessibility/cad-a11y

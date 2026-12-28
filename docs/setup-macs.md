@@ -584,9 +584,8 @@ folder of fresh clones.
     and test a new login from another terminal. Never just remove those two
     links: on taniquetil `~/.ssh` holds the only `authorized_keys`, and
     password login is off. Then `find ~ -maxdepth 3 -lname '*src/tilde*'`
-    should list only links such as `~/btop.conf`, which you can remove. On
-    Rivendell, also wait until the task *Stop Húrin writing into the old
-    checkout* is done. Then `rm -rf ~/src/tilde`.
+    should list only links such as `~/btop.conf`, which you can remove. Then
+    `rm -rf ~/src/tilde`.
 
 **A clean install instead.** Before wiping, do step 4 and let Dropbox finish
 uploading `backups/personal`. The first apply on the wiped laptop restores

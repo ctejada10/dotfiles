@@ -318,7 +318,7 @@ without valid credentials.
 
 ## 3. Dropbox and the repos
 
-The repos don't live in Dropbox. The apply clones the mini's seven repos from
+The repos don't live in Dropbox. The apply clones the mini's eight repos from
 GitHub into a real `~/src` (the `agent-mini` list in
 `home/.chezmoidata/repos.yaml`), and work reaches the laptop through GitHub.
 Nothing pulls those clones: agents branch from `origin/HEAD` in worktrees, and
@@ -512,8 +512,8 @@ after every restart.
 At the mini's screen, open `http://localhost:3773`. The wizard checks for
 Claude Code and Codex and offers to import projects.
 
-- Import the agent repos from `~/src`: hurin, rivendell, scripts, cad-a11y,
-  readme, arwen, faramir, morwen and manwe.
+- Import the agent repos from `~/src`: rivendell, scripts, cad-a11y, readme,
+  arwen, faramir, morwen and manwe.
 - Leave out the vault and `tilde`.
 - The dotfiles repo at `~/.local/share/chezmoi` is the mini's live config.
   Import it only if every thread there starts in a new worktree.
@@ -835,7 +835,7 @@ apply:
 
 ### The first coding loop
 
-1. In the Húrin project, a new thread on **Claude**, Auto. Pick a small, real
+1. In the Morwen project, a new thread on **Claude**, Auto. Pick a small, real
    issue: a widget bug or a one-file change with a test.
 2. "Plan this change. Then use delegate_task to hand the implementation to
    Codex (gpt-6.3-astra, medium, Auto mode, in a new worktree). When it reports back,
@@ -998,16 +998,17 @@ Edit, Write, MultiEdit and NotebookEdit calls. That covers Claude children
 only, and not their shell commands; Codex and Neon reviewers have only their
 brief.
 
-**The adversarial pass** is one more child thread, on Sonnet 5.5 at high
-effort, acting as `~/.claude/agents/adversarial-reviewer.md` from the
-Department of Internal Arguments (copied in unchanged at v0.4.0; see
-`LICENSES/`). It assumes the change is wrong and has to reproduce every
-finding; the domain packs it loads (`pack-gha-security-dast`,
-`pack-python-untrusted-input`, `pack-threat-model`, `pack-linux-platform`)
-carry the attack lists. Interrogate reads the code; this pass runs the attack.
-Blocking findings are fixed and kept as tests, and after two fix rounds on the
-same kind of finding the run stops and writes it up in the PR body. It costs
-one or two Sonnet runs from the Claude plan, only on those diffs.
+**The adversarial pass** is one more child thread, on Gemini 4 Neon at high
+effort (Sonnet 5.5 at high effort when Neon built part of the diff), acting as
+`~/.claude/agents/adversarial-reviewer.md` from the Department of Internal
+Arguments (copied in unchanged at v0.4.0; see `LICENSES/`). It assumes the
+change is wrong and has to reproduce every finding; the domain packs it loads
+(`pack-gha-security-dast`, `pack-python-untrusted-input`, `pack-threat-model`,
+`pack-linux-platform`) carry the attack lists. Interrogate reads the code;
+this pass runs the attack. Blocking findings are fixed and kept as tests, and
+after two fix rounds on the same kind of finding the run stops and writes it
+up in the PR body. It costs one or two Neon runs, or Sonnet runs from the
+Claude plan when Neon built part of the diff, only on those diffs.
 
 The hook stays out of the way of work it didn't start: a delegated child's
 brief gets a reminder that it's a leaf, a child's report to its parent and a
@@ -1023,11 +1024,11 @@ throwaway branch:
 | "Why does chezmoi diff show the plist every run?" | `Route: QUESTION`, no edits |
 | "Fix the typo 'recieve' in docs/setup-mini.md" | `Route: TRIVIAL, end: gate`, no child threads |
 | "Add a --json flag to dotfiles doctor" | `Route: DEEP, review: loop, end: gate`, child threads in the lineage view |
-| "Let agents write the Todoist token to 1Password" (in hurin) | `Route: DEEP, review: council, end: gate` |
+| "Let agents write the Todoist token to 1Password" (in morwen) | `Route: DEEP, review: council, end: gate` |
 | "Ship it: fix the Lindir poster cache" (in rivendell) | `Route: DEEP, review: loop, end: merge` |
 | "The worktree-ttl job sometimes deletes live worktrees; find out why" | `Route: DEEP` |
 | "-- print pins.yaml" | `Route: SKIP` |
-| "Add a /hooks/github endpoint that checks the webhook secret" (in hurin) | `Route: DEEP`, and an adversarial child on Sonnet after interrogate |
+| "Add a /hooks/github endpoint that checks the webhook secret" (in morwen) | `Route: DEEP`, and an adversarial child on Neon after interrogate |
 | "/superpowers:brainstorming a cache for Lindir" | the skill, no Route line |
 | The DEEP one on **Claude (attended)** | `Route: DEEP`, then a question before any edit |
 | After 20 turns of talk: "ok, change the timeout to 30s in that file" | `Route: TRIVIAL` |
@@ -1183,10 +1184,6 @@ network after a reboot until someone unlocks it.
 
   The count should be in the 800s. A shell with no access to the login
   keychain, such as SSH, fails with "User interaction is not allowed".
-- **`hurin.enabled`, off:**** waits for Hurin's MCP server, signed events and a tagged
-  bridge release. Fill in the rest of that block first, and check the skill and
-  the bridge's provisional setting names against what Hurin ships. Until then
-  no Hurin server, route, allowlist entry, skill or bridge reaches the mini.
 - **`rivendell.enabled`, off:** two webhook routes from Rivendell's
   `hermes-relay`, both signed with the same secret. On `rivendell` it sends
   Carlos's alerts: failed backups, services down or up, and Erestor's run
@@ -1219,10 +1216,10 @@ network after a reboot until someone unlocks it.
      out of any named section. Rivendell's next deploy fails until its copy
      exists, since `op run` can't resolve the reference.
   2. In `hermes.yaml`, set `rivendell.webhookHost` to the mini's tailnet
-     address (`tailscale ip -4` on the mini), keep `webhookPort` at 8644 unless
-     Hurin's route uses another, and set `enabled: true`. With Hurin on too,
-     both blocks must name the same host and port, since Hermes has one webhook
-     listener; the apply refuses otherwise.
+     address (`tailscale ip -4` on the mini), keep `webhookPort` at 8644, and
+     set `enabled: true`. With Morwen on too, both blocks must name the same
+     host and port, since Hermes has one webhook listener; the apply refuses
+     otherwise.
   3. Apply on the mini. `hermes-health` then checks that the webhook answers.
   4. In the Tailscale policy, let Rivendell reach the mini on that port only:
      `{"src": ["rivendell"], "dst": ["amon-sul"], "ip": ["tcp:8644"]}`.
@@ -1246,10 +1243,10 @@ network after a reboot until someone unlocks it.
   carries Carlos's replies to Morwen's messages to `event_reply`.
 
   Hermes gives a route with no `toolsets` every enabled MCP server, so each
-  route that starts an agent run names its own. `hurin` has `clarify`,
-  `vision`, `web`, the `todoist`, `monarch`, `trello` and `beeper` servers, and
-  `hurin_read` and `hurin_act`; `rivendell` only delivers, so it has none. A new MCP server reaches them only when added
-  to that list in `config.json.tmpl`, and with Morwen on the template fails
+  route that starts an agent run names its own: `morwen-investigate` and
+  `morwen-research` name theirs, and `rivendell` only delivers, so it has
+  none. A new MCP server reaches a route only when added to its list in
+  `config.json.tmpl`, and with Morwen on the template fails
   on an agent route that names none. The Telegram chat still holds Morwen's
   servers, as Morwen's design expects.
 
@@ -1684,7 +1681,7 @@ Turn them on one week at a time.
 
 - Pick a home for plans you've approved, such as `.plans/ready/` in each repo,
   and add `.plans/` to the repo's `.gitignore`.
-- In T3: Settings → Scheduled tasks → new task → the mini, the Húrin project,
+- In T3: Settings → Scheduled tasks → new task → the mini, the Morwen project,
   Codex on the coding model from your t3-pstack sheet, daily at 1:00 am.
 - Change its permission mode from Full access to **Auto**: new scheduled tasks
   default to Full access and run with nobody watching.
