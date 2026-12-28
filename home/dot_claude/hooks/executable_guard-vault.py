@@ -48,7 +48,15 @@ EXCLUDED_AT_VAULT = re.compile(
 )
 # Words in front of a command that aren't the command.
 KEYWORDS = ("{", "!", "if", "elif", "then", "else", "do", "while", "until")
-PREFIXES = ("command", "env", "sudo", "time", "nice", "nohup", "exec") + KEYWORDS
+PREFIXES = ("command", "env", "sudo", "time", "nice", "nohup", "exec", "timeout") + KEYWORDS
+# The options of those that take the next word as their value. A timeout's
+# duration is skipped as well.
+PREFIX_VALUED = {"env": ("-u", "-C", "-S", "--unset", "--chdir", "--split-string"),
+                 "sudo": ("-u", "-g", "-C", "-D", "-h", "-p", "-R", "-r", "-t", "-T", "-U"),
+                 "time": ("-f", "-o"), "nice": ("-n",), "exec": ("-a",),
+                 "timeout": ("-s", "-k", "--signal", "--kill-after")}
+# Of those, the options that change the folder the command runs in.
+CHDIRS = {("env", "-C"), ("env", "--chdir"), ("sudo", "-D"), ("sudo", "--chdir")}
 ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 # Commands that set a variable some other way than NAME=value, and the ones of
 # them that also take plain NAME=value words.
@@ -378,7 +386,8 @@ def plain_values(pieces, inherited=None):
         if words and all(ASSIGNMENT.match(w) for w in words):
             for word in words:
                 name, value = ASSIGNMENT.match(word).groups()
-                value = os.path.expanduser(os.path.expandvars(value))
+                plain = dict(inherited or {}, **{n: v for n, v in values.items() if n not in spoiled})
+                value = os.path.expanduser(os.path.expandvars(substitute(value, plain)))
                 if "$" in value or "`" in value or values.get(name, value) != value:
                     spoiled.add(name)
                 values.setdefault(name, value)
@@ -395,13 +404,21 @@ def substitute(word, known):
                   lambda m: known.get(m.group(1) or m.group(2), m.group(0)), word)
 
 
-def command_words(piece, known):
+def command_words(piece, known, skipped=None):
     """The piece's words, from the command's name on, with known variables filled
     in. A here-document's <<heredoc:N is its input, not a path to search: grep -r
-    with only that searches the folder it runs in."""
+    with only that searches the folder it runs in. The wrapper options it passes
+    over are appended to skipped as (wrapper, option, value)."""
     words = [w for w in words_of(piece) if not BODY.fullmatch(w)]
     while words and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]) or words[0] in PREFIXES):
-        words = words[1:]
+        head, words = words[0], words[1:]
+        while head not in KEYWORDS and words and words[0].startswith("-") and words[0] != "-":
+            valued = words[0] in PREFIX_VALUED.get(head, ())
+            if skipped is not None:
+                skipped.append((head, words[0], words[1] if valued and len(words) > 1 else ""))
+            words = words[2:] if valued else words[1:]
+        if head == "timeout" and words and re.match(r"^\d+(\.\d+)?[smhd]?$", words[0]):
+            words = words[1:]
     return [substitute(word, known) for word in words]
 
 
@@ -436,12 +453,25 @@ def find_roots(words):
 
 
 def check_piece(piece, rest, cwd, known):
-    if EXCLUDED.search(piece):
-        return
-    words = command_words(piece, known)
+    skipped = []
+    words = command_words(piece, known, skipped)
+    for head, option, value in skipped:
+        option, _, attached = option.partition("=")
+        value = substitute(value or attached, known)
+        if value and any(path.startswith(OBSIDIAN) for path in expand(value, cwd)):
+            block("this reads the vault's .obsidian folder.")
+        if value and (head, option) in CHDIRS:
+            cwd = real(value, cwd)
     if not words:
         return
     name = os.path.basename(words[0])
+    if EXCLUDED.search(piece):
+        # An exclusion leaves out a folder the search walks into, never a path
+        # named on the command line.
+        named = find_roots(words) if name == "find" else operands(words, name)
+        if any(path.startswith(OBSIDIAN) for word in named for path in expand(word, cwd)):
+            block("this reads the vault's .obsidian folder.")
+        return
     if name == "find" and EXCLUDED_AT_VAULT.search(piece) \
             and all(resolve(root, cwd) == VAULT for root in find_roots(words)):
         return

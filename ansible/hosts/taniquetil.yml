@@ -21,21 +21,18 @@ tailscale: true
 samba: false
 
 # Unattended upgrades reboot for a new kernel at this time, server time.
-reboot_time: "04:00"
 # Manwë's compose file has to restart its containers, or a reboot leaves them
 # down until the next deploy.
-automatic_reboot: true
+reboot_time: "04:00"
 # Password login goes off here.
 password_login: false
 # The checkout the deploy gate deploys, and the branch a commit must be on.
 deploy_repo: /home/deploy/manwe
 deploy_branch: main
 # The repo deploy fetches, which the run clones there once GitHub takes the
-# read key it prints. Manwë's containers need no folder in the checkout of
-# their own.
+# read key it prints.
 deploy_github_repo: ctejada10/manwe
 deploy_submodule_repos: []
-deploy_owned_dirs: []
 # The key GitHub Actions deploys with, which can only ask the gate for a
 # deploy. The run reads its public half from 1Password on the laptop.
 deploy_public_key: ""

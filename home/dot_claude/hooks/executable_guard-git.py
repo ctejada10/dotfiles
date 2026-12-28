@@ -95,7 +95,9 @@ WRAPPERS = {"command": (), "nohup": (), "time": ("-f", "-o"), "exec": ("-a",), "
             "caffeinate": ("-t", "-w"), "stdbuf": ("-i", "-o", "-e")}
 KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
 SHELLS = {"bash", "sh", "zsh"}
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+# A here-document operator, with the name of the line that ends its body,
+# <<\EOF included. <<< is a here-string, not one.
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)\\?([A-Za-z_][A-Za-z0-9_]*)\1")
 CHANGES_BRANCH = ("commit", "cherry-pick", "revert", "am", "merge", "pull", "rebase")
 CREATES = ("-c", "-C", "-b", "-B", "--create", "--force-create", "--orphan")
 # A commit is never co-authored by an AI agent, and says nothing about one:
@@ -404,7 +406,9 @@ def unfold(command):
     One pass over the whole text, so a quote opened on one line is still open
     on the next. A comment is an unquoted # that starts a word. A backslash
     and newline outside single quotes join two lines into one, unless the
-    backslash is itself escaped. In $'...' a backslash escapes the quote."""
+    backslash is itself escaped. In $'...' a backslash escapes the quote. A
+    $(...) or backquote inside double quotes is kept whole, since a quote in
+    it pairs only there."""
     out, quote, starts_word, i = [], None, True, 0
     while i < len(command):
         ch = command[i]
@@ -415,6 +419,11 @@ def unfold(command):
             out.append(command[i:i + 2])
             starts_word = False
             i += 2
+            continue
+        end = substitution_end(command, i) if quote == '"' and ch in "$`" else None
+        if end is not None:
+            out.append(command[i:end + 1])
+            i = end + 1
             continue
         if quote:
             if ch == quote[-1]:
@@ -602,6 +611,24 @@ def closing(command, i, close=")"):
         i += 1
     return None
 
+
+
+def substitution_end(command, i):
+    """Where a $(...) or backquote starting at i ends, or None when none starts
+    there. Inside double quotes it opens quoting of its own, so a quote in it
+    pairs only there. One left open, or nested too deep to follow, runs to the
+    end of the command, so the quote around it is left open too."""
+    if command.startswith("$(", i) and not command.startswith("$((", i):
+        start, close = i + 2, ")"
+    elif command[i] == "`":
+        start, close = i + 1, "`"
+    else:
+        return None
+    try:
+        end = closing(command, start, close)
+    except RecursionError:
+        end = None
+    return len(command) - 1 if end is None else end
 
 def lift(command):
     """The command with each command substitution, backquote and process
@@ -1171,6 +1198,23 @@ def from_origin(sub, args, directory):
     return all(s in upstream for s in sources)
 
 
+def short_no_verify(args):
+    """Whether git commit -n, which is --no-verify, is in these args, also in a
+    cluster such as -anm or -nm"msg", up to an option that takes the rest of
+    the word as its value. A bare -m, -F, -c, -C or -t takes the next word as
+    its value, so that word is no cluster."""
+    value = False
+    for arg in args:
+        if value:
+            value = False
+        elif re.match(r"-[A-Za-z]", arg):
+            head, option, tail = (re.split(r"([mFcCtSu])", arg[1:], maxsplit=1) + ["", ""])[:3]
+            if "n" in head:
+                return True
+            value = option in tuple("mFcCt") and tail == ""
+    return False
+
+
 def check_git(words, cwd, env=None, blind=False):
     """Check one git command. env holds the GIT_ variables set for it; blind
     means xargs or find runs it, with words not known here."""
@@ -1261,7 +1305,7 @@ def check_git(words, cwd, env=None, blind=False):
         block("`git stash`: its stack is shared by every worktree of the repo. Commit work in progress on your branch.")
     if sub == "branch" and ("-D" in args or ("--delete" in args and ("--force" in args or "-f" in args))):
         block("`git branch -D` deletes unmerged work. Leave the branch, or ask in the PR.")
-    skips_checks = "--no-verify" in args or (sub == "commit" and "-n" in args)
+    skips_checks = "--no-verify" in args or (sub == "commit" and short_no_verify(args))
     if sub in ("commit", "push") and skips_checks:
         block(f"`git {sub} --no-verify` skips the repo's own checks. Fix what they report instead.")
     if sub == "push" and (any(a in ("--delete", "-d") for a in args) or any(r.startswith(":") for r in args if not r.startswith("-"))):
@@ -1350,6 +1394,15 @@ def check_git(words, cwd, env=None, blind=False):
                   "ever moves by a fast-forward from origin.")
 
 
+def last_draft(words):
+    """Whether gh pr create opens a draft: gh keeps the last -d, --draft,
+    -d=<bool> or --draft=<bool> it is given, so an earlier --draft is undone
+    by a later --draft=false."""
+    flags = [w for w in words if w in ("-d", "--draft") or w.startswith(("--draft=", "-d="))]
+    return bool(flags) and (flags[-1] in ("-d", "--draft")
+                            or re.fullmatch(r"(?:--draft|-d)=(?i:true|t|1)", flags[-1]) is not None)
+
+
 def check_gh(words, cwd, blind=False):
     rest = [w for w in words[1:] if not w.startswith("-")]
     group = next((w for w in rest if w in ("pr", "issue", "api", "repo")), "")
@@ -1395,7 +1448,7 @@ def check_gh(words, cwd, blind=False):
                 if MERGES:
                     block("two merges in one command. Run each gh pr merge as its own command.")
                 MERGES.append(os.path.abspath(cwd))
-        if action in ("create", "new") and not any(w == "-d" or w.startswith("--draft") for w in words):
+        if action in ("create", "new") and not last_draft(words):
             block(f"`gh pr {action}` without --draft. Open it again with --draft, even "
                   "where a playbook says to open it ready.")
         if action == "checkout":
@@ -1732,7 +1785,7 @@ def check_unparsed(command, cwd):
         if re.search(r"\bgh\b.*\bpr\s+(merge|ready)\b", piece) or re.search(
                 r"/pulls/\d+/merge|mergePullRequest|markPullRequestReadyForReview|enablePullRequestAutoMerge", piece):
             block(f"{why} looks like a PR merge.")
-        if re.search(r"\bgh\b.*\bpr\s+(create|new)\b", piece) and not re.search(r"(^|\s)(-d|--draft)(\s|=|$)", piece):
+        if re.search(r"\bgh\b.*\bpr\s+(create|new)\b", piece) and not last_draft(piece.split()):
             block(f"{why} opens a PR without --draft.")
         if (current in protected(where) and "--ff-only" not in piece
                 and re.search(r"\bgit\b.*\b(" + "|".join(CHANGES_BRANCH) + r"|push)\b", piece)):

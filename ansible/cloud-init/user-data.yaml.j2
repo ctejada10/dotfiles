@@ -1,8 +1,8 @@
 #cloud-config
 # First boot of a new server: the admin user with the laptop's login key and
 # no password, so the server is key-only before the playbook first runs.
-# Rendered by cloud-init.yml. Holds no secret: the Tailscale key comes from
-# sops when the server joins the tailnet.
+# Rendered by cloud-init.yml. Holds no secret: the server joins the tailnet
+# by hand, with `sudo tailscale up` and a browser login.
 
 # The playbook names the server.
 preserve_hostname: true

@@ -51,6 +51,8 @@ gate() { XDG_STATE_HOME="$work/state" bash "$work/gate" deploy "$sha" 2>&1; }
 apply() { XDG_STATE_HOME="$work/state" bash "$work/gate" apply "$sha" 2>&1; }
 ssh_apply() { SSH_ORIGINAL_COMMAND="apply $sha" XDG_STATE_HOME="$work/state" bash "$work/gate" 2>&1; }
 
+ssh_deploy() { SSH_ORIGINAL_COMMAND="${1:-deploy $sha}" XDG_STATE_HOME="$work/state" bash "$work/gate" 2>&1; }
+
 out="$(gate)" && grep -q deployed <<< "$out" \
   && pass "runs the commit's deploy.sh" || fail "runs the commit's deploy.sh" "$out"
 out="$(gate)" && grep -q deployed <<< "$out" \
@@ -66,6 +68,13 @@ out="$(ssh_apply)"; rc=$?
 [ "$rc" != 0 ] && ! grep -q deployed <<< "$out" \
   && pass "the restricted key can't ask for apply" \
   || fail "the restricted key can't ask for apply" "$out"
+out="$(ssh_deploy)" && grep -qx "deployed $sha" <<< "$out" \
+  && pass "the restricted key can ask for deploy <sha>" \
+  || fail "the restricted key can ask for deploy <sha>" "$out"
+out="$(ssh_deploy "/usr/local/bin/deploy-gate deploy $sha")"; rc=$?
+[ "$rc" != 0 ] && ! grep -q deployed <<< "$out" \
+  && pass "the gate's own path in front of the request is refused" \
+  || fail "the gate's own path in front of the request is refused" "$out"
 
 section "the deploy gate, forward only, with two revisions"
 # Rivendell's case: deploy.sh <sha> only stages, the checkout must stay on what

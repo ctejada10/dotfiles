@@ -56,7 +56,6 @@ const GH_KEEP = '-subject:"run failed" -cc:mention@noreply.github.com -cc:review
 const REPOS = [
   { label: 'Dev/cad-a11y', list: 'cad-a11y.cad-accessibility.github.com' },
   { label: 'Dev/tangible-controls', list: 'tangible-controls.cad-accessibility.github.com' },
-  { label: 'Dev/hurin', list: 'hurin.ctejada10.github.com' },
   { label: 'Dev/rivendell', list: 'rivendell.ctejada10.github.com' },
   { label: 'Dev/morwen', list: 'morwen.ctejada10.github.com' },
 ];
@@ -87,7 +86,7 @@ const CONFIG = {
     'Health', 'Health/Appointments', 'Health/Messages', 'Health/Insurance',
     'Jobs', 'Jobs/Applied', 'Jobs/Closed', 'Jobs/Listings',
     'Research', 'Research/Reviews', 'Research/Submissions', 'Research/Citations',
-    'Dev', 'Dev/cad-a11y', 'Dev/tangible-controls', 'Dev/hurin', 'Dev/rivendell', 'Dev/morwen',
+    'Dev', 'Dev/cad-a11y', 'Dev/tangible-controls', 'Dev/rivendell', 'Dev/morwen',
     'Travel', 'Price Alerts', 'Karejucar', 'Newsletters',
     { name: 'Todoist', color: { backgroundColor: '#fb4c2f', textColor: '#ffffff' } },
     { name: 'Notify', hidden: true },

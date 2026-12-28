@@ -5,9 +5,9 @@
 #
 # It accepts one request, "deploy <full commit sha>", for a commit on
 # {{ deploy_repo }}'s origin/{{ deploy_branch }}. It checks that commit out
-# and runs that commit's own scripts/deploy.sh, which decrypts with this
-# server's age key or reads 1Password with its own service account; no secret
-# ever comes from GitHub. On this server, and never through the key,
+# and runs that commit's own scripts/deploy.sh, which reads 1Password with its
+# own service account or settings already on the server; no secret ever comes
+# from GitHub. On this server, and never through the key,
 # rivendell-warden also asks "apply <sha>", which runs deploy.sh --apply under
 # the same lock and checkout. A deploy that has started
 # finishes even if the client disconnects; the last one's output is in
@@ -29,9 +29,7 @@
 # out; once deploy.sh runs, the gate waits for its status.
 #
 # The request arrives in SSH_ORIGINAL_COMMAND under the restricted key, and as
-# arguments when the workflow still connects with an older, unrestricted key
-# and runs /usr/local/bin/deploy-gate itself, so a deploy works on either side
-# of the key swap.
+# arguments when rivendell-warden runs the gate on the server.
 
 set -euo pipefail
 
@@ -56,7 +54,6 @@ refuse() {
 }
 
 request=${SSH_ORIGINAL_COMMAND:-$*}
-request=${request#/usr/local/bin/deploy-gate }
 # read takes the first line only, so a request with more is refused outright.
 [[ $request != *$'\n'* ]] || refuse "only 'deploy <sha>' is accepted"
 read -r verb sha extra <<< "$request" || true

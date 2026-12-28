@@ -31,10 +31,8 @@ reboot_time: "05:00"
 # The kernel reboot waits a day, for 3 days at most, while rivendell-warden says
 # a restart would cut off a Plex stream (exit 1). Any other failure reboots.
 reboot_check: runuser -u deploy -- /usr/local/bin/rivendell-warden busy
-# Off, as on dor-lomin (decided 26 Oct). Only Húrin's plex-collection-suggest
-# logged in with a password, twice a year; its Rivendell step fails until the
-# task *Stop Húrin writing into the old checkout* replaces that login. The run
-# turns it off only once every device key in keys.yaml is authorized here.
+# Off, as on dor-lomin (decided 26 Oct). The run turns it off only once every
+# device key in keys.yaml is authorized here.
 password_login: false
 # The checkout the deploy gate deploys, and the branch a commit must be on.
 deploy_repo: /home/deploy/rivendell
@@ -48,7 +46,6 @@ deploy_forward_only: true
 deploy_github_repo: ctejada10/rivendell
 deploy_submodule_repos: []
 deploy_retired_repos: [ctejada10/arwen]
-deploy_owned_dirs: []
 # The key GitHub Actions deploys with, which can only ask the gate for a
 # deploy. The run reads its public half from 1Password on the laptop; its
 # private half is the repo's production environment secret VPS_SSH_KEY.

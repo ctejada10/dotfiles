@@ -11,19 +11,17 @@ set -uo pipefail
 sync=$REPO/home/dot_local/bin/executable_hermes-config-sync
 # The data turns the rivendell route on, so the cases that want it off say so.
 OFF='{"hermes":{"rivendell":{"enabled":false},"morwen":{"enabled":false}}}'
-ON='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":false},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","telegramChatId":"1","bridge":{"tag":"bridge-v1","port":8001}}}}'
 RIV='{"hermes":{"secrets":{"enabled":true},"morwen":{"enabled":false},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1","telegramChatId":"7"}}}'
-BOTH='{"hermes":{"secrets":{"enabled":true},"morwen":{"enabled":false},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","telegramChatId":"1","bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1","telegramChatId":"7"}}}'
 
 roles=(ci laptop)
 [ "$(uname)" = Linux ] && roles=(ci server)
 for role in "${roles[@]}"; do
   section "role $role gets nothing Hermes-related"
   sandbox "$role" >/dev/null 2>&1
-  bad=$(cz managed --include=files 2>/dev/null | grep -i -E 'hermes|hurin|morwen' || true)
+  bad=$(cz managed --include=files 2>/dev/null | grep -i -E 'hermes|morwen' || true)
   script=$(cz execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
   cleanup_sandbox
-  [ -z "$bad" ] && pass "manages no Hermes, Hurin or Morwen file" || fail "manages no Hermes, Hurin or Morwen file" "$bad"
+  [ -z "$bad" ] && pass "manages no Hermes or Morwen file" || fail "manages no Hermes or Morwen file" "$bad"
   [ -z "$script" ] && pass "its apply script renders empty, so it never runs" || fail "its apply script renders empty, so it never runs"
 done
 
@@ -200,14 +198,13 @@ fi
 section "role agent-mini, switches off"
 sandbox agent-mini >/dev/null 2>&1
 list=$(cz managed --include=files 2>/dev/null)
-for f in .local/bin/hermes-config-sync .local/bin/hermes-health .local/share/dotfiles/hermes/SKILL.md .local/share/dotfiles/hermes/storage-watch.sh .local/share/dotfiles/hermes/storage-watch/SKILL.md .local/share/dotfiles/hermes/rivendell/SKILL.md .local/share/dotfiles/hermes/rivendell/rivendell-state.py .local/share/dotfiles/hermes/morwen/SKILL.md Library/LaunchAgents/com.carlosetejada.hermes-logs.plist; do
+for f in .local/bin/hermes-config-sync .local/bin/hermes-health .local/share/dotfiles/hermes/storage-watch.sh .local/share/dotfiles/hermes/storage-watch/SKILL.md .local/share/dotfiles/hermes/rivendell/SKILL.md .local/share/dotfiles/hermes/rivendell/rivendell-state.py .local/share/dotfiles/hermes/morwen/SKILL.md Library/LaunchAgents/com.carlosetejada.hermes-logs.plist; do
   grep -qx "$f" <<<"$list" && pass "manages $f" || fail "manages $f"
 done
-grep -q 'hurin-bridge\|bridge.env' <<<"$list" && fail "has no bridge" || pass "has no bridge"
 grep -q '^\.hermes' <<<"$list" && fail "manages nothing in ~/.hermes" "$(grep '^\.hermes' <<<"$list")" || pass "manages nothing in ~/.hermes"
 off=$(cz --override-data "$OFF" cat "$SANDBOX/home/.local/share/dotfiles/hermes/config.json")
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["command_allowlist"]==[] and d["approvals.mode"]=="smart" and not any("hurin" in k or k.startswith("platforms.webhook") for k in d)' <<<"$off" \
-  && pass "config has no Hurin keys and an empty allowlist" || fail "config has no Hurin keys and an empty allowlist" "$off"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["command_allowlist"]==[] and d["approvals.mode"]=="smart" and not any(k.startswith("platforms.webhook") for k in d)' <<<"$off" \
+  && pass "config has an empty allowlist and no webhook routes" || fail "config has an empty allowlist and no webhook routes" "$off"
 grep -qi rivendell <<<"$off" && fail "config has no rivendell route" "$off" || pass "config has no rivendell route"
 python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["platforms.telegram.gateway_restart_notification"] is False and d["display.platforms.webhook.suppress_warning_notifications"] is True, d' <<<"$off" \
   && pass "and still sets the quiet restart and webhook warning keys, which no block owns" || fail "and still sets the quiet restart and webhook warning keys, which no block owns" "$off"
@@ -241,7 +238,6 @@ grep -n -w -i -E 'he|his|him' "$storage_skill" >/dev/null \
   || pass "the storage skill names Carlos, never he or his"
 off_script=$(cz --override-data '{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":false},"morwen":{"enabled":false}}}' execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q 'op://Hermes/Telegram' <<<"$off_script" && pass "renders the Telegram secrets" || fail "renders the Telegram secrets"
-grep -q 'op://Hermes/Hurin' <<<"$off_script" && fail "renders no Hurin secrets" || pass "renders no Hurin secrets"
 grep -q 'op://Hermes/Rivendell' <<<"$off_script" && fail "renders no Rivendell secret" || pass "renders no Rivendell secret"
 grep -q 'skills/rivendell' <<<"$off_script" && fail "installs no rivendell skill" || pass "installs no rivendell skill"
 grep -q 'op://Hermes/Morwen' <<<"$off_script" && fail "renders no Morwen secrets" || pass "renders no Morwen secrets"
@@ -261,9 +257,6 @@ python3 -c 'import json,sys; w=json.load(sys.stdin)["platforms.webhook"]; assert
 # so a route for the home channel must leave deliver_extra out.
 python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["rivendell"]; assert "deliver_extra" not in r, r' <<<"$default" \
   && pass "an empty telegramChatId sends rivendell events to the home channel" || fail "an empty telegramChatId sends rivendell events to the home channel" "$default"
-home_hurin=$(cz --override-data "$(sed 's/"telegramChatId":"1"/"telegramChatId":""/' <<<"$ON")" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
-python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]["hurin"]; assert "deliver_extra" not in r, r' <<<"$home_hurin" \
-  && pass "an empty telegramChatId sends hurin events to the home channel" || fail "an empty telegramChatId sends hurin events to the home channel" "$home_hurin"
 riv=$(cz --override-data "$RIV" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
 python3 -c '
 import json,sys
@@ -273,7 +266,7 @@ assert w["enabled"] is True and w["extra"]["host"]=="100.64.0.1" and w["extra"][
 assert list(w["extra"]["routes"])==["rivendell","rivendell-state"], w
 r=w["extra"]["routes"]["rivendell"]
 assert r=={"secret":"${RIVENDELL_WEBHOOK_SECRET}","prompt":"{message}\n\nref: {event_id}","deliver":"telegram","deliver_only":True,"deliver_extra":{"chat_id":"7"}}, r
-assert d["command_allowlist"]==[] and not any("hurin" in k for k in d), d
+assert d["command_allowlist"]==[], d
 ' <<<"$riv" && pass "config has only the rivendell routes, signed with its own secret, to Carlos's chat" || fail "config has only the rivendell routes, signed with its own secret, to Carlos's chat" "$riv"
 # Hermes has no tool that reaches Rivendell, so an agent run adds nothing, and
 # a Codex usage limit turned each alert into a chain of error texts. The relay
@@ -302,16 +295,9 @@ python3 -c 'import json,sys; r=json.load(sys.stdin)["platforms.webhook"]["extra"
   && pass "the rivendell-state route runs only its script, with the same secret" || fail "the rivendell-state route runs only its script, with the same secret" "$riv"
 riv_script=$(cz --override-data "$RIV" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q '^RIVENDELL_WEBHOOK_SECRET=op://Hermes/Rivendell/webhook-secret$' <<<"$riv_script" && pass "renders the Rivendell secret" || fail "renders the Rivendell secret"
-grep -q 'op://Hermes/Hurin' <<<"$riv_script" && fail "still renders no Hurin secrets" || pass "still renders no Hurin secrets"
 grep -q 'skills/rivendell/events/SKILL.md' <<<"$riv_script" && pass "installs the rivendell skill" || fail "installs the rivendell skill"
 grep -q 'scripts/rivendell-state.py' <<<"$riv_script" && pass "installs the rivendell state script" || fail "installs the rivendell state script"
 bash -n <<<"$riv_script" && pass "its apply script parses" || fail "its apply script parses"
-both=$(cz --override-data "$BOTH" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert sorted(d["platforms.webhook"]["extra"]["routes"])==["hurin","rivendell","rivendell-state"]' <<<"$both" \
-  && pass "with Hurin on too, one listener serves every route" || fail "with Hurin on too, one listener serves every route" "$both"
-apart=$(sed 's/"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"/"rivendell":{"enabled":true,"webhookHost":"100.64.0.9"/' <<<"$BOTH")
-out=$(cz --override-data "$apart" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" 2>&1)
-grep -q 'one webhook listener' <<<"$out" && pass "refuses two routes that disagree on the one listener" || fail "refuses two routes that disagree on the one listener" "$out"
 out=$(cz --override-data '{"hermes":{"rivendell":{"enabled":true,"webhookHost":""}}}' execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" 2>&1)
 grep -q "webhookHost must be this Mac's tailnet address" <<<"$out" && pass "refuses to bind every interface" || fail "refuses to bind every interface" "$out"
 skill=$REPO/home/dot_local/share/dotfiles/hermes/rivendell/SKILL.md
@@ -362,20 +348,19 @@ assert r["deliver_only"] is True and "toolsets" not in r, r
 ' <<<"$default" && pass "the rivendell route starts no agent run, so it gets none of Morwen's tools" \
   || fail "the rivendell route starts no agent run, so it gets none of Morwen's tools" "$default"
 # Every route that starts an agent run names its tools, so none gets Morwen's
-# servers by default; hurin's names its own two servers too.
-ALL='{"hermes":{"secrets":{"enabled":true},"hurin":{"enabled":true,"host":"dor-lomin.test","port":8000,"webhookHost":"100.64.0.1","webhookPort":8644,"bridge":{"tag":"bridge-v1","port":8001}},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"},"morwen":{"enabled":true,"webhookHost":"100.64.0.1"}}}'
+# servers by default.
+ALL='{"hermes":{"secrets":{"enabled":true},"rivendell":{"enabled":true,"webhookHost":"100.64.0.1"},"morwen":{"enabled":true,"webhookHost":"100.64.0.1"}}}'
 all=$(cz --override-data "$ALL" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
 python3 -c '
 import json,sys
 r=json.load(sys.stdin)["platforms.webhook"]["extra"]["routes"]
 agents=[n for n,v in r.items() if "prompt" in v and not v.get("deliver_only")]
-assert sorted(agents)==["hurin","morwen-investigate","morwen-research"], agents
+assert sorted(agents)==["morwen-investigate","morwen-research"], agents
 assert all(r[n].get("toolsets") for n in agents), r
-assert r["hurin"]["toolsets"]==["clarify","vision","web","todoist","monarch","trello","beeper","hurin_read","hurin_act"], r["hurin"]
-' <<<"$all" && pass "with every block on, each agent route names its toolsets, hurin's with its two servers" \
-  || fail "with every block on, each agent route names its toolsets, hurin's with its two servers" "$all"
-out=$(sed '/"toolsets" (concat/d' "$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" | cz --override-data "$ALL" execute-template 2>&1)
-grep -q 'the hurin route must name its toolsets' <<<"$out" && pass "a route that names none fails the template while Morwen is on" \
+' <<<"$all" && pass "with every block on, each agent route names its toolsets" \
+  || fail "with every block on, each agent route names its toolsets" "$all"
+out=$(sed 's/"toolsets" (list "morwen_read" "morwen_run")) -}}/) -}}/' "$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl" | cz --override-data "$ALL" execute-template 2>&1)
+grep -q 'the morwen-investigate route must name its toolsets' <<<"$out" && pass "a route that names none fails the template while Morwen is on" \
   || fail "a route that names none fails the template while Morwen is on" "$out"
 python3 -c '
 import json,sys
@@ -404,8 +389,8 @@ grep -q 'skills/morwen/events/SKILL.md' <<<"$mor_script" && pass "installs the m
 bash -n <<<"$mor_script" && pass "its apply script parses" || fail "its apply script parses"
 mskill=$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md
 grep -q '^name: morwen-events$' "$mskill" && pass "the skill is morwen-events" || fail "the skill is morwen-events"
-grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3, 4 or 5,' "$mskill" \
-  && pass "the skill replies through event_reply and takes contract versions 2, 3, 4 and 5" || fail "the skill replies through event_reply and takes contract versions 2, 3, 4 and 5"
+grep -q 'event_reply' "$mskill" && grep -q 'hermes_contract' "$mskill" && grep -q 'version` is not 2, 3, 4, 5 or 6,' "$mskill" \
+  && pass "the skill replies through event_reply and takes contract versions 2 to 6" || fail "the skill replies through event_reply and takes contract versions 2 to 6"
 grep -n -w -i -E 'he|his|him' "$mskill" >/dev/null \
   && fail "the morwen skill names Carlos, never he or his" "$(grep -n -w -i -E 'he|his|him' "$mskill")" \
   || pass "the morwen skill names Carlos, never he or his"
@@ -422,8 +407,6 @@ for data in "$OFF" "$NOBRIDGE"; do
   grep -q 'morwen-bridge' <<<"$managed" && fail "$what manages no bridge file" "$(grep morwen-bridge <<<"$managed")" || pass "$what manages no bridge file"
   s61=$(cz --override-data "$data" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
   grep -q 'bridge-token\|beeper-token\|ctejada10/morwen@\|load morwen-bridge' <<<"$s61" && fail "$what renders no bridge token and installs no bridge" || pass "$what renders no bridge token and installs no bridge"
-  s59=$(cz --override-data "$data" execute-template <"$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl")
-  grep -q 'morwen-bridge' <<<"$s59" && fail "$what loads no bridge" || pass "$what loads no bridge"
 done
 s61=$(cz --override-data "$NOBRIDGE" execute-template <"$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl")
 grep -q 'op://Hermes/Morwen/mcp-run' <<<"$s61" && grep -q 'skills/morwen/events' <<<"$s61" \
@@ -514,32 +497,30 @@ out=$(post <<<"$older")
 big=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"x"*300000}]}))')
 out=$(post <<<"$big"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "drops a snapshot over 256 KiB" || fail "drops a snapshot over 256 KiB" "$code: $out"
+wide=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:00:00Z","records":[{"message":"\u20ac"*100000}]}, ensure_ascii=False))')
+out=$(post <<<"$wide"); code=$?
+[ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && grep -q '08:05:00Z' "$statefile" && pass "counts the 256 KiB in bytes, not characters" || fail "counts the 256 KiB in bytes, not characters" "$code: $out"
+emoji=$(python3 -c 'import json; print(json.dumps({"generated_at":"2026-11-21T09:30:00Z","records":[{"message":"\U0001F600"*50000}]}, ensure_ascii=False))')
+out=$(post <<<"$emoji"); code=$?
+size=$(wc -c <"$statefile" | tr -d ' ')
+[ "$code" = 0 ] && grep -q '09:30:00Z' "$statefile" && [ "$size" -le 262144 ] && pass "a snapshot under 256 KiB stays under it on disk" || fail "a snapshot under 256 KiB stays under it on disk" "$code: $size bytes"
+before=$(cksum <"$statefile")
+out=$(post <<<'{"generated_at":"2026-11-21T10:00:00Z","records":[{"message":"\ud800"}]}'); code=$?
+[ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && [ "$before" = "$(cksum <"$statefile")" ] && [ -s "$S/err" ] && pass "drops text no UTF-8 file can hold, keeps the last snapshot" || fail "drops text no UTF-8 file can hold, keeps the last snapshot" "$code: $out: $(cat "$S/err")"
 deep=$(python3 -c 'print("[" * 100000)')
 out=$(post <<<"$deep"); code=$?
 [ "$code" = 0 ] && [ "$out" = "[SILENT]" ] && pass "drops JSON nested too deep, still [SILENT]" || fail "drops JSON nested too deep, still [SILENT]" "$code: $out"
 [ "$(ls -A "$S/.hermes/rivendell")" = state.json ] && pass "leaves no temp file" || fail "leaves no temp file" "$(ls -A "$S/.hermes/rivendell")"
 rm -rf "$S"
 
-section "role agent-mini, switches on"
+section "role agent-mini, every template parses"
 script=$REPO/home/.chezmoiscripts/run_after_61-hermes.sh.tmpl
-on=$(cz --override-data "$ON" execute-template <"$REPO/home/dot_local/share/dotfiles/hermes/config.json.tmpl")
-python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-assert len(d["command_allowlist"])==5 and all(e.startswith("mcp:hurin_act/") for e in d["command_allowlist"])
-assert d["mcp_servers.hurin_read"]["trust"]=="full" and d["mcp_servers.hurin_act"]["trust"]=="untrusted"
-assert d["mcp_servers.hurin_act"]["url"]=="http://dor-lomin.test:8000/mcp/act"
-assert d["platforms.webhook"]["extra"]["host"]=="100.64.0.1"
-assert "s3" not in json.dumps(d) and "${HURIN_MCP_ACT_TOKEN}" in json.dumps(d)
-' <<<"$on" && pass "config has the five allowlist entries, both servers and the bound route" || fail "config has the five allowlist entries, both servers and the bound route" "$on"
-python3 -c 'import json,sys; assert json.load(sys.stdin)["tools.connectors.enabled"] is False' <<<"$on" && pass "config turns off hosted connectors" || fail "config turns off hosted connectors" "$on"
+python3 -c 'import json,sys; assert json.load(sys.stdin)["tools.connectors.enabled"] is False' <<<"$default" && pass "config turns off hosted connectors" || fail "config turns off hosted connectors" "$default"
 for t in "$script" "$REPO/home/dot_local/bin/executable_hermes-health.tmpl" "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl"; do
-  for data in '{}' "$ON" "$RIV" "$BOTH"; do
+  for data in '{}' "$OFF" "$RIV" "$MOR"; do
     cz --override-data "$data" execute-template <"$t" | bash -n && pass "$(basename "$t") parses" || fail "$(basename "$t") parses"
   done
 done
-plist=$(cz --override-data "$ON" execute-template <"$REPO/home/private_Library/LaunchAgents/com.carlosetejada.hurin-bridge.plist.tmpl")
-plutil -lint - <<<"$plist" >/dev/null && pass "the bridge plist is valid" || fail "the bridge plist is valid"
 
 section "hermes-health counts gateways"
 H=$(mktemp -d "${TMPDIR:-/tmp}/hermes-health.XXXXXX")
@@ -578,7 +559,7 @@ mkdir -p "$F/home/.hermes/skills/x" "$F/home/.local/bin" "$F/home/.local/share/d
 printf 'model: x\n' >"$F/home/.hermes/config.yaml"
 printf 'OWN=mine\n' >"$F/home/.hermes/.env"
 cp "$sync" "$F/home/.local/bin/hermes-config-sync"; chmod +x "$F/home/.local/bin/hermes-config-sync"
-cp "$REPO/home/dot_local/share/dotfiles/hermes/SKILL.md" "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch.sh" "$F/home/.local/share/dotfiles/hermes/"
+cp "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch.sh" "$F/home/.local/share/dotfiles/hermes/"
 mkdir -p "$F/home/.local/share/dotfiles/hermes/storage-watch" "$F/home/.local/share/dotfiles/hermes/morwen"
 cp "$REPO/home/dot_local/share/dotfiles/hermes/storage-watch/SKILL.md" "$F/home/.local/share/dotfiles/hermes/storage-watch/"
 cp "$REPO/home/dot_local/share/dotfiles/hermes/morwen/SKILL.md" "$F/home/.local/share/dotfiles/hermes/morwen/"
