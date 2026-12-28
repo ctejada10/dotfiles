@@ -32,16 +32,6 @@
 		<integer>{{ if .isAgent }}37{{ else }}7{{ end }}</integer>
 	</dict>
 
-	<!-- The script also sets its own PATH, and finds git, gh, brew and chezmoi
-	     in /opt/homebrew/bin. -->
-	<key>EnvironmentVariables</key>
-	<dict>
-		<key>HOME</key>
-		<string>{{ .chezmoi.homeDir }}</string>
-		<key>PATH</key>
-		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-	</dict>
-
 	<key>WorkingDirectory</key>
 	<string>{{ .chezmoi.homeDir }}</string>
 
