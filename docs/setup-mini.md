@@ -616,6 +616,14 @@ T3's Antigravity provider has open bugs, so it only ever runs as a child:
   asks about risky ones, and Codex hands routine approvals to its own
   reviewer, so a child thread doesn't stall waiting for you.
 - Maintenance → **Continue threads after restarts:** on.
+- **New threads start in a worktree.** This repo's `t3.json`
+  and those of scripts, rivendell, morwen and manwe ask for one and add buttons
+  for the repo's checks. The Python repos also run `uv sync` there before the
+  agent starts. A value set in T3 wins over the file, so leave the workspace
+  default on Inherit. T3 runs a repo's scripts only once you import them:
+  Settings → Projects → the project → Actions.
+- Browser → **Agent browser access:** on, for
+  [setup after a deploy](#t3s-browser-and-setup-after-a-deploy).
 - **Worktrees:**
   - **Worktree location:** Default. That's `~/.t3/worktrees`, which the
     cleanup job leaves to T3.
@@ -637,6 +645,19 @@ when a follow-up or a rollback reaches a thread whose worktree folder is gone,
 T3 runs `git worktree prune` in the project's checkout, and that checkout used
 to be in Dropbox (#3). The checkouts are plain clones in `~/src` now (#5), so
 the prune is harmless and turning them on is a choice, not a risk.
+
+### T3's browser and setup after a deploy
+
+Ask a T3 thread to "do the after-deploy steps" and Claude follows
+`~/.claude/skills/after-deploy`: it reads the repo's checklist, shows you the
+steps, and runs the ones you approve by command or in T3's browser.
+
+- At a sign-in, press **Take control** in the browser panel, sign in, and hand
+  it back. Agents never type a password or read a secret.
+- Passkeys don't work in a browser streamed from the mini. For those sites the
+  agent writes a prompt for Claude in Chrome on the laptop.
+- For a Mac app on the mini it writes a prompt for the Claude app there, which
+  has its own computer use setting and asks before it uses each app.
 
 ## 6. T3 Connect
 

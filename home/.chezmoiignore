@@ -125,6 +125,7 @@ Library/LaunchAgents/com.carlosetejada.takku-auto.plist
 .claude/skills/gardener
 .claude/skills/footgun-sweep
 .claude/skills/comment-audit
+.claude/skills/after-deploy
 .local/bin/proof
 .local/bin/footguns
 .local/bin/comment-ratchet
