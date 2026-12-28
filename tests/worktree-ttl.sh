@@ -18,7 +18,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 JOB="$REPO/home/dot_local/bin/executable_worktree-ttl"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/worktree-ttl.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/worktree-ttl.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases take read permission away; give it back so the sandbox can go.
 trap 'chmod -R u+rwx -- "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 REALGIT=$(command -v git)
@@ -1393,6 +1394,57 @@ says "$O" KEEP $LANDED own/old own/gone co/cl
 chk "and is flagged once" "[ \"\$(grep -c 'pending steps can.t be read' '$ATT')\" = 1 ]"
 chmod 644 "$GATES/gates.md"
 rm -r -- "$DRAFTS/own" "$GATES/gates.md"
+
+echo "-- a lost watchdog cannot leave a call running"
+sed -n '/^timed() {/,/^}/p' "$JOB" >"$T/timed.sh"
+cat >"$T/slow.pl" <<'EOF'
+$| = 1;
+$SIG{TERM} = sub { print "TERM\n" };
+print "$$\n";
+sleep 21;
+sleep 21;
+EOF
+for sig in PROF KILL TERM HUP; do
+  /bin/bash -uc '
+    . "$1/timed.sh"
+    timed 5 "$1/call.out" "$1/call.err" perl "$1/slow.pl"
+    echo "$?" >"$1/call.rc"
+  ' _ "$T" &
+  runner=$!
+  for ((i=0; i<20; i++)); do
+    [ -s "$T/call.out" ] && break
+    sleep 0.05
+  done
+  # The watchdog is the deepest bash under the runner.
+  dog=$runner
+  while kid=$(pgrep -P "$dog" -x bash | head -1) && [ -n "$kid" ]; do dog=$kid; done
+  if read -r call <"$T/call.out" && [ "$dog" != "$runner" ] && kill -"$sig" "$dog"; then
+    # A lost watchdog stops the call at once, well before the 5s deadline;
+    # the 2s is slack for scheduling.
+    for ((i=0; i<40; i++)); do
+      [ -s "$T/call.rc" ] && ! kill -0 "$call" 2>/dev/null && break
+      sleep 0.05
+    done
+    if kill -0 "$call" 2>/dev/null || [ ! -s "$T/call.rc" ]; then
+      bad "watchdog killed by $sig left the call running"
+      kill -KILL "$call" 2>/dev/null
+    else
+      chk "watchdog killed by $sig stops the call and says so" \
+        "[ \"\$(cat '$T/call.rc')\" = 1 ] && [ \"\$(cat '$T/call.err')\" = 'perl lost its watchdog' ]"
+    fi
+  else
+    bad "could not send $sig to the watchdog"
+  fi
+  wait "$runner"
+  rm -f "$T/call.rc" "$T/call.out"
+done
+chk "a call that writes a status to any fd keeps its own exit code" \
+  "/bin/bash -uc '. \"$T/timed.sh\"; for fd in 3 4 5 6 7 8 9 10 11 12 63 255; do timed 5 /dev/null /dev/null /bin/bash -c \"echo exit 0 >&\$fd; exit 7\"; [ \$? = 7 ] || exit 1; done' 2>/dev/null"
+chk "60 calls in one function under a 48-file limit all succeed" \
+  "/bin/bash -uc 'ulimit -n 48; . \"$T/timed.sh\"; f() { local i; for ((i=0; i<60; i++)); do timed 5 /dev/null /dev/null /usr/bin/true || return 1; done; }; f' 2>/dev/null"
+echo 'sleep 3' >"$T/slow-env"
+chk "a slow BASH_ENV does not hold up the call" \
+  "/bin/bash -uc 'export BASH_ENV=\"$T/slow-env\"; . \"$T/timed.sh\"; s=\$SECONDS; timed 1 /dev/null /dev/null /usr/bin/true && [ \$((SECONDS - s)) -lt 2 ]'"
 
 echo "-- T3 that cannot answer"
 thread f1 pown false "$(date +%s)" Failing "nothing named"

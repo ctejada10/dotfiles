@@ -133,6 +133,14 @@ section "a Python file that doesn't parse"
 printf 'def broken(:\n    # still counted\n' > "$repo/src/broken.py"; commit broken
 grep -qx $'1\tsrc/broken.py' < <(cr count) && pass "falls back to whole-line comments" || fail "falls back to whole-line comments" "$(cr count)"
 
+section "diff: file names git quotes or tab-pads"
+printf '# Add one for a space.\n' > "$repo/src/my file.py"
+printf '# Add one for an accent.\n' > "$repo/src/café.py"
+commit names
+out=$(cr diff main 2>&1)
+grep -qF 'src/my file.py:1: # Add one for a space.' <<< "$out" && pass "lists a comment added in a file whose name has a space" || fail "lists a comment added in a file whose name has a space" "$out"
+grep -qF 'src/café.py:1: # Add one for an accent.' <<< "$out" && pass "lists a comment added in a file whose name has a non-ASCII character" || fail "lists a comment added in a file whose name has a non-ASCII character" "$out"
+
 section "same: only comments changed"
 git -C "$repo" switch -q main
 git -C "$repo" switch -q -c audit
@@ -143,6 +151,36 @@ expect_exit 0 "deleting comments only passes" cr same main
 printf 'echo extra\n' >> "$repo/src/job.sh"; commit code
 expect_exit 1 "a code change fails" cr same main
 out=$(cr same main 2>&1); grep -q 'src/job.sh: its code changed' <<< "$out" && pass "and names the file" || fail "and names the file" "$out"
+
+section "same: files the ratchet does not count"
+git -C "$repo" switch -q main
+for file in config.json src/App.swift src/tool; do
+  git -C "$repo" switch -q main; git -C "$repo" switch -q -c "uncounted-${file//\//-}"
+  printf 'changed\n' > "$repo/$file"; commit "$file"
+  expect_exit 1 "a change to $file fails" cr same main
+  out=$(cr same main 2>&1); grep -q "$file: its code changed" <<< "$out" && pass "and names it" || fail "and names it" "$out"
+done
+
+section "same: JavaScript lines that start like a comment"
+git -C "$repo" switch -q main; git -C "$repo" switch -q -c slashbase
+printf 'class A {\n  *items() { return 1; }\n}\nconst t = a\n  * rate;\n/* a */ send();\n/** doc\n * body\n */\nrun();\nconst open = "/*";\nlet x = 1;\nconst tick = `//`;\nlet y = 1;\nconst q = "it'\''s"; // note\nlet z = 1;\nconst nest = `a ${`//`} b`;\n' > "$repo/web/gen.js"
+commit slashbase
+slash_case() {
+  local label="$1" from="$2" to="$3" want="$4"
+  git -C "$repo" switch -q slashbase; git -C "$repo" switch -q -c "slash-case"
+  edit "s|$from|$to|" "$repo/web/gen.js"; commit slash-case
+  expect_exit "$want" "$label" cr same slashbase
+  git -C "$repo" switch -q slashbase; git -C "$repo" branch -q -D slash-case
+}
+slash_case "a generator method line that changed fails" '\*items() {' '*other() {' 1
+slash_case "a continuation line starting with * that changed fails" '  \* rate;' '  * rate2;' 1
+slash_case "code after a one-line block comment that changed fails" '/\* a \*/ send();' '/* a */ drop();' 1
+slash_case "a changed doc comment body still passes" ' \* body' ' * other body' 0
+slash_case "code after a /* inside a double-quoted string that changed fails" 'let x = 1;' 'let x = 2;' 1
+slash_case "code after a // inside a template string that changed fails" 'let y = 1;' 'let y = 2;' 1
+slash_case "code after an apostrophe inside a string that changed fails" 'let z = 1;' 'let z = 2;' 1
+slash_case "code after a // inside a nested template literal that changed fails" '} b`;' '} c`;' 1
+slash_case "a changed comment after a string still passes" '// note' '// other note' 0
 
 section "next and audited"
 git -C "$repo" switch -q main

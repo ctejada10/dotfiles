@@ -33,6 +33,8 @@ function extract {
 function trash () {
   # Not "path": in zsh that is PATH as an array, so a local one empties PATH.
   local file
+  # Only macOS has one by default.
+  [[ -d ~/.Trash ]] || mkdir -p ~/.Trash
   for file in "$@"; do
     # ignore any arguments
     if [[ "$file" = -* ]]; then :

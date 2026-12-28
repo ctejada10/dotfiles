@@ -19,7 +19,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 JOB="$REPO/home/dot_local/bin/executable_repo-snapshots"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/repo-snapshots.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/repo-snapshots.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases lock a folder; unlock it so the sandbox can go.
 trap 'chflags -R nouchg "$T" 2>/dev/null; chmod -R u+rwx "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 REALGIT=$(command -v git)
@@ -391,6 +392,19 @@ run 2026-04-05 --root "$T/alt/src" --dest "$T/alt/nobox/backups/r/s"
 [ "$RC" = 1 ] && [ ! -e "$T/alt/nobox" ] && grep -Fxq "$T/alt/nobox/backups | $NOBACKUPS" "$ATT" \
   && pass "but never the folder two levels above DEST" || fail "but never the folder two levels above DEST" "$(cat "$OUT")"
 
+section "a commit on a detached HEAD makes a new bundle"
+mkdir -p "$T/det/src" "$T/det/box/backups"
+git init -q "$T/det/src/d"
+commit "$T/det/src/d" d1
+git -C "$T/det/src/d" checkout -q --detach
+DETDEST="$T/det/box/backups/r/s"
+run 2026-05-01 --root "$T/det/src" --dest "$DETDEST"
+commit "$T/det/src/d" d2
+run 2026-05-08 --root "$T/det/src" --dest "$DETDEST"
+[ "$RC" = 0 ] && [ -f "$DETDEST/d/2026-05-08.bundle" ] \
+  && git bundle list-heads "$DETDEST/d/2026-05-08.bundle" | grep -Fq "$(git -C "$T/det/src/d" rev-parse HEAD) HEAD" \
+  && pass "a new bundle holds the commit that only HEAD reaches" || fail "a new bundle holds the commit that only HEAD reaches" "$(cat "$OUT")"
+
 section "guards"
 mkdir "$LOGS/run.lock" && echo $$ >"$LOGS/run.lock/pid"
 run 2026-04-12
@@ -415,7 +429,7 @@ section "the git commands it ran"
 # checking a bundle, and a clone of it into the job's own scratch folder.
 guards='-c maintenance\.auto=false -c gc\.auto=0 -c core\.fsmonitor=false -c core\.hooksPath=/dev/null'
 tre=$(printf '%s' "$T" | sed 's/[][\.*^$()+?{|]/\\&/g')
-odd=$(grep -Ev "^$guards (--version|-C .+ for-each-ref --format=.+|-C .+ bundle (create|verify) --quiet .+|clone --quiet --mirror -- .+ $tre/tmp/repo-snapshots\.[^/]+/check\.git)\$" "$T/git-calls.log")
+odd=$(grep -Ev "^$guards (--version|-C .+ (for-each-ref --format=.+|symbolic-ref -q HEAD|rev-parse -q --verify HEAD)|-C .+ bundle (create|verify) --quiet .+|clone --quiet --mirror -- .+ $tre/tmp/repo-snapshots\.[^/]+/check\.git)\$" "$T/git-calls.log")
 [ -z "$odd" ] && pass "no fetch, gc or write to a repo, and every git call carries the guard settings" \
   || fail "no fetch, gc or write to a repo, and every git call carries the guard settings" "$(sort -u <<<"$odd" | head -10)"
 [ -z "$(ls -A "$T/tmp")" ] && pass "its scratch folder goes when it is done" || fail "its scratch folder goes when it is done" "$(ls -lA "$T/tmp")"

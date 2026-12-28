@@ -121,7 +121,9 @@ out=$(run unattended 'not json')
 [ "$out" = "exit=0" ] && pass "malformed JSON: nothing, exit 0" || fail "malformed JSON: nothing, exit 0" "$out"
 out=$(run unattended '{"hook_event_name":"UserPromptSubmit","prompt":""}')
 [ "$out" = "exit=0" ] && pass "an empty message: nothing, exit 0" || fail "an empty message: nothing, exit 0" "$out"
-out=$(printf '%s' "$(msg "Add a flag")" | env -i PATH=/usr/bin:/bin HOME="$(mktemp -d)" /bin/bash "$hook"; echo "exit=$?")
+empty_home=$(mktemp -d)
+out=$(printf '%s' "$(msg "Add a flag")" | env -i PATH=/usr/bin:/bin HOME="$empty_home" /bin/bash "$hook"; echo "exit=$?")
+rm -rf "$empty_home"
 [ "$out" = "exit=0" ] && pass "no routing.md: nothing, exit 0" || fail "no routing.md: nothing, exit 0" "$out"
 
 section "what Carlos's messages get"

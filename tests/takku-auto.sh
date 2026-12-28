@@ -37,7 +37,7 @@ plutil -lint "$plist" >/dev/null 2>&1 && pass "its plist is valid" || fail "its 
 grep -q '^load takku-auto ' < <(cz execute-template < "$REPO/home/.chezmoiscripts/run_after_59-launch-agents.sh.tmpl") \
   && pass "the launch-agents script loads it" || fail "the launch-agents script loads it"
 
-PY=/opt/homebrew/opt/python@3.14/bin/python3.14
+PY="${TAKKU_AUTO_PY:-/opt/homebrew/opt/python@3.14/bin/python3.14}"
 if [ ! -x "$PY" ]; then
   echo "takku-auto: no $PY here, so the rules aren't run"
   rm -rf "$SANDBOX"
@@ -83,7 +83,7 @@ check("a recording that ended on its own clears 'started'",
 check("it waits out the cooldown after a press, then tries again if Takku still isn't recording",
       run_steps([(True, False)] * 4) == ["", "start", "", "start"])
 
-import tempfile, pathlib
+import contextlib, io, tempfile, pathlib
 d = pathlib.Path(tempfile.mkdtemp())
 state = ta.State(on=2, off=0, started=True, toggled_at=5.0)
 ta.save_state(state, d / "s" / "state.json")
@@ -95,8 +95,31 @@ check("only a status line starting with 'recording' counts",
       ta.is_recording(lambda a: "recording · Meeting · Notes\n    ABC\n")
       and not ta.is_recording(lambda a: "processing · Meeting\n    ABC\n")
       and not ta.is_recording(lambda a: ""))
+
+from types import SimpleNamespace
+
+def main_sends(status):
+    """Runs main() as a Mac in a meeting for a while; True when it pressed the shortcut."""
+    sent = []
+    home = pathlib.Path(tempfile.mkdtemp())
+    ta.save_state(ta.State(on=5), home / "state.json")
+    ta.TAKKU = "/bin/sh"
+    def read(args):
+        return "123\n" if args[0].endswith("pgrep") else status
+    signal = SimpleNamespace(DEFAULT_PROCESSES=("zoom",), read_signal=lambda p: SimpleNamespace(state="on"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = ta.main([], read=read, signal=signal, send=lambda: sent.append(1) or "",
+                     now=lambda: 10000.0, state_path=home / "state.json")
+    return rc == 0 and bool(sent)
+
+check("in a meeting with Takku not recording, it presses the shortcut", main_sends(""))
+check("in a meeting with Takku already recording, it presses nothing", not main_sends("recording · Meeting\n"))
+check("when `takku status` can't be read, it presses nothing", not main_sends(None))
+check("run() reports a failed command as None, not as empty output",
+      ta.run(["/usr/bin/false"]) is None and ta.run(["/nonexistent/x"]) is None and ta.run(["/bin/echo", "hi"]) == "hi\n")
 PYEOF
 )
+rc=$?
 while IFS= read -r line; do
   case "$line" in
     "ok   "*) pass "${line#ok   }" ;;
@@ -104,6 +127,7 @@ while IFS= read -r line; do
     *) fail "the rules ran" "$line" ;;
   esac
 done <<< "$out"
+[ "$rc" = 0 ] && pass "the rules script ran to the end" || fail "the rules script ran to the end" "exit $rc"
 rm -rf "$SANDBOX"
 
 summary

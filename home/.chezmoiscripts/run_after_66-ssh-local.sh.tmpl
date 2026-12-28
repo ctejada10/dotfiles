@@ -45,7 +45,13 @@ done
 block+=$'\n'"$end"
 
 own=""
-[ -f "$file" ] && own=$(awk -v b="$begin" -v e="$end" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' "$file")
+if [ -f "$file" ]; then
+  own=$(awk -v b="$begin" -v e="$end" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip { print } END { exit skip }' "$file")
+  if [ $? -ne 0 ]; then
+    warn "the block in ~/.ssh/config.local has no end marker, so the file was left as it was; restore the end line, or delete the block, to let the next apply write it"
+    exit 0
+  fi
+fi
 new=$block
 [ -n "$own" ] && new+=$'\n'"$own"
 [ -f "$file" ] && [ "$(cat "$file")" = "$new" ] && exit 0

@@ -285,10 +285,11 @@ def settings_lines(text, role, home):
         for tag in TEMPLATE_TAG.finditer(line):
             action = tag.group(1)
             if action.startswith("if "):
-                stack.append([condition(action[3:], role), False])
+                stack.append([condition(action[3:], role), False, []])
             elif action.startswith("else if "):
                 if stack:
-                    stack[-1] = [condition(action[8:], role), False]
+                    stack[-1][2].append(stack[-1][0])
+                    stack[-1][0] = condition(action[8:], role)
             elif action == "else":
                 if stack:
                     stack[-1][1] = True
@@ -296,7 +297,7 @@ def settings_lines(text, role, home):
                 if stack:
                     stack.pop()
             elif re.match(r"(with|range|define|block)\b", action):
-                stack.append([None, False])
+                stack.append([None, False, []])
         match = re.match(r"\s*(defaults_set_host|defaults_set_root|defaults_set|defaults_unset)\s", line)
         if not match or "{{" in line:
             continue
@@ -311,8 +312,13 @@ def settings_lines(text, role, home):
         if "$" in domain or "$" in key:
             continue
         active = True
-        for cond, in_else in stack:
-            branch = None if cond is None else (not cond if in_else else cond)
+        for cond, in_else, earlier in stack:
+            if any(c is None for c in earlier):
+                branch = None
+            elif any(earlier):
+                branch = False
+            else:
+                branch = None if cond is None else (not cond if in_else else cond)
             active = active and branch is True
         entry = {"kind": kind, "domain": domain, "key": key, "host": kind == "defaults_set_host", "active": active}
         if kind != "defaults_unset":

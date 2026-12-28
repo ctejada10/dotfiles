@@ -34,7 +34,7 @@
 
 ## Git
 - Never commit unless I asked in that message. "Create a branch" is not permission to commit.
-- Never add a Co-Authored-By or any attribution trailer unless the repo's own file says to.
+- Never add a Co-Authored-By or any attribution trailer, even where the repo's own file says to.
 - Default to a branch off main. A worktree only if I ask, and clean it up after.
 - One consolidated PR per unit of work. Don't split it.
 - Never run `git push --force`, `git gc`, `git repack` or `git prune` in a repo under
@@ -42,8 +42,6 @@
 
 ## Done means
 - Targeted tests first. Full suite, lint and type-check before you call it done.
-- Coverage is welded into addopts in hurin, rivendell and media-organizer, so a subset run
-  needs `--no-cov` or it fails with every test passing. Run the full `make test` before pushing.
 - If a repo has no mypy config, don't add one yourself. Show me the options (how strict, which
   paths, whether CI gates on it, the error count at each level) and ask which I want. Same for
   ruff, a formatter, or a coverage floor. Never add tooling config unasked.

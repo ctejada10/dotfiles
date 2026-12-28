@@ -21,7 +21,7 @@ ssh:
   # signatures still verify; validBefore stops them vouching for anything new.
   retiredSigning:
     - public: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDBVuQhsH411/O/wIZ8ARUHtYaRB3mZbrwQUKSbmq7WR"
-      validBefore: ""
+      validBefore: "20261030Z"
   # Phones and tablets that log in to the servers and the mini, each with a key
   # of its own held by its SSH app, Blink Shell. The iPhone's and the iPad's are
   # RSA keys, not Secure Enclave ones; a new device's key is made in the Secure
@@ -35,11 +35,9 @@ ssh:
 
 email: "carlos@carlosetejada.com"
 
-# The personal age key, in 1Password only. It is read with op when re-sealing
-# on the mini and is never written to disk on any machine. Once Hurin's first
-# re-seal is done, every Hurin blob is sealed to its public half and to the
-# key of the server it deploys to; until then tilde's old key opens them
-# (README, "Re-sealing secrets"). Rivendell has no blobs: it reads 1Password.
+# The personal age key, in 1Password only and never written to disk on any
+# machine. The laptop's personal backup is sealed to its public half, and a
+# restore reads the private half from 1Password.
 #
 # It is post-quantum, ML-KEM-768 with X25519 (age-keygen -pq, age 1.3 and
 # later), made in 1Password on 3 Dec 2026 (docs/setup-macs.md, "Moving to a

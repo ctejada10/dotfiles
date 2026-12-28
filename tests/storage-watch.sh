@@ -17,7 +17,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 JOB="$REPO/home/dot_local/share/dotfiles/hermes/storage-watch.sh"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/storage-watch.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/storage-watch.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 trap 'rm -rf -- "$T"' EXIT
 export HOME="$T/home" TMPDIR="$T/tmp"
 unset HERMES_REAL_HOME

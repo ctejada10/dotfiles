@@ -525,6 +525,13 @@ for role in "${roles[@]}"; do
                 grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
     *)             grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
   esac
+  # The mini imports AGENTS.md instead of carrying the rule; the rest carry it themselves.
+  if [ "$role" != agent-mini ]; then
+    grep -qiE 'attribution.*unless|unless.*(repo|file).*(says|asks)' <<< "$out" \
+      && fail "$role lets no repo file ask for an attribution trailer" "$(grep -iE 'attribution|Co-Authored' <<< "$out")" \
+      || pass "$role lets no repo file ask for an attribution trailer"
+    grep -qi 'Co-Authored-By' <<< "$out" && pass "$role forbids a Co-Authored-By trailer" || fail "$role forbids a Co-Authored-By trailer"
+  fi
 done
 
 section "the mini's Git config"
@@ -729,7 +736,7 @@ if [ "$(uname)" = Darwin ]; then
     && pass "as written now, it encrypts to the personal age key and restores with its 1Password item" \
     || fail "as written now, it encrypts to the personal age key and restores with its 1Password item" "$conf"
   lacks "$list" "src" && pass "chezmoi no longer links ~/src into Dropbox" || fail "chezmoi no longer links ~/src into Dropbox"
-  grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/hurin" <<< "$clone" \
+  grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/rivendell" <<< "$clone" \
     && pass "it clones cv and scripts, and none of the mini's other repos" || fail "it clones cv and scripts, and none of the mini's other repos"
   # The laptop's Git has no credential helper: scripts is private, and only
   # SSH through 1Password's agent gets it.

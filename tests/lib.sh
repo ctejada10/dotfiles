@@ -14,7 +14,8 @@ PASS=0
 FAIL=0
 
 pass() { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
-fail() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/        /'; }
+# Returns 0 whatever the detail, so "cond && fail ... || pass ..." never also passes.
+fail() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; if [ -n "${2:-}" ]; then printf '%s\n' "$2" | sed 's/^/        /'; fi; }
 section() { printf '\n%s\n' "$1"; }
 
 # expect_exit <exit> <label> <command...>: the command exits as said.

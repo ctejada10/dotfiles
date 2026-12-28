@@ -14,8 +14,10 @@ if sh tests/check-secrets.sh; then echo "  ok    no key material, fonts or 1Pass
 
 tests=(
   tests/migrate-bin.sh
+  tests/lib-fail.sh
   tests/lint.sh
   tests/check-roles.sh
+  tests/allowed-signers.sh
   tests/guard-git.sh
   tests/guard-t3.sh
   tests/merge-check.sh
@@ -24,6 +26,7 @@ tests=(
   tests/comment-ratchet.sh
   tests/merge-notify.sh
   tests/guard-vault.sh
+  tests/mktemp-fails.sh
   tests/warn-risky.sh
   tests/agent-gate.sh
   tests/route-reminder.sh
@@ -42,16 +45,20 @@ tests=(
   tests/personal-backup.sh
   tests/amonsul-ssh.sh
   tests/deploy-gate.sh
-  tests/deploy-age-key.sh
   tests/rivendell-units.sh
   tests/reboot-check.sh
   tests/ansible.sh
+  tests/ansible-no-log.sh
+  tests/ansible-scan.sh
   tests/reaches-server-test.sh
   tests/apply-twice.sh
   tests/zsh-baseline.sh
+  tests/zsh-trash.sh
+  tests/tmux-window-name.sh
   tests/ssh-completion.sh
   tests/finder-view.sh
   tests/downloads-links.sh
+  tests/monolisa.sh
   tests/ssh-local.sh
   tests/gmail-rules.sh
   tests/meeting-signal.sh
