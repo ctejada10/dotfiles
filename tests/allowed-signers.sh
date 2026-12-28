@@ -11,7 +11,10 @@ src="$REPO/home/private_dot_ssh/allowed_signers.tmpl"
 retired=$(sed -n '/^  retiredSigning:/,/^  [a-z]/s/^    - public: "\(.*\)"$/\1/p' "$REPO/home/.chezmoidata/keys.yaml")
 [ -n "$retired" ] && pass "keys.yaml lists a retired signing key" || fail "keys.yaml lists a retired signing key"
 
-sandbox agent-mini
+# Every role renders the retired keys, and agent-mini renders on macOS only.
+role=agent-mini
+[ "$(uname)" = Linux ] && role=ci
+sandbox "$role"
 out=$(cz execute-template < "$src" 2>&1)
 while IFS= read -r key; do
   [ -n "$key" ] || continue
