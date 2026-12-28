@@ -12,7 +12,11 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/mktemp-fails.XXXXXX")" || exit 1
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/bin"
 printf '#!/bin/sh\necho "mktemp: stand-in that always fails" >&2\nexit 1\n' > "$scratch/bin/mktemp"
-chmod +x "$scratch/bin/mktemp"
+# Off macOS most of these tests stop before their mktemp, and personal-backup's
+# stops without age. These stand-ins get every one of them there.
+printf '#!/bin/sh\necho Darwin\n' > "$scratch/bin/uname"
+printf '#!/bin/sh\nexit 1\n' | tee "$scratch/bin/age" > "$scratch/bin/age-keygen"
+chmod +x "$scratch/bin/"*
 
 section "tests that make their own scratch folder"
 for name in guard-vault personal-backup repo-snapshots worktree-ttl mac-freeze storage-watch; do
