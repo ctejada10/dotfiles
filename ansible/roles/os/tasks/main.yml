@@ -121,7 +121,7 @@
     # can cut containers and other users off from files they read there now.
     os_chmod_home_folders: false
     # Ubuntu's own 022, not the role's 027: the deploy writes files that
-    # containers running as other users read, as Húrin's do.
+    # containers running as other users read.
     os_env_umask: "022"
     # The role's passwdqc minimums, but enforced only when users change their
     # own password: passwdqc's default refuses a weak one from root too, which

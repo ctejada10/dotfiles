@@ -82,7 +82,7 @@ print('mains=' + str(len(mains)) + ' of ' + str(max(pinned)))
 print('unpinned=' + ' '.join(f'{i}:{a}' for i, a in enumerate(mains, 1) if a.lower() not in pinned.get(i, [])))
 print('hud=' + ' '.join(f"{k}:{bound[k]['mod']}+{bound[k]['key']}" for k in ('display-current-layout', 'relaunch-amethyst') if k in bound))
 PY
-)
+) || fail "the rules ran" "python exited $?"
 val() { sed -n "s/^$1=//p" <<< "$out"; }
 [ -z "$(val dupes)" ] && pass "binds every key once" || fail "binds every key once" "$(val dupes)"
 m=$(val mains); [ "${m% of *}" = "${m#* of }" ] && [ -z "$(val unpinned)" ] \

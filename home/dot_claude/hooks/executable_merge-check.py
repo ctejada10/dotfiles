@@ -153,7 +153,7 @@ def problems(cwd, action, sha, allowed):
                      "with a merge, push, or wait for GitHub to work it out, and check again.")
     if action == "merge" and pr.get("mergeStateStatus") not in ("CLEAN", "HAS_HOOKS"):
         found.append(f"The PR's merge state is {pr.get('mergeStateStatus') or 'UNKNOWN'}, not CLEAN.")
-    body = str(pr.get("body") or "")
+    body = str(pr.get("body") or "").replace("\r\n", "\n")
     lines = [line.strip() for line in body.splitlines() if line.strip()]
     if lines and lines[0].upper().startswith("WAITING:"):
         found.append(f"The PR body opens with {lines[0]!r}. Take that line out only once its reason is gone.")
@@ -181,9 +181,14 @@ def problems(cwd, action, sha, allowed):
         except (KeyError, TypeError):
             found.append(f"`gh api graphql` gave no answer: {json.dumps(graph.get('errors', graph))[:300]}")
 
+    renamed = []
     if re.fullmatch(r"[0-9a-fA-F]{40}", head):
         compared = ask(run_json, "gh", "api", f"repos/{owner}/{name}/compare/{pr.get('baseRefName')}...{head}")
         if isinstance(compared, dict):
+            # gh pr view lists a renamed file by its new path only, so a file
+            # renamed away from the wait list is found by its old one here.
+            renamed = [str(f["previous_filename"]) for f in compared.get("files") or []
+                       if isinstance(f, dict) and f.get("previous_filename")]
             behind = compared.get("behind_by")
             if not isinstance(behind, int):
                 found.append(f"GitHub can't say whether the branch is behind {pr.get('baseRefName')}.")
@@ -198,7 +203,7 @@ def problems(cwd, action, sha, allowed):
     if len(files) < (pr.get("changedFiles") or 0):
         found.append(f"The PR changes {pr.get('changedFiles')} files and gh lists only {len(files)}, so the wait list can't be checked.")
     try:
-        held = waits(f"{owner}/{name}", files)
+        held = waits(f"{owner}/{name}", files + renamed)
     except (OSError, ValueError, AttributeError, TypeError) as error:
         found.append(f"merge-wait.json can't be read: {error}.")
     else:

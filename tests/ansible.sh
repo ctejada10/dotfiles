@@ -253,7 +253,7 @@ section "the scan fails only on a port that answers undeclared"
 scan_that=$(cd "$dir" && uv run --quiet python -c '
 import yaml
 play = next(p for p in yaml.safe_load(open("site.yml")) if "scan" in p.get("tags", []))
-task = next(t for t in play["tasks"] if "ansible.builtin.assert" in t)
+task = next(t for t in play["tasks"] if t.get("name") == "Fail when a port answers that isn'"'"'t declared")
 print(task["ansible.builtin.assert"]["that"])')
 scan() { (cd "$dir" && uv run --quiet ansible localhost -o -m ansible.builtin.assert -a "that='$scan_that'" -e "{\"open\": $1, \"expected\": $2}" 2>&1); }
 out=$(scan '[6969]' '[80, 443, 6969]') && pass "passes with a declared port closed" || fail "passes with a declared port closed" "$out"
@@ -283,6 +283,7 @@ cat > "$work/bin/nmap" <<'NMAP'
 for a; do last=$a; done
 echo "$last" >> "$FAKE_NMAP_LOG"
 printf 'Host: %s ()\tPorts: %s\n' "$last" "$FAKE_OPEN"
+echo "# Nmap done at Sat Dec 26 00:00:00 2026 -- 1 IP address (1 host up) scanned in 5.00 seconds"
 NMAP
 chmod +x "$work/bin/nmap"
 printf 'hosts:\n  dor-lomin:\n    display: D\n    address: 192.0.2.10\n    port: 6969\n    user: admin\n    deploy: true\n  esgaroth:\n    display: E\n    address: 192.0.2.11\n    port: 22\n    user: admin\n    deploy: false\n' > "$work/scan-hosts.yaml"

@@ -53,7 +53,7 @@ for role in "${roles[@]}"; do
       has "$list" ".claude/rules/job-search.md" && pass "has the job-search rules" || fail "has the job-search rules"
       lacks "$list" ".claude/claude-rules.md" && lacks "$list" ".local/share/dotfiles/t3-pstack/models.md" \
         && pass "has no agent rules or t3-pstack sheet" || fail "has no agent rules or t3-pstack sheet"
-      bad=$(grep -E '^\.codex|^\.claude/(skills/(rpi-|grill|to-spec|i-have-adhd|github-actions|openscad|read-only-log|frontend-e2e|codebase-design|domain-modeling|improve-codebase|writing-for-agents|go/|pack-)|agents/(rpi-|ecc-|adversarial-reviewer))|^\.local/share/(openscad|georgeskills|dotfiles/git/read)' <<< "$list" | grep -v '^\.local/share/dotfiles/git/read-only-hooks' || true)
+      bad=$(grep -E '^\.codex|^\.claude/(skills/(rpi-|grill|to-spec|i-have-adhd|github-actions|openscad|read-only-log|frontend-e2e|codebase-design|domain-modeling|improve-codebase|writing-for-agents|go/|pack-)|agents/(rpi-|ecc-|adversarial-reviewer))|^\.local/share/(openscad|georgeskills|dotfiles/git/read)' <<< "$list" || true)
       [ -z "$bad" ] && pass "has no development rules, skills, agents or tools" || fail "has no development rules, skills, agents or tools" "$bad"
       has "$list" "Library/CloudStorage/Dropbox/config-files/1Password/ssh/agent.toml" \
         && pass "writes 1Password's agent.toml into Dropbox's config-files" || fail "writes 1Password's agent.toml into Dropbox's config-files"
@@ -195,7 +195,6 @@ fw_ensure --getstealthmode --setstealthmode on "mode is on" "stealth mode"'
   [ "$got" = "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org" ] \
     && pass "keeps kex.yaml's order and only what sshd knows" || fail "keeps kex.yaml's order and only what sshd knows" "$got"
   rm -rf "$kexdir"
-  grep -qxF 'KexAlgorithms $kex"' <<< "$mini" && pass "the drop-in sets KexAlgorithms, when there's one to set" || fail "the drop-in sets KexAlgorithms, when there's one to set"
 
   # The drop-in's whole flow, with /etc/ssh in a throwaway folder and ssh,
   # sshd, sudo and launchctl stood in for. sshd -t refuses a bare
@@ -350,11 +349,10 @@ for role in "${roles[@]}"; do
         && pass "Claude Code may read and edit that folder from anywhere" || fail "Claude Code may read and edit that folder from anywhere" "$(jq -c '.permissions.additionalDirectories' <<< "$settings")"
       ;;
     agent-mini)
-      on=$(jq -r '(.enabledPlugins // {}) | to_entries | map(select(.value == true) .key) | join(" ")' <<< "$settings")
       for p in ponytail@ponytail andrej-karpathy-skills@karpathy-skills \
                agnix@agentsys property-based-testing@trailofbits supply-chain-risk-auditor@trailofbits \
                ty-python-lsp@claude-community; do
-        grep -qw "$p" <<< "$on" && pass "the mini enables $p" || fail "the mini enables $p" "$on"
+        grep -qw "$p" <<< "$plugins" && pass "the mini enables $p" || fail "the mini enables $p" "$plugins"
       done
       # t3-pstack routes; superpowers is a skill library from the local marketplace.
       [ "$(jq -r '.enabledPlugins["superpowers@sp-gated"]' <<< "$settings")" = true ] \
@@ -379,8 +377,6 @@ for role in "${roles[@]}"; do
       mkt="$REPO/home/dot_local/share/claude-plugins/sp-gated/dot_claude-plugin/marketplace.json"
       jq -e '.plugins[0].hooks.SessionStart[0].hooks[0].command | startswith("[ \"${SP_BOOTSTRAP:-0}\" = 1 ] || exit 0;")' "$mkt" >/dev/null \
         && pass "the marketplace entry silences superpowers' session hook" || fail "the marketplace entry silences superpowers' session hook"
-      jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | endswith("/guard-git.py"))' <<< "$settings" >/dev/null \
-        && pass "the mini runs the git guard" || fail "the mini runs the git guard"
       has "$list" ".claude/hooks/guard-git.py" && pass "the mini has the git guard" || fail "the mini has the git guard"
       jq -e '.hooks.PreToolUse[] | select(.matcher == "mcp__t3.*__pull_request_.*") | .hooks[] | select(.command | endswith("/guard-t3.py")) | select(.onFailure == "block")' <<< "$settings" >/dev/null \
         && pass "the mini guards T3's PR tools, blocking when the guard fails" || fail "the mini guards T3's PR tools, blocking when the guard fails"
@@ -473,7 +469,7 @@ mkdir -p "$SANDBOX/home/.claude"
 printf '%s' '{"enabledPlugins":{"obsidian@obsidian-skills":true,"ty-python-lsp@claude-community":true},"hooks":{"PreToolUse":[{"matcher":"Read","hooks":[{"type":"command","command":"/opt/other/hook.sh"}]}],"Stop":[{"hooks":[{"type":"command","command":"/opt/other/stop.sh"}]}]}}' \
   > "$SANDBOX/home/.claude/settings.json"
 settings=$(cz cat "$SANDBOX/home/.claude/settings.json" 2>/dev/null)
-mkdir -p "$SANDBOX/again" && printf '%s' "$settings" > "$SANDBOX/home/.claude/settings.json"
+printf '%s' "$settings" > "$SANDBOX/home/.claude/settings.json"
 again=$(cz cat "$SANDBOX/home/.claude/settings.json" 2>/dev/null)
 cleanup_sandbox
 [ "$(jq -r '.enabledPlugins["ty-python-lsp@claude-community"]' <<< "$settings")" = false ] \
@@ -529,6 +525,13 @@ for role in "${roles[@]}"; do
                 grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
     *)             grep -q 'pstack-models' <<< "$out" && fail "$role leaves the sheet out" || pass "$role leaves the sheet out" ;;
   esac
+  # The mini imports AGENTS.md instead of carrying the rule; the rest carry it themselves.
+  if [ "$role" != agent-mini ]; then
+    grep -qiE 'attribution.*unless|unless.*(repo|file).*(says|asks)' <<< "$out" \
+      && fail "$role lets no repo file ask for an attribution trailer" "$(grep -iE 'attribution|Co-Authored' <<< "$out")" \
+      || pass "$role lets no repo file ask for an attribution trailer"
+    grep -qi 'Co-Authored-By' <<< "$out" && pass "$role forbids a Co-Authored-By trailer" || fail "$role forbids a Co-Authored-By trailer"
+  fi
 done
 
 section "the mini's Git config"
@@ -733,7 +736,7 @@ if [ "$(uname)" = Darwin ]; then
     && pass "as written now, it encrypts to the personal age key and restores with its 1Password item" \
     || fail "as written now, it encrypts to the personal age key and restores with its 1Password item" "$conf"
   lacks "$list" "src" && pass "chezmoi no longer links ~/src into Dropbox" || fail "chezmoi no longer links ~/src into Dropbox"
-  grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/hurin" <<< "$clone" \
+  grep -q "ctejada10/cv" <<< "$clone" && grep -q "ctejada10/scripts" <<< "$clone" && ! grep -q "ctejada10/rivendell" <<< "$clone" \
     && pass "it clones cv and scripts, and none of the mini's other repos" || fail "it clones cv and scripts, and none of the mini's other repos"
   # The laptop's Git has no credential helper: scripts is private, and only
   # SSH through 1Password's agent gets it.

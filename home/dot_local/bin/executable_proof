@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import sys
 
-TAIL = 12
+HEADER_LINES = 6
 FIELDS = ("time", "sha", "dirty", "exit", "kind", "label", "file", "command")
 
 
@@ -101,9 +101,7 @@ def problems(rows, sha):
     mine = [r for r in rows if r["sha"] == sha]
     if not mine:
         return [f"No proof was recorded on {sha[:12]}. Run the change's checks with `proof run`."]
-    latest = {}
-    for row in mine:
-        latest[row["label"]] = row
+    latest = {r["label"]: r for r in mine}
     found = []
     for label, row in latest.items():
         if row["dirty"] != "0":
@@ -113,12 +111,16 @@ def problems(rows, sha):
     return found
 
 
-def tail(path, lines=TAIL):
+def tail(path, lines):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            body = [line.rstrip("\n") for line in f if not line.startswith("# ")]
+            body = [line.rstrip("\n") for line in f]
     except OSError:
         return []
+    if body and body[0].startswith("# label: "):
+        body = body[HEADER_LINES:]
+    if body and body[-1].startswith("# exit: "):
+        body = body[:-1]
     return [line for line in body if line.strip()][-lines:]
 
 
@@ -129,10 +131,11 @@ def cmd_run(args):
     folder = where()
     os.makedirs(folder, exist_ok=True)
     sha, was_dirty = git("rev-parse", "HEAD"), dirty()
+    started_dirty = was_dirty
     name = next_name(folder, label, ".log")
     started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     with open(os.path.join(folder, name), "w", encoding="utf-8") as log:
-        log.write(f"# label: {label}\n# command: {' '.join(command)}\n# cwd: {os.getcwd()}\n"
+        log.write(f"# label: {clean(label)}\n# command: {clean(' '.join(command))}\n# cwd: {clean(os.getcwd())}\n"
                   f"# head: {sha}\n# dirty: {was_dirty}\n# started: {started}\n")
         log.flush()
         try:
@@ -147,10 +150,19 @@ def cmd_run(args):
                 log.write(line)
             code = proc.wait()
         log.write(f"# exit: {code}\n")
+    if dirty() == "1":
+        was_dirty = "1"
     if git("rev-parse", "HEAD") != sha:
         print("proof: HEAD moved while it ran, so the record counts for neither commit.", file=sys.stderr)
         code = code or 1
         was_dirty = "1"
+    if was_dirty != started_dirty:
+        # The header was written before the command ran; the index says it, so the log does too.
+        path = os.path.join(folder, name)
+        with open(path, encoding="utf-8", errors="replace") as log:
+            text = log.read()
+        with open(path, "w", encoding="utf-8") as log:
+            log.write(text.replace(f"# dirty: {started_dirty}\n", f"# dirty: {was_dirty}\n", 1))
     append(folder, {"time": started, "sha": sha, "dirty": was_dirty, "exit": code, "kind": "run",
                     "label": label, "file": name, "command": " ".join(command)})
     print(f"proof: recorded `{label}` (exit {code}) on {sha[:12]} in {os.path.join(folder, name)}", file=sys.stderr)
@@ -206,9 +218,7 @@ def cmd_summary(_args):
     folder, sha, rows = head_rows()
     if not rows:
         sys.exit(f"proof: no proof on {sha[:12]} yet")
-    latest = {}
-    for row in rows:
-        latest[row["label"]] = row
+    latest = {r["label"]: r for r in rows}
     print(f"Recorded by `proof` on {sha[:12]}; the logs are in `{folder}`.")
     print()
     for label, row in latest.items():

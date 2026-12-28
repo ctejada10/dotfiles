@@ -1,9 +1,7 @@
-# The repo the deploy gate fetches, the submodules it brings in, and folders
-# in the checkout its containers need owned by their own users. Set per server
-# in ansible/hosts/<name>.yml.
+# The repo the deploy gate fetches and the submodules it brings in. Set per
+# server in ansible/hosts/<name>.yml.
 deploy_github_repo: ""
 deploy_submodule_repos: []
-deploy_owned_dirs: []
 # Repos deploy fetched once and no longer does. The run takes out each one's
 # read key, Host alias and URL rewrite.
 deploy_retired_repos: []

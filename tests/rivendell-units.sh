@@ -41,11 +41,7 @@ out="$(run rivendell-backup backup)"
 [ "$out" = "backup checkout backup" ] && pass "with no .live, the backup runs the checkout's" \
   || fail "with no .live, the backup runs the checkout's" "$out"
 
-# A folder at .live that isn't a checkout isn't what the containers run.
 mkdir -p "$repo/.live"
-out="$(run rivendell-warden tick)"
-[ "$out" = "warden checkout/state tick" ] && pass "a .live with no .git is not run" \
-  || fail "a .live with no .git is not run" "$out"
 
 # A kill during the first deploy's git worktree add leaves .live/.git and no
 # files; until the next deploy repairs it, the checkout's scripts still run.

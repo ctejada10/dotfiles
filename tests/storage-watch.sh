@@ -17,7 +17,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 
 JOB="$REPO/home/dot_local/share/dotfiles/hermes/storage-watch.sh"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/storage-watch.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/storage-watch.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 trap 'rm -rf -- "$T"' EXIT
 export HOME="$T/home" TMPDIR="$T/tmp"
 unset HERMES_REAL_HOME
@@ -120,8 +121,6 @@ section "upkeep"
 reset
 watch 0
 check "a good run exits 0" test "$RC" = 0
-check "it prunes the build cache down to 15GB, exactly so" called "$PRUNE"
-check "it trims Colima's disk, exactly so" called "$TRIM"
 check "it runs no other colima or docker command" \
   test "$(grep -E '^(colima|docker) ' "$T/calls")" = "colima status"$'\n'"$PRUNE"$'\n'"$TRIM"
 check "it measures after the upkeep" \

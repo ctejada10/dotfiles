@@ -82,11 +82,6 @@ if [ -n "$OP_SERVICE_ACCOUNT_TOKEN" ]; then
   render "$HOME/.hermes/.env" changed keep <<'TEMPLATE' || env_held=1
 {{ template "hermes-secrets.op" . }}
 TEMPLATE
-{{- if .hermes.hurin.enabled }}
-  render "$state/bridge.env" <<'TEMPLATE'
-{{ template "hermes-bridge.op" . }}
-TEMPLATE
-{{- end }}
 {{- if $bridge }}
   render "$state/morwen-bridge.env" bridge_changed <<'TEMPLATE'
 {{ template "morwen-bridge.op" . }}
@@ -126,21 +121,6 @@ else
     changed=1
   fi
 fi
-
-{{ if .hermes.hurin.enabled -}}
-mkdir -p "$HOME/.hermes/skills/hurin/events"
-if ! cmp -s "$data/SKILL.md" "$HOME/.hermes/skills/hurin/events/SKILL.md"; then
-  cp "$data/SKILL.md" "$HOME/.hermes/skills/hurin/events/SKILL.md" && say "updated the hurin skill" && changed=1
-fi
-if [ -n {{ .hermes.hurin.bridge.tag | squote }} ]; then
-  bridge_pin=$state/bridge-tag
-  if [ "$(cat "$bridge_pin" 2>/dev/null)" != {{ .hermes.hurin.bridge.tag | squote }} ]; then
-    uv tool install --force "git+https://github.com/ctejada10/hurin@{{ .hermes.hurin.bridge.tag }}" \
-      && printf '%s\n' {{ .hermes.hurin.bridge.tag | squote }} >"$bridge_pin" \
-      || warn "couldn't install the bridge at {{ .hermes.hurin.bridge.tag }}"
-  fi
-fi
-{{ end -}}
 
 {{ if .hermes.rivendell.enabled -}}
 mkdir -p "$HOME/.hermes/skills/rivendell/events"
@@ -451,14 +431,6 @@ checklist=$(
     || echo "  - Store the service account token as section 8 of docs/setup-mini.md says (security's own -w prompt cuts it to 128 characters)"
 {{- else }}
   echo "  - Create the Hermes vault items in .chezmoitemplates/hermes-secrets.op, store the service account token, then set hermes.secrets.enabled"
-{{- end }}
-{{- if .hermes.hurin.enabled }}
-  todo fda "Grant Full Disk Access to the bridge binary only"
-  todo messages "Turn on Messages in iCloud here, and Text Message Forwarding to this Mac on the iPhone"
-  ls -d /Applications/Beeper*.app >/dev/null 2>&1 || echo "  - Install Beeper Desktop, sign in, and enable its local API with read-only access"
-  todo beeper "Confirm Beeper Desktop's local API is on and read-only"
-  todo tailscale "Log in to Tailscale and tag this Mac tag:agent (the ACL grants are in the Hurin repo)"
-  todo approvals "Confirm in a Hermes chat that the five pre-approved hurin_act tools run without a prompt and any other act tool prompts"
 {{- end }}
 {{- if .hermes.morwen.enabled }}
   todo morwen-keys "Make Morwen's three MCP keys and create the Hermes vault's Morwen item, as section 8 of docs/setup-mini.md says"

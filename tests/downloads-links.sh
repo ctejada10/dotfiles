@@ -23,6 +23,17 @@ sandbox agent-mini
   || fail "renders to nothing on the mini, which files into Dropbox itself"
 rm -rf "$SANDBOX"
 
+section "the macOS settings script leaves ~/Downloads to the links on the laptop"
+settings=$REPO/home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl
+sandbox laptop
+cz execute-template < "$settings" | grep -q 'Downloads/Media\|Downloads/Documents' \
+  && fail "makes no folders in ~/Downloads on the laptop" || pass "makes no folders in ~/Downloads on the laptop"
+rm -rf "$SANDBOX"
+sandbox agent-mini
+cz execute-template < "$settings" | grep -q 'mkdir -p "\$HOME/Downloads/Documents"' \
+  && pass "still makes them on the mini, where Hazel files into them" || fail "still makes them on the mini, where Hazel files into them"
+rm -rf "$SANDBOX"
+
 sandbox laptop
 script="$SANDBOX/downloads-links.sh"
 cz execute-template < "$src" > "$script"
@@ -48,8 +59,6 @@ got=$(cd "$H/Downloads" && for l in *; do printf '%s=%s\n' "$l" "$(readlink "$l"
 [ "$got" = "$want" ] \
   && pass "leaves only the links to the folders Hazel keeps" \
   || fail "leaves only the links to the folders Hazel keeps" "$got"
-up=("$H/Downloads/"*[Uu]pload*)
-[ -e "${up[0]}" ] && fail "links no upload queue" || pass "links no upload queue"
 
 section "later runs"
 touch "$H/Downloads/new.zip"

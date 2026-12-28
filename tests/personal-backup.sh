@@ -27,7 +27,8 @@ for tool in age age-keygen; do
 done
 
 JOB="$REPO/home/dot_local/bin/executable_personal-backup"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/personal-backup-test.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/personal-backup-test.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases lock a folder or make a file unreadable; open them up so the
 # sandbox can go.
 trap 'chflags -R nouchg "$T" 2>/dev/null; chmod -R u+rwx "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
@@ -285,7 +286,6 @@ stage_left() {
     if [ -e "$d" ]; then printf '%s\n' "${d##*/}"; fi
   done
 }
-calls_since() { tail -n +"$(($1 + 1))" "$T/git-calls.log"; }
 fresh_clone() { git clone -q "$T/remote/$1.git" "$2" 2>/dev/null; }
 
 section "the first run archives each clone's own files and the data folder"
@@ -1035,6 +1035,57 @@ age -d -i "$T/key2.txt" -o /dev/null "$DEST/2026-03-30.tar.age" 2>/dev/null \
 run 2026-03-31 --recipient "$PUB2"
 grep -Fq "SAME    unchanged since 2026-03-30.tar.age" "$OUT" && pass "and the run after writes nothing" || fail "and the run after writes nothing" "$(cat "$OUT")"
 rm -f "$T/key2.txt"
+
+section "a commit made on a detached HEAD is in the archive, and comes back"
+DS="$T/detached"
+git init -q --bare "$T/remote/det.git"
+git clone -q "$T/remote/det.git" "$T/seed-det" 2>/dev/null
+(
+  cd "$T/seed-det" || exit 1
+  echo "# det" >README.md
+  git add . && git commit -q -m base && git push -q origin main
+) >/dev/null 2>&1
+mkdir -p "$DS/src" "$DS/share" "$T/dbox/backups"
+fresh_clone det "$DS/src/det"
+git -C "$DS/src/det" checkout -q --detach
+commit "$DS/src/det" lonely
+DB="$T/dbox/backups/personal"
+run 2026-03-14 --root "$DS/src" --data-root "$DS/share" --repos det --dest "$DB"
+open_archive "$DB/2026-03-14.tar.age" "$T/x9"
+heads=$(git bundle list-heads "$T/x9/det/local.bundle" 2>&1)
+[ "$RC" = 0 ] && grep -Fq "$(git -C "$DS/src/det" rev-parse HEAD) HEAD" <<<"$heads" \
+  && grep -Fq "STAGED  det | 0 untracked or ignored, 0 changed, 1 commit(s) on no remote" "$OUT" \
+  && pass "the archive's bundle holds the detached commit" || fail "the archive's bundle holds the detached commit" "$heads $(cat "$OUT")"
+mkdir -p "$DS/fresh/src" "$DS/fresh/share"
+fresh_clone det "$DS/fresh/src/det"
+git -C "$DS/fresh/src/det" checkout -q --detach
+run 2026-03-14 restore --root "$DS/fresh/src" --data-root "$DS/fresh/share" --repos det --dest "$DB" --identity-file "$T/key.txt"
+[ "$RC" = 0 ] && [ "$(git -C "$DS/fresh/src/det" rev-parse HEAD)" = "$(git -C "$DS/src/det" rev-parse HEAD)" ] \
+  && pass "a restore into a clone on a detached HEAD puts the commit back" \
+  || fail "a restore into a clone on a detached HEAD puts the commit back" "$(cat "$OUT")"
+
+section "rotation keeps older archives while a run fails to include a repo, and not for a data folder that is not there"
+RD="$T/rot/backups/personal"
+mkdir -p "$T/rot/backups"
+for day in 2026-04-01 2026-04-08; do
+  echo "$day" >>"$J/notes/Acme Robotics.md"
+  run "$day" --repos jobs --data career-ops --keep 2 --dest "$RD"
+done
+echo more >>"$J/notes/Acme Robotics.md"
+run 2026-04-15 --repos "jobs gone" --data career-ops --keep 2 --dest "$RD"
+[ "$(archives "$RD")" = "2026-04-01.tar.age 2026-04-08.tar.age 2026-04-15.tar.age" ] && ! grep -q '^[^ ]* DELETED' "$OUT" \
+  && pass "a missing repo: nothing is deleted, though there are more than KEEP" \
+  || fail "a missing repo: nothing is deleted, though there are more than KEEP" "$(archives "$RD") $(cat "$OUT")"
+echo more >>"$J/notes/Acme Robotics.md"
+run 2026-04-22 --repos jobs --data "career-ops later" --keep 2 --dest "$RD"
+[ "$(archives "$RD")" = "2026-04-15.tar.age 2026-04-22.tar.age" ] \
+  && grep -Fq "SKIP    later" "$OUT" && ! grep -Fq "KEPT    older archives stay" "$OUT" \
+  && pass "a data folder that isn't there yet is skipped, and rotation carries on" \
+  || fail "a data folder that isn't there yet is skipped, and rotation carries on" "$(archives "$RD") $(cat "$OUT")"
+echo more >>"$J/notes/Acme Robotics.md"
+run 2026-04-29 --repos jobs --data career-ops --keep 2 --dest "$RD"
+[ "$(archives "$RD")" = "2026-04-22.tar.age 2026-04-29.tar.age" ] \
+  && pass "once nothing is left out, it rotates to KEEP again" || fail "once nothing is left out, it rotates to KEEP again" "$(archives "$RD") $(cat "$OUT")"
 
 section "the git commands it ran"
 # Every one with the guards and GIT_OPTIONAL_LOCKS=0. The backup only reads

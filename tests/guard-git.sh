@@ -27,16 +27,6 @@ git -C "$work/devrepo" branch feature
 # A commit message and PR body that credit an AI.
 printf 'Add the parser\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' > "$work/msg.txt"
 
-# outcome <exit status>: what Claude Code makes of the hook's exit. Only 2
-# blocks; any other failure, such as a crash, lets the command through.
-outcome() {
-  case "$1" in
-    0) echo allowed ;;
-    2) echo blocked ;;
-    *) echo "a crash (exit $1), which lets the command through" ;;
-  esac
-}
-
 # expect <blocked|allowed> <branch> <command> [repo folder] [previous branch]
 expect() {
   local want="$1" on="$2" cmd="$3" repo="${4:-$work/repo}" previous="${5:-}" payload got label
@@ -44,7 +34,7 @@ expect() {
   git -C "$repo" switch -q "$on"
   payload=$(jq -n --arg c "$cmd" --arg d "$repo" '{tool_input: {command: $c}, cwd: $d}')
   printf '%s' "$payload" | /usr/bin/python3 -B "$hook" 2>/dev/null
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="$want on $on: ${cmd//$'\n'/ <newline> }"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got"; fi
 }
@@ -157,8 +147,7 @@ log revokeship "$(typed 'full send')" "$(typed "not yet, don't ship")"
 
 # The guard runs merge-check.py from its own folder, so these run a copy of it
 # beside a stand-in check that logs its arguments, one per line after a
-# separator, exits with the status in $work/hooks/status (0 if absent), and
-# on success prints $work/hooks/out if it exists.
+# separator, and exits with the status in $work/hooks/status (0 if absent).
 stub_check() {
   mkdir -p "$1"
   cp "$hook" "$1/guard-git.py"
@@ -173,8 +162,6 @@ except OSError:
     status = 0
 if status:
     print("stub: the PR has a red check", file=sys.stderr)
-elif os.path.exists(os.path.join(here, "out")):
-    print(open(os.path.join(here, "out")).read())
 sys.exit(status)
 EOF
 }
@@ -190,7 +177,7 @@ merges() {
      + (if $t != "" then {transcript_path: $t} else {} end)
      + (if $a != "" then {agent_id: $a} else {} end)')
   printf '%s' "$payload" | env -u FM_TASK_ID ${task:+FM_TASK_ID="$task"} /usr/bin/python3 -B "$guard" 2>/dev/null
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="$want with ${name:-no} transcript${agent:+, agent_id}${task:+, FM_TASK_ID}: $cmd"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got"; fi
 }
@@ -407,6 +394,20 @@ expect allowed feature $'cat > notes.md <<\'EOF\'\nlater: git push --force\nEOF'
 expect blocked feature $'# it\'s reviewed\ngit push origin HEAD:main'
 expect blocked feature $'git push origin feature:main # it\'s reviewed'
 expect allowed main $'# Make sure we\'re current\ngit pull --ff-only'
+# A " in a quoted $(...) pairs inside it, so a # there is no comment and the
+# command after it is still checked.
+expect blocked feature 'echo "$(printf "a # b")"; git push -f origin x'
+expect blocked feature 'echo "$(echo " #")"; git push --force origin main'
+expect blocked feature 'echo "$(grep -c " #" notes.md)"; git push origin HEAD:main'
+expect blocked feature 'gh pr create --draft --title "$(echo "Fix #12")" --body x; git push origin HEAD:main'
+expect blocked feature 'echo "`echo " #"`"; git push origin HEAD:main'
+expect allowed feature 'echo "$(printf "a # b")"; git push -u origin feature'
+# <<< is a here-string, whose word ends no body, and <<\EOF is a
+# here-document whose body is text.
+expect blocked feature $'cat <<< status\ngit push --force origin feature\nstatus'
+expect blocked feature $'cat <<<done\ngit push origin HEAD:main\ndone'
+expect allowed feature $'cat > notes.md <<\\EOF\nlater: git push --force\nEOF'
+expect blocked feature $'cat > a.md <<\\EOF\nit\'s\nEOF\ngit push origin HEAD:main\ncat > b.md <<\\EOF\nit\'s\nEOF'
 
 section "keywords and wrappers"
 expect blocked main 'if git diff --cached --quiet; then echo none; else git commit -m U; fi'
@@ -417,6 +418,19 @@ expect blocked main 'nice -n 5 git commit -m x'
 expect allowed feature 'timeout 60 git push -u origin feature'
 expect blocked feature 'gh pr new --fill'
 expect allowed feature 'gh pr new --draft --fill'
+expect blocked feature 'gh pr create --draft=false --fill'
+expect allowed feature 'gh pr create --draft=true --fill'
+expect blocked feature 'gh pr create --draft=false --title "unbalanced'
+expect allowed feature 'gh pr create --draft=true --title "unbalanced'
+expect blocked feature 'gh pr create --draft --draft=false --fill'
+expect blocked feature 'gh pr create -d --draft=0 --fill'
+expect allowed feature 'gh pr create --draft=false --draft --fill'
+expect blocked feature 'gh pr create --draft -d=false --fill'
+expect blocked feature 'gh pr create -d -d=0 --fill'
+expect blocked feature 'gh pr create --draft -d=false --title "unbalanced'
+expect allowed feature 'gh pr create -d=true --fill'
+expect allowed feature 'gh pr create -d=false -d --fill'
+expect blocked feature 'gh pr create --draft --draft=false --title "unbalanced'
 
 section "no AI credit in commits"
 expect blocked feature $'git commit -m "Add the parser" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"'
@@ -586,7 +600,7 @@ at() {
   local want="$1" dir="$2" attended="$3" cmd="$4" got label
   jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
     | HOME="$home" AGENT_ATTENDED="$attended" /usr/bin/python3 -B "$hook" 2>/dev/null
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="$want in ~${dir#"$home"} (attended=$attended): ${5:-${cmd//$'\n'/ <newline> }}"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got"; fi
 }
@@ -1090,7 +1104,7 @@ at blocked "$W" 0 "$deep" 'git push --force beside 1500 nested "$( in double quo
 # A NUL in a folder name makes Python's path calls fail.
 jq -n --arg d "$W" '{tool_input: {command: "cd \"a\u0000b\" && git commit -m x"}, cwd: $d}' \
   | HOME="$home" /usr/bin/python3 -B "$hook" 2>/dev/null
-got=$(outcome $?)
+got=$(hook_outcome $?)
 if [ "$got" = blocked ]; then pass "blocked in ~${W#"$home"}: a cd to a folder whose name holds a NUL"
 else fail "blocked in ~${W#"$home"}: a cd to a folder whose name holds a NUL" "got $got"; fi
 
@@ -1177,10 +1191,14 @@ done
 
 section "what a block offers instead"
 # says <folder> <command> <text>: the block's message contains text.
+# message <folder> <command>: what the hook says to the model, on stderr.
+message() {
+  jq -n --arg c "$2" --arg d "$1" '{tool_input: {command: $c}, cwd: $d}' \
+    | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1
+}
 says() {
   local dir="$1" cmd="$2" text="$3" out
-  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
-          | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1)
+  out=$(message "$dir" "$cmd")
   if grep -qF -- "$text" <<< "$out"; then pass "$cmd: says $text"; else fail "$cmd: says $text" "$out"; fi
 }
 says "$A" 'git switch -c add-parser' 'git worktree add --no-track -b <branch> ~/worktrees/agentrepo/<branch> origin/HEAD'
@@ -1196,15 +1214,13 @@ says "$W" 'echo ~/src/agentrepo reset --hard | xargs git -C' 'Name the subcomman
 # ends <folder> <command> <text>: the block's message ends with text.
 ends() {
   local dir="$1" cmd="$2" text="$3" out
-  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
-          | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1)
+  out=$(message "$dir" "$cmd")
   if [[ "$out" == *"$text" ]]; then pass "$cmd: ends with $text"; else fail "$cmd: ends with $text" "$out"; fi
 }
 # omits <folder> <command> <text>: the block's message doesn't contain text.
 omits() {
   local dir="$1" cmd="$2" text="$3" out
-  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_input: {command: $c}, cwd: $d}' \
-          | HOME="$home" /usr/bin/python3 -B "$hook" 2>&1)
+  out=$(message "$dir" "$cmd")
   if grep -qF -- "$text" <<< "$out"; then fail "$cmd: never says $text" "$out"; else pass "$cmd: never says $text"; fi
 }
 says "$A" 'git reset --hard' "agentrepo's main checkout in ~/src"
@@ -1286,6 +1302,15 @@ expect blocked feature 'git stash'
 expect allowed feature 'git stash list'
 expect blocked feature 'git branch -D old'
 expect blocked feature 'git commit --no-verify -m x'
+expect blocked feature 'git commit -n -m x'
+expect blocked feature 'git commit -nm x'
+expect blocked feature 'git commit -anm x'
+expect blocked feature 'git commit -nm"fix bug"'
+expect blocked feature 'git commit -anm"fix: bug"'
+expect blocked feature 'git commit -nF/tmp/msg'
+expect allowed feature 'git commit -m"fix: no -n here"'
+expect allowed feature 'git commit -mn'
+expect allowed feature 'git commit -am "-n is the dry run for push"'
 expect blocked feature 'git push --delete origin old'
 expect blocked feature 'git push origin :old'
 expect blocked feature 'gh pr create --draft --title x --body "Generated with Claude Code"'

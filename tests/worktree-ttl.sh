@@ -18,7 +18,8 @@ if [ "$(uname)" != Darwin ]; then
 fi
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 JOB="$REPO/home/dot_local/bin/executable_worktree-ttl"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/worktree-ttl.XXXXXX")" && pwd -P)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/worktree-ttl.XXXXXX")" || exit 1
+T="$(cd "$T" && pwd -P)"
 # Some cases take read permission away; give it back so the sandbox can go.
 trap 'chmod -R u+rwx -- "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 REALGIT=$(command -v git)
@@ -696,7 +697,6 @@ IGNLOCKED="$W/rb/ignlocked/data/locked"; chmod 000 "$IGNLOCKED"
 
 ADMIN_OPEN=$(git -C "$W/r/open" rev-parse --path-format=absolute --git-dir)
 IDX_BEFORE=$(stat -f %m "$ADMIN_OPEN/index")
-reach() { git -C "$MS" rev-list --all --reflog 2>/dev/null | grep -c "^$1$"; }
 
 snapshot() {
   {
@@ -915,8 +915,8 @@ chk "S4 renamed worktree still works" "git -C '$W/s/moved1-renamed' status --por
 chk "S4 staged file still staged" "git -C '$W/s/moved1-renamed' diff --cached --name-only | grep -qx staged.txt"
 chk "S4b original and copy both still work" "git -C '$W/s/orig' status >/dev/null 2>&1 && git -C '$W/s/orig-copy' status >/dev/null 2>&1"
 chk "S7 repo folder ~/worktrees/t2 kept" "[ -d '$W/t2' ]"
-chk "S10 commit still reachable" "[ \"\$(reach '$DETREF')\" -ge 1 ]"
-chk "S10b commit still reachable through the kept branch's reflog" "[ \"\$(reach '$RESETAWAY')\" -ge 1 ]"
+chk "S10 commit still reachable" "[ \"\$(reachin '$MS' '$DETREF')\" -ge 1 ]"
+chk "S10b commit still reachable through the kept branch's reflog" "[ \"\$(reachin '$MS' '$RESETAWAY')\" -ge 1 ]"
 chk "S10b branch kept" "git -C '$MS' rev-parse -q --verify refs/heads/worktree-resetaway >/dev/null"
 chk "S1c seed worktree gone" "[ ! -e '$W/s/seeded' ]"
 chk "the hook copied CLAUDE.md and CLAUDE.local.md in and recorded them" "[ '$HK_SEEDED' = yes ]"
@@ -973,7 +973,7 @@ echo "== S14b: a transcript folder whose name Claude Code cut at 200 characters"
 LONG=transcript-hashed-name-$(printf '%0200d' 0)
 hookwt "$MS" s "$LONG"; work "$W/s/$LONG" s14b
 pushwt "$W/s/$LONG"; age "$W/s/$LONG" 20
-E=$(enc "$W/s/$LONG"); echo "S14b encoded length: ${#E}"
+E=$(enc "$W/s/$LONG")
 CUT="$HOME/.claude/projects/${E:0:200}-1a2b3c"
 mkdir -p "$CUT"; echo '{}' >"$CUT/x.jsonl"
 /bin/bash "$JOB" --dry-run >"$T/s14b.out" 2>&1
@@ -991,10 +991,6 @@ else ok "no --force, -f, -D, or hash-object -w"; fi
 if grep -v 'maintenance.auto=false -c gc.auto=0 -c core.fsmonitor=false -c core.hooksPath=/dev/null' "$T/git-calls.log" | grep -vq '^--version$'; then
   bad "a git call without the guard settings"; grep -v 'maintenance.auto=false' "$T/git-calls.log" | sort -u | head -3
 else ok "every git call carries the guard settings"; fi
-grep -o 'worktree remove' "$T/git-calls.log" | wc -l | sed 's/^ */      worktree remove calls: /'
-sed -E 's/^(-c [^ ]+ )+//' "$T/git-calls.log" | awk '{ for (i = 1; i <= NF; i++) if ($i !~ /^-/ && $(i-1) != "-C") { print $i; break } }' |
-  sort | uniq -c | sort -rn | head -12 | sed 's/^/      /'
-wc -l <"$T/gh-calls.log" | sed 's/^ */      gh calls: /'
 if grep -Fq "worktree-recent" "$T/gh-calls.log"; then bad "gh called for a recent worktree"; else ok "gh only called for worktrees past the TTL"; fi
 if grep -Fq "worktree-idle" "$T/gh-calls.log"; then bad "gh called for a tip already in the default branch"; else ok "gh not called when the tip is already in the default branch"; fi
 
@@ -1398,6 +1394,57 @@ says "$O" KEEP $LANDED own/old own/gone co/cl
 chk "and is flagged once" "[ \"\$(grep -c 'pending steps can.t be read' '$ATT')\" = 1 ]"
 chmod 644 "$GATES/gates.md"
 rm -r -- "$DRAFTS/own" "$GATES/gates.md"
+
+echo "-- a lost watchdog cannot leave a call running"
+sed -n '/^timed() {/,/^}/p' "$JOB" >"$T/timed.sh"
+cat >"$T/slow.pl" <<'EOF'
+$| = 1;
+$SIG{TERM} = sub { print "TERM\n" };
+print "$$\n";
+sleep 21;
+sleep 21;
+EOF
+for sig in PROF KILL TERM HUP; do
+  /bin/bash -uc '
+    . "$1/timed.sh"
+    timed 5 "$1/call.out" "$1/call.err" perl "$1/slow.pl"
+    echo "$?" >"$1/call.rc"
+  ' _ "$T" &
+  runner=$!
+  for ((i=0; i<20; i++)); do
+    [ -s "$T/call.out" ] && break
+    sleep 0.05
+  done
+  # The watchdog is the deepest bash under the runner.
+  dog=$runner
+  while kid=$(pgrep -P "$dog" -x bash | head -1) && [ -n "$kid" ]; do dog=$kid; done
+  if read -r call <"$T/call.out" && [ "$dog" != "$runner" ] && kill -"$sig" "$dog"; then
+    # A lost watchdog stops the call at once, well before the 5s deadline;
+    # the 2s is slack for scheduling.
+    for ((i=0; i<40; i++)); do
+      [ -s "$T/call.rc" ] && ! kill -0 "$call" 2>/dev/null && break
+      sleep 0.05
+    done
+    if kill -0 "$call" 2>/dev/null || [ ! -s "$T/call.rc" ]; then
+      bad "watchdog killed by $sig left the call running"
+      kill -KILL "$call" 2>/dev/null
+    else
+      chk "watchdog killed by $sig stops the call and says so" \
+        "[ \"\$(cat '$T/call.rc')\" = 1 ] && [ \"\$(cat '$T/call.err')\" = 'perl lost its watchdog' ]"
+    fi
+  else
+    bad "could not send $sig to the watchdog"
+  fi
+  wait "$runner"
+  rm -f "$T/call.rc" "$T/call.out"
+done
+chk "a call that writes a status to any fd keeps its own exit code" \
+  "/bin/bash -uc '. \"$T/timed.sh\"; for fd in 3 4 5 6 7 8 9 10 11 12 63 255; do timed 5 /dev/null /dev/null /bin/bash -c \"echo exit 0 >&\$fd; exit 7\"; [ \$? = 7 ] || exit 1; done' 2>/dev/null"
+chk "60 calls in one function under a 48-file limit all succeed" \
+  "/bin/bash -uc 'ulimit -n 48; . \"$T/timed.sh\"; f() { local i; for ((i=0; i<60; i++)); do timed 5 /dev/null /dev/null /usr/bin/true || return 1; done; }; f' 2>/dev/null"
+echo 'sleep 3' >"$T/slow-env"
+chk "a slow BASH_ENV does not hold up the call" \
+  "/bin/bash -uc 'export BASH_ENV=\"$T/slow-env\"; . \"$T/timed.sh\"; s=\$SECONDS; timed 1 /dev/null /dev/null /usr/bin/true && [ \$((SECONDS - s)) -lt 2 ]'"
 
 echo "-- T3 that cannot answer"
 thread f1 pown false "$(date +%s)" Failing "nothing named"

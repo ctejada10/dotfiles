@@ -1,6 +1,6 @@
 # Tailscale from its own apt repository, its key checked against the pinned
-# fingerprint. Joining the tailnet is not done here: its auth key comes from
-# sops at join time, never from this repo or cloud-init.
+# fingerprint. Joining the tailnet is not done here: it is a hand step
+# (`sudo tailscale up` and a browser login), never from this repo or cloud-init.
 
 - name: Make the folders for apt keys
   ansible.builtin.file:

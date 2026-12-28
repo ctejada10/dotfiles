@@ -23,20 +23,17 @@ samba: false
 unprivileged_userns: true
 
 # Unattended upgrades reboot for a new kernel at this time, server time.
-reboot_time: "04:00"
 # Morwen's containers have restart: always, so they come back after a reboot.
-automatic_reboot: true
+reboot_time: "04:00"
 # Password login goes off here.
 password_login: false
 # The checkout the deploy gate deploys, and the branch a commit must be on.
 deploy_repo: /home/deploy/morwen
 deploy_branch: main
 # The repo deploy fetches, which the run clones there once GitHub takes the
-# read key it prints. Morwen's containers write only in named volumes, so no
-# folder in the checkout needs another owner.
+# read key it prints.
 deploy_github_repo: ctejada10/morwen
 deploy_submodule_repos: []
-deploy_owned_dirs: []
 # The public half of the key GitHub Actions deploys with, which can only ask
 # the gate for a deploy. Empty until that key is made, in 1Password as
 # "SSH Key - Morwen Deploy" (docs/setup-servers.md, "Moving a repo's deploy to the

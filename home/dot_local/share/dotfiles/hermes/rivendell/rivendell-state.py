@@ -45,8 +45,9 @@ def store(snapshot: dict) -> None:
     # mkstemp creates the file 0600; the rename makes the write all or nothing.
     fd, tmp = tempfile.mkstemp(dir=STATE_DIR, prefix=".state.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as out:
-            json.dump(snapshot, out)
+        # ensure_ascii=False keeps the file as long as the bytes MAX_BYTES counted.
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(snapshot, out, ensure_ascii=False)
         os.replace(tmp, STATE_DIR / "state.json")
     except BaseException:
         os.unlink(tmp)
@@ -54,7 +55,7 @@ def store(snapshot: dict) -> None:
 
 
 def main() -> None:
-    raw = sys.stdin.read(MAX_BYTES + 1)
+    raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         print(f"rivendell-state: dropped, over {MAX_BYTES} bytes", file=sys.stderr)
         return
@@ -74,7 +75,8 @@ def main() -> None:
         return
     try:
         store(snapshot)
-    except OSError as exc:
+    except (OSError, UnicodeEncodeError) as exc:
+        # A lone surrogate, as in "\ud800", has no UTF-8 form.
         print(f"rivendell-state: couldn't store the snapshot: {exc}", file=sys.stderr)
 
 

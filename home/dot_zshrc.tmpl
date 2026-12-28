@@ -37,9 +37,8 @@ source $ZSH_CONFIG/functions.zsh
 # Vi mappings
 bindkey -v
 
-# Reverse and forward searches. fzf replaces Ctrl-R below; these remain on a
-# machine without fzf.
-bindkey '^r' history-incremental-search-backward
+# Reverse search. fzf replaces Ctrl-R below; this remains on a machine without
+# fzf.
 bindkey '^R' history-incremental-pattern-search-backward
 
 source $ZSH_CONFIG/fzf.zsh

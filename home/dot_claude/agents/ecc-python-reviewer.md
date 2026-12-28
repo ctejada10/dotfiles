@@ -4,7 +4,7 @@ description: Expert Python code reviewer specializing in PEP 8 compliance, Pytho
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
-<!-- From affaan-m/ECC at c05b2d6, MIT. Modified: renamed to ecc-python-reviewer, made report-only, runs tools through uv run with the --no-cov note for subset pytest runs, dropped the python-patterns skill reference, replaced em dashes. Runs when asked, not proactively. -->
+<!-- From affaan-m/ECC at c05b2d6, MIT. Modified: renamed to ecc-python-reviewer, made report-only, runs tools through uv run, dropped the python-patterns skill reference, replaced em dashes. Runs when asked, not proactively. -->
 
 ## Prompt Defense Baseline
 
@@ -81,8 +81,6 @@ uv run black --check .                            # Format check
 uv run bandit -r .                                # Security scan
 uv run pytest --cov=app --cov-report=term-missing # Test coverage
 ```
-
-In hurin, rivendell and media-organizer, coverage is set in pytest's `addopts`, so a run of a subset of the tests needs `--no-cov` (for example `uv run pytest --no-cov tests/test_foo.py`). Without it the run fails on coverage even when every test passes.
 
 ## Review Output Format
 

@@ -12,20 +12,12 @@ hook="$REPO/home/dot_claude/hooks/executable_guard-t3.py"
 work="$(mktemp -d "${TMPDIR:-/tmp}/guard-t3.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
-outcome() {
-  case "$1" in
-    0) echo allowed ;;
-    2) echo blocked ;;
-    *) echo "a crash (exit $1), which lets the call through" ;;
-  esac
-}
-
 # call <blocked|allowed> <tool name> <input JSON> [hook path] [label]
 call() {
   local want="$1" tool="$2" input="$3" path="${4:-$hook}" got label
   printf '%s' "$(jq -cn --arg t "$tool" --argjson i "$input" '{tool_name: $t, tool_input: $i}')" \
     | /usr/bin/python3 -B "$path" 2>"$work/err"
-  got=$(outcome $?)
+  got=$(hook_outcome $?)
   label="${5:-$want: $tool $input}"
   if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got $got: $(cat "$work/err")"; fi
 }
