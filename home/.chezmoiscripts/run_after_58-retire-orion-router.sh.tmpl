@@ -16,7 +16,9 @@ domain="gui/$(id -u)"
 check=${DOTFILES_CHECK:-0}
 app="$HOME/Applications/Orion Router.app"
 src=.local/share/dotfiles/orion-router
-files=("Library/LaunchAgents/$label.plist" "$src/router.applescript" "$src/rules.txt" Library/Logs/orion-router)
+logs=Library/Logs/orion-router
+files=("Library/LaunchAgents/$label.plist" "$src/router.applescript" "$src/rules.txt"
+  "$logs/router.log" "$logs/stderr.log" "$logs/.loaded")
 
 remove() {
   if [ "$check" = 1 ]; then say "would remove ~/$1"; return; fi
@@ -39,7 +41,7 @@ fi
 for f in "${files[@]}"; do
   [ -e "$HOME/$f" ] && remove "$f"
 done
-[ "$check" = 1 ] || rmdir "$HOME/$src" 2>/dev/null
+[ "$check" = 1 ] || rmdir "$HOME/$src" "$HOME/$logs" 2>/dev/null
 
 if [ -e "$app" ]; then
   if [ "$check" = 1 ]; then

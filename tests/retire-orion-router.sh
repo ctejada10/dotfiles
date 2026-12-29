@@ -96,11 +96,12 @@ out=$(retire)
 rm -f "$T/applet" "$T/applet-stuck"; retire >/dev/null
 
 # A file of Carlos's own in the source folder stays, and so does the folder.
-plant; touch "$H/.local/share/dotfiles/orion-router/my-notes.txt"
+plant; touch "$H/.local/share/dotfiles/orion-router/my-notes.txt" "$H/Library/Logs/orion-router/capture.txt"
 out=$(retire)
 [ -e "$H/.local/share/dotfiles/orion-router/my-notes.txt" ] && [ ! -e "$H/.local/share/dotfiles/orion-router/rules.txt" ] \
+  && [ -e "$H/Library/Logs/orion-router/capture.txt" ] && [ ! -e "$H/Library/Logs/orion-router/router.log" ] \
   && [ ! -e "$H/Applications/Orion Router.app" ] \
-  && pass "keeps a file it didn't install in the source folder" || fail "keeps a file it didn't install in the source folder" "$out"
+  && pass "keeps a file it didn't write in the source and log folders" || fail "keeps a file it didn't write in the source and log folders" "$out"
 cleanup_sandbox
 
 section "only the laptop"
