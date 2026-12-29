@@ -45,10 +45,14 @@ if [ -e "$app" ]; then
   if [ "$check" = 1 ]; then
     say "would quit and remove $app"
   else
-    pkill -f "$app/Contents/MacOS/applet" 2>/dev/null
+    applet="^$app/Contents/MacOS/applet"
+    pkill -f "$applet" 2>/dev/null
+    for _ in 1 2 3 4 5; do pgrep -f "$applet" >/dev/null 2>&1 || break; sleep 1; done
     # tccutil finds the app by its bundle, so the reset goes first, and a
     # failed one keeps the app for the next apply to try again.
-    if tccutil reset Accessibility "$label" >/dev/null 2>&1 && tccutil reset AppleEvents "$label" >/dev/null 2>&1; then
+    if pgrep -f "$applet" >/dev/null 2>&1; then
+      warn "couldn't quit Orion Router, so $app stays until the next apply; quit it from Activity Monitor"
+    elif tccutil reset Accessibility "$label" >/dev/null 2>&1 && tccutil reset AppleEvents "$label" >/dev/null 2>&1; then
       remove "Applications/Orion Router.app"
     else
       warn "couldn't clear Orion Router's permissions, so $app stays until the next apply; remove it under System Settings, Privacy & Security, Accessibility"

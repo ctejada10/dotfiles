@@ -29,11 +29,17 @@ SH
 # tccutil: fails, as macOS does, once the app's bundle is gone.
 cat > "$T/bin/tccutil" <<SH
 #!/bin/sh
+[ -e "$T/tcc-broken" ] && exit 1
 [ -d "\$HOME/Applications/Orion Router.app" ] || exit 1
 echo "\$*" >> "$T/tccutil"
 SH
-printf '#!/bin/sh\necho "$*" >> "%s/pkill"\n' "$T" > "$T/bin/pkill"
-chmod +x "$T/bin/launchctl" "$T/bin/tccutil" "$T/bin/pkill"
+cat > "$T/bin/pkill" <<SH
+#!/bin/sh
+echo "\$*" >> "$T/pkill"
+[ -e "$T/applet-stuck" ] || rm -f "$T/applet"
+SH
+printf '#!/bin/sh\n[ -e "%s/applet" ]\n' "$T" > "$T/bin/pgrep"
+chmod +x "$T/bin/launchctl" "$T/bin/tccutil" "$T/bin/pkill" "$T/bin/pgrep"
 retire() { HOME="$H" PATH="$T/bin:$PATH" bash "$T/retire.sh" 2>&1; }
 leftovers=("Applications/Orion Router.app/Contents" "Library/LaunchAgents/com.carlosetejada.orion-router.plist"
   ".local/share/dotfiles/orion-router/rules.txt" ".local/share/dotfiles/orion-router/router.applescript"
@@ -66,12 +72,28 @@ out=$(retire); code=$?
 [ "$(cat "$T/tccutil" 2>/dev/null)" = "reset Accessibility com.carlosetejada.orion-router
 reset AppleEvents com.carlosetejada.orion-router" ] \
   && pass "and clears its permissions while the app is still there" || fail "and clears its permissions while the app is still there" "$(cat "$T/tccutil" 2>/dev/null)"
-grep -q 'Orion Router.app/Contents/MacOS/applet' "$T/pkill" 2>/dev/null \
+grep -q '^-f ^.*/Applications/Orion Router.app/Contents/MacOS/applet' "$T/pkill" 2>/dev/null \
   && pass "and quits a copy of the app started by hand" || fail "and quits a copy of the app started by hand" "$(cat "$T/pkill" 2>/dev/null)"
 
 rm -f "$T/tccutil"
 out=$(retire)
 [ -z "$out" ] && [ ! -e "$T/tccutil" ] && pass "a second run does nothing" || fail "a second run does nothing" "$out"
+
+# A reset that fails keeps the app, says so, and the next apply finishes.
+plant; touch "$T/tcc-broken"
+out=$(retire)
+[ -e "$H/Applications/Orion Router.app" ] && [ ! -e "$H/.local/share/dotfiles/orion-router" ] && [[ $out == *"couldn't clear Orion Router's permissions"* ]] \
+  && pass "keeps the app when its permissions won't clear, and says so" || fail "keeps the app when its permissions won't clear, and says so" "$out"
+rm -f "$T/tcc-broken"
+out=$(retire)
+[ ! -e "$H/Applications/Orion Router.app" ] && pass "and the next run removes it" || fail "and the next run removes it" "$out"
+
+# A copy started by hand that won't quit keeps the app, and says so.
+plant; touch "$T/applet" "$T/applet-stuck"
+out=$(retire)
+[ -e "$H/Applications/Orion Router.app" ] && [[ $out == *"couldn't quit"* ]] \
+  && pass "keeps the app while a copy of it won't quit" || fail "keeps the app while a copy of it won't quit" "$out"
+rm -f "$T/applet" "$T/applet-stuck"; retire >/dev/null
 
 # A file of Carlos's own in the source folder stays, and so does the folder.
 plant; touch "$H/.local/share/dotfiles/orion-router/my-notes.txt"
