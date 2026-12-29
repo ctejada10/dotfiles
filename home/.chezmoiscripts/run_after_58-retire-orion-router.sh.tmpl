@@ -1,0 +1,45 @@
+{{- if and (eq .role "laptop") (not .ci) -}}
+#!/bin/bash
+# Removes Orion Router, which sorted Orion's link previews into its tab
+# groups, from a laptop that had it: Safari replaced Orion. It stops the
+# LaunchAgent, then deletes the app, its plist, its source and rules and its
+# logs, and clears its permissions. Each step runs only for what's still
+# there, so a later apply does nothing. With DOTFILES_CHECK=1 it says what it
+# would do and changes nothing.
+
+set -uo pipefail
+SCRIPT=retire-orion-router
+{{ template "script-lib.sh" . }}
+
+label=com.carlosetejada.orion-router
+domain="gui/$(id -u)"
+files=("Applications/Orion Router.app" "Library/LaunchAgents/$label.plist"
+  .local/share/dotfiles/orion-router Library/Logs/orion-router)
+
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
+    say "would stop Orion Router"
+  else
+    bootout_wait "$domain/$label"
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      warn "couldn't stop Orion Router, so its files stay until the next apply; run: launchctl bootout $domain/$label"
+      exit 0
+    fi
+    say "stopped Orion Router"
+  fi
+fi
+
+removed=0
+for f in "${files[@]}"; do
+  [ -e "$HOME/$f" ] || continue
+  if [ "${DOTFILES_CHECK:-0}" = 1 ]; then say "would remove ~/$f"; continue; fi
+  if rm -rf "${HOME:?}/$f"; then say "removed ~/$f"; removed=1; else warn "couldn't remove ~/$f"; fi
+done
+# macOS keeps the app's permissions listed after the app is gone.
+if [ "$removed" = 1 ]; then
+  for service in Accessibility AppleEvents; do
+    tccutil reset "$service" "$label" >/dev/null 2>&1
+  done
+fi
+exit 0
+{{ end -}}

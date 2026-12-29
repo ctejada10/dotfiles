@@ -40,7 +40,7 @@ tests=(
   tests/storage-watch.sh
   tests/dock.sh
   tests/amethyst.sh
-  tests/orion-router.sh
+  tests/retire-orion-router.sh
   tests/hermes.sh
   tests/personal-backup.sh
   tests/amonsul-ssh.sh
