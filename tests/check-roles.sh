@@ -331,7 +331,7 @@ for role in "${roles[@]}"; do
       lacks "$list" ".claude/hooks/guard-git.py" && pass "laptop has no git guard" || fail "laptop has no git guard"
       grep -q 'claude/hooks/merge-' <<< "$list" && fail "laptop has no merge hooks" || pass "laptop has no merge hooks"
       grep -q 'claude-plugins\|agent-gate\|attended.md' <<< "$list" && fail "laptop has no superpowers" || pass "laptop has no superpowers"
-      grep -qE '^\.local/bin/worktree-ttl$|LaunchAgents/com\.carlosetejada\.worktree-ttl' <<< "$list" \
+      grep -qE '^\.local/bin/(worktree-ttl|leftovers-sweep)$|LaunchAgents/com\.carlosetejada\.(worktree-ttl|leftovers-sweep)' <<< "$list" \
         && fail "laptop has no worktree cleanup job" || pass "laptop has no worktree cleanup job"
       grep -qE '^\.local/bin/repo-snapshots$|LaunchAgents/com\.carlosetejada\.repo-snapshots' <<< "$list" \
         && fail "laptop has no snapshot job" || pass "laptop has no snapshot job"
@@ -420,6 +420,7 @@ for role in "${roles[@]}"; do
       gp "$HOME/SRC/Hurin/x.py" 0 && fail "nor through a differently cased path" || pass "nor through a differently cased path"
       gp "$HOME/worktrees/hurin/fix/x.py" 0 && pass "it edits them in a worktree" || fail "it edits them in a worktree"
       has "$list" ".local/bin/worktree-ttl" && has "$list" "Library/LaunchAgents/com.carlosetejada.worktree-ttl.plist" \
+        && has "$list" ".local/bin/leftovers-sweep" && has "$list" "Library/LaunchAgents/com.carlosetejada.leftovers-sweep.plist" \
         && pass "the mini has the worktree cleanup job" || fail "the mini has the worktree cleanup job"
       has "$list" ".local/bin/repo-snapshots" && has "$list" "Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist" \
         && pass "the mini has the snapshot job" || fail "the mini has the snapshot job"
