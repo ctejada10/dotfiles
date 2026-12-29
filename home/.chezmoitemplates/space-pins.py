@@ -9,14 +9,14 @@
 import plistlib, re, sys
 
 PINS = {
-    1: ['app.zen-browser.zen', 'com.kagi.kagimacos'],
+    1: ['app.zen-browser.zen', 'com.apple.safari'],
     2: ['com.apple.mobilesms', 'com.automattic.beeper.desktop', 'com.mimestream.mimestream',
         'com.tinyspeck.slackmacgap'],
     3: ['com.mitchellh.ghostty', 'com.t3tools.t3code'],
     4: ['com.flexibits.fantastical2.mac', 'com.todoist.mac.todoist', 'md.obsidian'],
 }
 # Apps once pinned here and no longer used: their pins come out.
-RETIRED = ['company.thebrowser.dia', 'com.google.chrome']
+RETIRED = ['company.thebrowser.dia', 'com.google.chrome', 'com.kagi.kagimacos']
 UUID = re.compile(r'[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}')
 
 

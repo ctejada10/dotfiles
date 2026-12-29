@@ -1,0 +1,65 @@
+{{- if and (eq .role "laptop") (not .ci) -}}
+#!/bin/bash
+# Removes Orion Router, which sorted Orion's link previews into its tab
+# groups, from a laptop that had it: Safari replaced Orion. It stops the
+# LaunchAgent, then deletes the app, its plist, its source and rules and its
+# logs, and clears its permissions. Each step runs only for what's still
+# there, so a later apply does nothing. With DOTFILES_CHECK=1 it says what it
+# would do and changes nothing.
+
+set -uo pipefail
+SCRIPT=retire-orion-router
+{{ template "script-lib.sh" . }}
+
+label=com.carlosetejada.orion-router
+domain="gui/$(id -u)"
+check=${DOTFILES_CHECK:-0}
+app="$HOME/Applications/Orion Router.app"
+src=.local/share/dotfiles/orion-router
+logs=Library/Logs/orion-router
+files=("Library/LaunchAgents/$label.plist" "$src/router.applescript" "$src/rules.txt"
+  "$logs/router.log" "$logs/stderr.log" "$logs/.loaded")
+
+remove() {
+  if [ "$check" = 1 ]; then say "would remove ~/$1"; return; fi
+  if rm -rf "${HOME:?}/$1"; then say "removed ~/$1"; else warn "couldn't remove ~/$1"; fi
+}
+
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  if [ "$check" = 1 ]; then
+    say "would stop Orion Router"
+  else
+    bootout_wait "$domain/$label"
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      warn "couldn't stop Orion Router, so its files stay until the next apply; run: launchctl bootout $domain/$label"
+      exit 0
+    fi
+    say "stopped Orion Router"
+  fi
+fi
+
+for f in "${files[@]}"; do
+  [ -e "$HOME/$f" ] && remove "$f"
+done
+[ "$check" = 1 ] || rmdir "$HOME/$src" "$HOME/$logs" 2>/dev/null
+
+if [ -e "$app" ]; then
+  if [ "$check" = 1 ]; then
+    say "would quit and remove $app"
+  else
+    applet="^$app/Contents/MacOS/applet"
+    pkill -f "$applet" 2>/dev/null
+    for _ in 1 2 3 4 5; do pgrep -f "$applet" >/dev/null 2>&1 || break; sleep 1; done
+    # tccutil finds the app by its bundle, so the reset goes first, and a
+    # failed one keeps the app for the next apply to try again.
+    if pgrep -f "$applet" >/dev/null 2>&1; then
+      warn "couldn't quit Orion Router, so $app stays until the next apply; quit it from Activity Monitor"
+    elif tccutil reset Accessibility "$label" >/dev/null 2>&1 && tccutil reset AppleEvents "$label" >/dev/null 2>&1; then
+      remove "Applications/Orion Router.app"
+    else
+      warn "couldn't clear Orion Router's permissions, so $app stays until the next apply; remove it under System Settings, Privacy & Security, Accessibility"
+    fi
+  fi
+fi
+exit 0
+{{ end -}}
