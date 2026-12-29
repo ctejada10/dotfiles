@@ -1,0 +1,44 @@
+{{- if .isAgent -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.carlosetejada.leftovers-sweep</string>
+
+	<!-- Deletes environments, caches and old databases that agents left in
+	     worktrees and ~/agent-drafts, after the worktree cleanup job. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>-I</string>
+		<string>{{ .chezmoi.homeDir }}/.local/bin/leftovers-sweep</string>
+	</array>
+
+	<!-- Once a day. A run missed during sleep starts on wake; one missed
+	     while the Mac was off waits for the next day. -->
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>4</integer>
+		<key>Minute</key>
+		<integer>57</integer>
+	</dict>
+
+	<key>WorkingDirectory</key>
+	<string>{{ .chezmoi.homeDir }}</string>
+
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>LowPriorityIO</key>
+	<true/>
+
+	<!-- The script writes its own log under
+	     ~/Library/Logs/leftovers-sweep/. -->
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/leftovers-sweep.stderr.log</string>
+</dict>
+</plist>
+{{ end -}}
