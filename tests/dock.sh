@@ -137,5 +137,29 @@ python3 -I "$dock" "$T/apps" < "$T/orion.plist" > "$T/orion-out.plist"
 out=$(order < "$T/orion-out.plist" 2>&1)
 [ "$out" = "com.apple.Safari" ] && pass "puts Safari where Orion was" || fail "puts Safari where Orion was" "$out"
 
+# /Applications/Safari.app is a link into the system cryptex. A tile made from
+# the link shows the Dock's alias arrow, so the tile names what it points to,
+# as the Dock's own com.apple.dockfixup.plist does.
+mkdir -p "$T/linked/real/Safari.app" "$T/linked/apps"
+# The app's address as dock.py writes it: TMPDIR's trailing slash collapsed.
+real=$(python3 -I -c 'import os, sys; print(os.path.normpath(sys.argv[1]))' "$T/linked/real/Safari.app")
+ln -s ../real/Safari.app "$T/linked/apps/Safari.app"
+url() { python3 -I -c 'import plistlib, sys
+print(plistlib.load(sys.stdin.buffer)["persistent-apps"][0]["tile-data"]["file-data"]["_CFURLString"])'; }
+python3 -I "$dock" "$T/linked/apps" < "$T/zen.plist" > "$T/linked-out.plist"
+out=$(url < "$T/linked-out.plist" 2>&1)
+[ "$out" = "file://$real/" ] && pass "points a new Safari tile at the app, not its link" \
+  || fail "points a new Safari tile at the app, not its link" "$out"
+python3 -I - "$T/aliased.plist" "$T/linked/apps/Safari.app" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'com.apple.Safari', 'file-data': {'_CFURLString': f'file://{sys.argv[2]}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+python3 -I "$dock" "$T/linked/apps" < "$T/aliased.plist" > "$T/aliased-out.plist"
+out=$(url < "$T/aliased-out.plist" 2>&1)
+[ "$out" = "file://$real/" ] && pass "repoints a Safari tile an earlier run made from the link" \
+  || fail "repoints a Safari tile an earlier run made from the link" "$out"
+out=$(python3 -I "$dock" "$T/linked/apps" < "$T/aliased-out.plist") && [ -z "$out" ] \
+  && pass "and leaves it alone after that" || fail "and leaves it alone after that" "$out"
+
 rm -rf "$T"
 summary

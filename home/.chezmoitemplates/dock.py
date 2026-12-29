@@ -6,10 +6,23 @@
 # the old app's tile stays, so a later run can make the swap.
 # The arguments, if any, are the folders to look for apps in, for the tests.
 import os, plistlib, sys
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 data = plistlib.loads(sys.stdin.buffer.read())
 apps = data.get('persistent-apps', [])
+# A tile made from a link shows the Dock's alias arrow, and /Applications/Safari.app
+# is a link into the system cryptex: name what the link points to, one level, as
+# the Dock's own com.apple.dockfixup.plist does.
+def url_for(path):
+    if os.path.islink(path):
+        path = os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+    return 'file://' + quote(path) + '/'
+def unlinked(a):
+    fd = a.get('tile-data', {}).get('file-data', {})
+    u = fd.get('_CFURLString', '')
+    if u.startswith('file://') and os.path.islink(unquote(u[7:]).rstrip('/')):
+        fd['_CFURLString'] = url_for(unquote(u[7:]).rstrip('/'))
+    return a
 def keys(a):
     td = a.get('tile-data', {}); k = set()
     if td.get('bundle-identifier'): k.add(td['bundle-identifier'].lower())
@@ -26,6 +39,9 @@ groups = [
 # New app: the bundle IDs and files of the ones it replaced.
 REPLACED = {'com.apple.Safari': ('com.kagi.kagimacOS', 'Orion.app', 'app.zen-browser.zen', 'Zen.app', 'com.google.Chrome', 'Google Chrome.app', 'company.thebrowser.dia', 'Dia.app')}
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
+# Compared by kind, app and address, not whole tiles: the Dock adds a GUID to each.
+sig = lambda tiles: [(a.get('tile-type'), sorted(keys(a)), a.get('tile-data', {}).get('file-data', {}).get('_CFURLString')) for a in tiles]
+before = sig(apps)
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
 new, used = [], []
 for g in groups:
@@ -33,22 +49,20 @@ for g in groups:
     for b, f in g:
         for a in pool:
             if a not in used and ({b.lower(), f.lower()} & keys(a)):
-                items.append(a); used.append(a); break
+                items.append(unlinked(a)); used.append(a); break
         else:
             old = {k.lower() for k in REPLACED.get(b, ())}
             if not old: continue
             path = next((os.path.join(d, f) for d in roots if os.path.isdir(os.path.join(d, f))), None)
             if path:
                 items.append({'tile-data': {'bundle-identifier': b, 'file-data': {
-                    '_CFURLString': 'file://' + quote(path) + '/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'})
+                    '_CFURLString': url_for(path), '_CFURLStringType': 15}}, 'tile-type': 'file-tile'})
             else:
                 kept = next((a for a in pool if a not in used and old & keys(a)), None)
-                if kept: items.append(kept); used.append(kept)
+                if kept: items.append(unlinked(kept)); used.append(kept)
     if not items: continue
     if new: new.append({'tile-data': {}, 'tile-type': 'small-spacer-tile'})
     new += items
-# Compared by kind and app, not whole tiles: the Dock adds a GUID to each.
-sig = lambda tiles: [(a.get('tile-type'), sorted(keys(a))) for a in tiles]
-if sig(new) != sig(apps):
+if sig(new) != before:
     data['persistent-apps'] = new
     sys.stdout.buffer.write(plistlib.dumps(data))
