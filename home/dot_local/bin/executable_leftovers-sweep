@@ -1,0 +1,202 @@
+#!/usr/bin/python3 -I
+"""Delete what agents leave behind and anyone can rebuild, on the mini.
+
+worktree-ttl removes finished worktrees. This removes the bulk from what
+stays: Python environments, node_modules and tool caches in worktrees and
+~/agent-drafts that went --idle-days unused, and databases in ~/agent-drafts
+that nothing wrote for --db-days. Notes, code, patches, logs, pictures and
+everything under a proof/ folder stay.
+
+Usage: leftovers-sweep [--dry-run] [--idle-days N] [--db-days N] [--log FILE]
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+CACHES = {
+    "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
+    ".ruff_cache", ".uv-cache",
+}
+ENVS = {".venv", "venv"}
+DB_ENDINGS = (".db", ".sqlite", ".sqlite3")
+DB_SIDES = ("", "-wal", "-shm", "-journal")
+DAY = 86400
+
+
+def mtime(path):
+    try:
+        return os.lstat(path).st_mtime
+    except OSError:
+        return 0
+
+
+def size(path):
+    if not os.path.isdir(path):
+        return os.lstat(path).st_blocks * 512
+    total = 0
+    for folder, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+def working_dirs():
+    out = subprocess.run(
+        ["/usr/sbin/lsof", "-n", "-P", "-w", "-a", "-d", "cwd", "-F", "n"],
+        capture_output=True, text=True, errors="replace",
+    ).stdout
+    found = [line[1:] for line in out.splitlines() if line.startswith("n")]
+    if not found:
+        sys.exit("leftovers-sweep: lsof listed no process, so nothing is safe to delete")
+    return found
+
+
+def git(folder, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    return subprocess.run(
+        ["git", "-c", "core.fsmonitor=false", "-C", folder, *args],
+        capture_output=True, text=True, errors="replace", env=env,
+    )
+
+
+class Sweep:
+    def __init__(self, args):
+        self.args = args
+        self.now = time.time()
+        self.cwds = working_dirs()
+        self.owners = {}
+        self.freed = 0
+        self.count = 0
+        self.failed = 0
+
+    def log(self, line):
+        line = time.strftime("%Y-%m-%dT%H:%M:%S%z ") + line
+        print(line)
+        if not self.args.dry_run:
+            os.makedirs(os.path.dirname(self.args.log), exist_ok=True)
+            with open(self.args.log, "a") as file:
+                file.write(line + "\n")
+
+    def owner(self, folder, root):
+        """The checkout that holds a folder, or the folder itself in none."""
+        at = folder
+        while at != root:
+            if os.path.lexists(os.path.join(at, ".git")):
+                return at
+            at = os.path.dirname(at)
+        return folder
+
+    def free(self, owner):
+        """Whether nothing used the owner lately and nothing holds it."""
+        if owner not in self.owners:
+            self.owners[owner] = self._free(owner)
+        return self.owners[owner]
+
+    def _free(self, owner):
+        if any(cwd == owner or cwd.startswith(owner + "/") for cwd in self.cwds):
+            return False
+        used = [mtime(owner)]
+        used += [mtime(os.path.join(owner, name)) for name in os.listdir(owner)]
+        if os.path.lexists(os.path.join(owner, ".git")):
+            found = git(owner, "rev-parse", "--absolute-git-dir")
+            if found.returncode:
+                return False
+            admin = found.stdout.strip()
+            if os.path.exists(os.path.join(admin, "locked")):
+                return False
+            used += [mtime(os.path.join(admin, name)) for name in ("index", "HEAD", "logs/HEAD")]
+        return self.now - max(used) >= self.args.idle_days * DAY
+
+    def tracked(self, path, owner):
+        if not os.path.lexists(os.path.join(owner, ".git")):
+            return False
+        found = git(owner, "ls-files", "--", ":(literal)" + os.path.relpath(path, owner))
+        return bool(found.returncode or found.stdout)
+
+    def delete(self, paths, why):
+        try:
+            total = sum(size(path) for path in paths)
+            if not self.args.dry_run:
+                for path in paths:
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    else:
+                        os.unlink(path)
+        except OSError as error:
+            self.failed += 1
+            self.log(f"FAILED  {paths[0]} | {error}")
+            return
+        self.freed += total
+        self.count += 1
+        self.log(f"{'WOULD' if self.args.dry_run else 'DELETED'} {paths[0]} | {why} | {total >> 20}M")
+
+    def folder(self, path, name, root):
+        rebuildable = name in CACHES or (
+            name in ENVS and os.path.isfile(os.path.join(path, "pyvenv.cfg"))
+        )
+        if not rebuildable:
+            return False
+        owner = self.owner(os.path.dirname(path), root)
+        if self.free(owner) and not self.tracked(path, owner):
+            self.delete([path], f"rebuildable, unused {self.args.idle_days}d")
+        return True
+
+    def databases(self, folder, names, root):
+        names = [name for name in names if name.endswith(DB_ENDINGS)]
+        if not names:
+            return
+        owner = self.owner(folder, root)
+        for name in names:
+            if self.tracked(os.path.join(folder, name), owner):
+                continue
+            paths = [os.path.join(folder, name + side) for side in DB_SIDES]
+            paths = [path for path in paths if os.path.isfile(path) and not os.path.islink(path)]
+            newest = max(map(mtime, paths), default=self.now)
+            if self.now - newest >= self.args.db_days * DAY:
+                self.delete(paths, f"database, unwritten {self.args.db_days}d")
+
+    def run(self, root, drafts):
+        root = os.path.realpath(root)
+        for folder, folders, files in os.walk(root):
+            folders[:] = [
+                name for name in folders
+                if name != ".git"
+                and not (drafts and name == "proof")
+                and not os.path.islink(os.path.join(folder, name))
+                and not self.folder(os.path.join(folder, name), name, root)
+            ]
+            if drafts:
+                self.databases(folder, files, root)
+
+
+def main():
+    home = os.path.expanduser("~")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("-n", "--dry-run", action="store_true")
+    parser.add_argument("--idle-days", type=int, default=3)
+    parser.add_argument("--db-days", type=int, default=14)
+    parser.add_argument("--log", default=f"{home}/Library/Logs/leftovers-sweep/leftovers-sweep.log")
+    args = parser.parse_args()
+    if args.idle_days < 1 or args.db_days < 1:
+        parser.error("days must be at least 1")
+    sweep = Sweep(args)
+    for root, drafts in (("worktrees", False), (".t3/worktrees", False), ("agent-drafts", True)):
+        if os.path.isdir(f"{home}/{root}"):
+            sweep.run(f"{home}/{root}", drafts)
+    sweep.log(
+        f"DONE    {sweep.count} deleted, {sweep.freed / 2**30:.1f}G by size, "
+        f"{sweep.failed} failed, dry_run={int(args.dry_run)}"
+    )
+    return 1 if sweep.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

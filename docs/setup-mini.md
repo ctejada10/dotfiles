@@ -1906,6 +1906,22 @@ line says what holds it, and anything it can't decide, such as a moved or
 broken worktree, goes in `attention.txt` there.
 `launchctl print gui/$(id -u)/com.carlosetejada.worktree-ttl` shows it loaded.
 
+### The leftovers job
+
+A worktree that stays, and `~/agent-drafts`, still hold files anyone can
+rebuild. `~/.local/bin/leftovers-sweep` runs daily at 04:57, after the
+worktree job, and deletes:
+
+- `.venv`, `node_modules` and tool caches in a worktree or a draft folder that
+  went 3 days unused. `uv run` or the repo's install command makes them again.
+- databases in `~/agent-drafts` that nothing wrote for 14 days.
+
+It keeps notes, code, patches, logs, pictures, everything under a `proof/`
+folder, anything Git tracks, a worktree locked with `git worktree lock`, and
+any folder a process is running in. Deleted files don't go to the Trash. It
+logs to `~/Library/Logs/leftovers-sweep/`, and `leftovers-sweep --dry-run`
+lists what it would delete.
+
 ### The storage job
 
 Hermes's Storage watch cron job runs `~/.hermes/scripts/storage-watch.sh`

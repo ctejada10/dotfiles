@@ -86,8 +86,6 @@ Library/CloudStorage/Dropbox
 .local/bin/personal-backup
 .local/share/dotfiles/personal-backup.conf
 Library/LaunchAgents/com.carlosetejada.personal-backup.plist
-.local/share/dotfiles/orion-router
-Library/LaunchAgents/com.carlosetejada.orion-router.plist
 Library/Application Support/Amethyst
 .amethyst.yml
 {{- end }}
@@ -133,6 +131,7 @@ Library/LaunchAgents/com.carlosetejada.takku-auto.plist
 .claude/claude-rules.md
 .local/share/dotfiles/t3-pstack
 .local/bin/worktree-ttl
+.local/bin/leftovers-sweep
 .local/bin/repo-snapshots
 .local/bin/hermes-config-sync
 .local/bin/hermes-health
@@ -140,6 +139,7 @@ Library/LaunchAgents/com.carlosetejada.takku-auto.plist
 .local/share/dotfiles/hermes
 Library/LaunchAgents/com.carlosetejada.hermes-logs.plist
 Library/LaunchAgents/com.carlosetejada.worktree-ttl.plist
+Library/LaunchAgents/com.carlosetejada.leftovers-sweep.plist
 Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist
 .claude/attended.md
 .local/share/claude-plugins

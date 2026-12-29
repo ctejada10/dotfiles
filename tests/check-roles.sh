@@ -332,7 +332,7 @@ for role in "${roles[@]}"; do
       lacks "$list" ".claude/hooks/guard-git.py" && pass "laptop has no git guard" || fail "laptop has no git guard"
       grep -q 'claude/hooks/merge-' <<< "$list" && fail "laptop has no merge hooks" || pass "laptop has no merge hooks"
       grep -q 'claude-plugins\|agent-gate\|attended.md' <<< "$list" && fail "laptop has no superpowers" || pass "laptop has no superpowers"
-      grep -qE '^\.local/bin/worktree-ttl$|LaunchAgents/com\.carlosetejada\.worktree-ttl' <<< "$list" \
+      grep -qE '^\.local/bin/(worktree-ttl|leftovers-sweep)$|LaunchAgents/com\.carlosetejada\.(worktree-ttl|leftovers-sweep)' <<< "$list" \
         && fail "laptop has no worktree cleanup job" || pass "laptop has no worktree cleanup job"
       grep -qE '^\.local/bin/repo-snapshots$|LaunchAgents/com\.carlosetejada\.repo-snapshots' <<< "$list" \
         && fail "laptop has no snapshot job" || pass "laptop has no snapshot job"
@@ -421,6 +421,7 @@ for role in "${roles[@]}"; do
       gp "$HOME/SRC/Hurin/x.py" 0 && fail "nor through a differently cased path" || pass "nor through a differently cased path"
       gp "$HOME/worktrees/hurin/fix/x.py" 0 && pass "it edits them in a worktree" || fail "it edits them in a worktree"
       has "$list" ".local/bin/worktree-ttl" && has "$list" "Library/LaunchAgents/com.carlosetejada.worktree-ttl.plist" \
+        && has "$list" ".local/bin/leftovers-sweep" && has "$list" "Library/LaunchAgents/com.carlosetejada.leftovers-sweep.plist" \
         && pass "the mini has the worktree cleanup job" || fail "the mini has the worktree cleanup job"
       has "$list" ".local/bin/repo-snapshots" && has "$list" "Library/LaunchAgents/com.carlosetejada.repo-snapshots.plist" \
         && pass "the mini has the snapshot job" || fail "the mini has the snapshot job"
@@ -711,8 +712,8 @@ if [ "$(uname)" = Darwin ]; then
   has "$list" ".local/bin/personal-backup" && has "$list" "Library/LaunchAgents/com.carlosetejada.personal-backup.plist" \
     && has "$list" ".local/share/dotfiles/personal-backup.conf" \
     && pass "the laptop has the weekly personal backup" || fail "the laptop has the weekly personal backup"
-  grep -qx 'jobs="personal-backup mac-freeze orion-router takku-auto node-exporter"' <<< "$loader" \
-    && pass "and loads it, the freeze job, Orion Router and arnor's Takku job, and nothing of the mini's" || fail "and loads it, the freeze job, Orion Router and arnor's Takku job, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
+  grep -qx 'jobs="personal-backup mac-freeze takku-auto node-exporter"' <<< "$loader" \
+    && pass "and loads it, the freeze job and arnor's Takku job, and nothing of the mini's" || fail "and loads it, the freeze job and arnor's Takku job, and nothing of the mini's" "$(grep '^jobs=' <<< "$loader")"
   grep -qx 'REPOS=ai-job-search cv' <<< "$conf" && grep -qx 'DATA=career-ops' <<< "$conf" \
     && pass "its settings list what personal.yaml does" || fail "its settings list what personal.yaml does" "$conf"
   # The post-quantum key once its public half is in keys.yaml, the previous

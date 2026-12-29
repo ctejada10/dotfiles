@@ -35,12 +35,13 @@ tests=(
   tests/check-tstack.sh
   tests/worktree.sh
   tests/worktree-ttl.sh
+  tests/leftovers-sweep.sh
   tests/repo-snapshots.sh
   tests/mac-freeze.sh
   tests/storage-watch.sh
   tests/dock.sh
   tests/amethyst.sh
-  tests/orion-router.sh
+  tests/retire-orion-router.sh
   tests/hermes.sh
   tests/personal-backup.sh
   tests/amonsul-ssh.sh
