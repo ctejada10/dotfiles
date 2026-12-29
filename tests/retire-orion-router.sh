@@ -8,6 +8,12 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
+# The laptop role is macOS only; chezmoi refuses it anywhere else.
+if [ "$(uname)" != Darwin ]; then
+  echo "retire-orion-router: the script runs on the laptop only; nothing to check here"
+  exit 0
+fi
+
 script=$REPO/home/.chezmoiscripts/run_after_58-retire-orion-router.sh.tmpl
 T=$(mktemp -d "${TMPDIR:-/tmp}/retire-orion-router-test.XXXXXX")
 trap 'rm -rf "$T"; cleanup_sandbox' EXIT
