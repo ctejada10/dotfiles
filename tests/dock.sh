@@ -60,6 +60,16 @@ plistlib.dump(d, open(sys.argv[1], 'wb'))
 PY
 out=$(python3 -I "$dock" "$T/none" < "$T/after.plist") && [ -z "$out" ] \
   && pass "writes nothing for a Dock already arranged" || fail "writes nothing for a Dock already arranged"
+# Only Safari's address counts: a spacer the Dock gave an empty address is still arranged.
+python3 -I - "$T/after.plist" "$T/spacer-url.plist" <<'PY'
+import plistlib, sys
+d = plistlib.load(open(sys.argv[1], 'rb'))
+for a in d['persistent-apps']:
+    if a['tile-type'] == 'small-spacer-tile': a['tile-data'] = {'file-data': {'_CFURLString': ''}}
+plistlib.dump(d, open(sys.argv[2], 'wb'))
+PY
+out=$(python3 -I "$dock" "$T/none" < "$T/spacer-url.plist") && [ -z "$out" ] \
+  && pass "ignores other tiles' addresses when telling whether it's arranged" || fail "ignores other tiles' addresses when telling whether it's arranged"
 
 # A Dock from before Zen: Chrome, which is no longer listed, comes out, and
 # Safari, installed but not in the Dock, takes its place. Other listed apps
@@ -136,6 +146,40 @@ PY2
 python3 -I "$dock" "$T/apps" < "$T/orion.plist" > "$T/orion-out.plist"
 out=$(order < "$T/orion-out.plist" 2>&1)
 [ "$out" = "com.apple.Safari" ] && pass "puts Safari where Orion was" || fail "puts Safari where Orion was" "$out"
+
+# /Applications/Safari.app is a link into the system cryptex. A tile made from
+# the link shows the Dock's alias arrow, so the tile names what it points to,
+# as the Dock's own com.apple.dockfixup.plist does.
+mkdir -p "$T/linked/real/Safari.app" "$T/linked/apps"
+# The app's address as dock.py writes it: TMPDIR's trailing slash collapsed.
+real=$(python3 -I -c 'import os, sys; print(os.path.normpath(sys.argv[1]))' "$T/linked/real/Safari.app")
+ln -s ../real/Safari.app "$T/linked/apps/Safari.app"
+url() { python3 -I -c 'import plistlib, sys
+print(plistlib.load(sys.stdin.buffer)["persistent-apps"][0]["tile-data"]["file-data"]["_CFURLString"])'; }
+python3 -I "$dock" "$T/linked/apps" < "$T/zen.plist" > "$T/linked-out.plist"
+out=$(url < "$T/linked-out.plist" 2>&1)
+[ "$out" = "file://$real/" ] && pass "points a new Safari tile at the app, not its link" \
+  || fail "points a new Safari tile at the app, not its link" "$out"
+python3 -I - "$T/aliased.plist" "$T/linked/apps/Safari.app" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'bundle-identifier': 'com.apple.Safari', 'file-data': {'_CFURLString': f'file://{sys.argv[2]}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+python3 -I "$dock" "$T/linked/apps" < "$T/aliased.plist" > "$T/aliased-out.plist"
+out=$(url < "$T/aliased-out.plist" 2>&1)
+[ "$out" = "file://$real/" ] && pass "repoints a Safari tile an earlier run made from the link" \
+  || fail "repoints a Safari tile an earlier run made from the link" "$out"
+out=$(python3 -I "$dock" "$T/linked/apps" < "$T/aliased-out.plist") && [ -z "$out" ] \
+  && pass "and leaves it alone after that" || fail "and leaves it alone after that" "$out"
+# Any other app's link stays as it is: a link to a versioned folder, repointed,
+# would no longer match its tile and the next run would drop it.
+mkdir -p "$T/slack/versions/Slack-4.app"
+ln -s versions/Slack-4.app "$T/slack/Slack.app"
+python3 -I - "$T/slack-link.plist" "$T/slack/Slack.app" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'file-data': {'_CFURLString': f'file://{sys.argv[2]}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+out=$(python3 -I "$dock" "$T/slack" < "$T/slack-link.plist") && [ -z "$out" ] \
+  && pass "leaves another app's link alone" || fail "leaves another app's link alone" "$(printf '%s' "$out" | head -c 300)"
 
 rm -rf "$T"
 summary
