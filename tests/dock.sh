@@ -60,6 +60,16 @@ plistlib.dump(d, open(sys.argv[1], 'wb'))
 PY
 out=$(python3 -I "$dock" "$T/none" < "$T/after.plist") && [ -z "$out" ] \
   && pass "writes nothing for a Dock already arranged" || fail "writes nothing for a Dock already arranged"
+# Only Safari's address counts: a spacer the Dock gave an empty address is still arranged.
+python3 -I - "$T/after.plist" "$T/spacer-url.plist" <<'PY'
+import plistlib, sys
+d = plistlib.load(open(sys.argv[1], 'rb'))
+for a in d['persistent-apps']:
+    if a['tile-type'] == 'small-spacer-tile': a['tile-data'] = {'file-data': {'_CFURLString': ''}}
+plistlib.dump(d, open(sys.argv[2], 'wb'))
+PY
+out=$(python3 -I "$dock" "$T/none" < "$T/spacer-url.plist") && [ -z "$out" ] \
+  && pass "ignores other tiles' addresses when telling whether it's arranged" || fail "ignores other tiles' addresses when telling whether it's arranged"
 
 # A Dock from before Zen: Chrome, which is no longer listed, comes out, and
 # Safari, installed but not in the Dock, takes its place. Other listed apps

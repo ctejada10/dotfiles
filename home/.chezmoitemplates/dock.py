@@ -42,8 +42,11 @@ groups = [
 # New app: the bundle IDs and files of the ones it replaced.
 REPLACED = {'com.apple.Safari': ('com.kagi.kagimacOS', 'Orion.app', 'app.zen-browser.zen', 'Zen.app', 'com.google.Chrome', 'Google Chrome.app', 'company.thebrowser.dia', 'Dia.app')}
 roots = sys.argv[1:] or ['/Applications', '/System/Applications']
-# Compared by kind, app and address, not whole tiles: the Dock adds a GUID to each.
-sig = lambda tiles: [(a.get('tile-type'), sorted(keys(a)), a.get('tile-data', {}).get('file-data', {}).get('_CFURLString')) for a in tiles]
+# Compared by kind and app, not whole tiles: the Dock adds a GUID to each. Safari's
+# address counts too, so a tile made from its link is repointed.
+sig = lambda tiles: [(a.get('tile-type'), sorted(keys(a)),
+                      a['tile-data'].get('file-data', {}).get('_CFURLString') if 'safari.app' in keys(a) else None)
+                     for a in tiles]
 before = sig(apps)
 pool = [a for a in apps if a.get('tile-type') not in ('spacer-tile','small-spacer-tile')]
 new, used = [], []
