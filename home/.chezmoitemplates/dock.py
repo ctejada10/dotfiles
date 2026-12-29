@@ -11,16 +11,19 @@ from urllib.parse import quote, unquote
 data = plistlib.loads(sys.stdin.buffer.read())
 apps = data.get('persistent-apps', [])
 # A tile made from a link shows the Dock's alias arrow, and /Applications/Safari.app
-# is a link into the system cryptex: name what the link points to, one level, as
-# the Dock's own com.apple.dockfixup.plist does.
+# is a link into the system cryptex: name what that link points to, one level, as
+# the Dock's own com.apple.dockfixup.plist does. Only Safari's: another app's link
+# may point to a versioned folder, which the next run would no longer match.
+def safari_link(path):
+    return os.path.basename(path) == 'Safari.app' and os.path.islink(path)
 def url_for(path):
-    if os.path.islink(path):
+    if safari_link(path):
         path = os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
     return 'file://' + quote(path) + '/'
 def unlinked(a):
     fd = a.get('tile-data', {}).get('file-data', {})
     u = fd.get('_CFURLString', '')
-    if u.startswith('file://') and os.path.islink(unquote(u[7:]).rstrip('/')):
+    if u.startswith('file://') and safari_link(unquote(u[7:]).rstrip('/')):
         fd['_CFURLString'] = url_for(unquote(u[7:]).rstrip('/'))
     return a
 def keys(a):

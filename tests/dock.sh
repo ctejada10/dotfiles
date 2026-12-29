@@ -160,6 +160,16 @@ out=$(url < "$T/aliased-out.plist" 2>&1)
   || fail "repoints a Safari tile an earlier run made from the link" "$out"
 out=$(python3 -I "$dock" "$T/linked/apps" < "$T/aliased-out.plist") && [ -z "$out" ] \
   && pass "and leaves it alone after that" || fail "and leaves it alone after that" "$out"
+# Any other app's link stays as it is: a link to a versioned folder, repointed,
+# would no longer match its tile and the next run would drop it.
+mkdir -p "$T/slack/versions/Slack-4.app"
+ln -s versions/Slack-4.app "$T/slack/Slack.app"
+python3 -I - "$T/slack-link.plist" "$T/slack/Slack.app" <<'PY2'
+import plistlib, sys
+plistlib.dump({'persistent-apps': [{'tile-data': {'file-data': {'_CFURLString': f'file://{sys.argv[2]}/', '_CFURLStringType': 15}}, 'tile-type': 'file-tile'}]}, open(sys.argv[1], 'wb'))
+PY2
+out=$(python3 -I "$dock" "$T/slack" < "$T/slack-link.plist") && [ -z "$out" ] \
+  && pass "leaves another app's link alone" || fail "leaves another app's link alone" "$(printf '%s' "$out" | head -c 300)"
 
 rm -rf "$T"
 summary
