@@ -13,11 +13,18 @@ SCRIPT=retire-orion-router
 
 label=com.carlosetejada.orion-router
 domain="gui/$(id -u)"
-files=("Applications/Orion Router.app" "Library/LaunchAgents/$label.plist"
-  .local/share/dotfiles/orion-router Library/Logs/orion-router)
+check=${DOTFILES_CHECK:-0}
+app="$HOME/Applications/Orion Router.app"
+src=.local/share/dotfiles/orion-router
+files=("Library/LaunchAgents/$label.plist" "$src/router.applescript" "$src/rules.txt" Library/Logs/orion-router)
+
+remove() {
+  if [ "$check" = 1 ]; then say "would remove ~/$1"; return; fi
+  if rm -rf "${HOME:?}/$1"; then say "removed ~/$1"; else warn "couldn't remove ~/$1"; fi
+}
 
 if launchctl print "$domain/$label" >/dev/null 2>&1; then
-  if [ "${DOTFILES_CHECK:-0}" = 1 ]; then
+  if [ "$check" = 1 ]; then
     say "would stop Orion Router"
   else
     bootout_wait "$domain/$label"
@@ -29,17 +36,24 @@ if launchctl print "$domain/$label" >/dev/null 2>&1; then
   fi
 fi
 
-removed=0
 for f in "${files[@]}"; do
-  [ -e "$HOME/$f" ] || continue
-  if [ "${DOTFILES_CHECK:-0}" = 1 ]; then say "would remove ~/$f"; continue; fi
-  if rm -rf "${HOME:?}/$f"; then say "removed ~/$f"; removed=1; else warn "couldn't remove ~/$f"; fi
+  [ -e "$HOME/$f" ] && remove "$f"
 done
-# macOS keeps the app's permissions listed after the app is gone.
-if [ "$removed" = 1 ]; then
-  for service in Accessibility AppleEvents; do
-    tccutil reset "$service" "$label" >/dev/null 2>&1
-  done
+[ "$check" = 1 ] || rmdir "$HOME/$src" 2>/dev/null
+
+if [ -e "$app" ]; then
+  if [ "$check" = 1 ]; then
+    say "would quit and remove $app"
+  else
+    pkill -f "$app/Contents/MacOS/applet" 2>/dev/null
+    # tccutil finds the app by its bundle, so the reset goes first, and a
+    # failed one keeps the app for the next apply to try again.
+    if tccutil reset Accessibility "$label" >/dev/null 2>&1 && tccutil reset AppleEvents "$label" >/dev/null 2>&1; then
+      remove "Applications/Orion Router.app"
+    else
+      warn "couldn't clear Orion Router's permissions, so $app stays until the next apply; remove it under System Settings, Privacy & Security, Accessibility"
+    fi
+  fi
 fi
 exit 0
 {{ end -}}

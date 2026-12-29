@@ -26,11 +26,18 @@ case "\$1" in
   bootout) [ -e "$T/stuck" ] || rm -f "$T/loaded" ;;
 esac
 SH
-printf '#!/bin/sh\necho "$*" >> "%s/tccutil"\n' "$T" > "$T/bin/tccutil"
-chmod +x "$T/bin/launchctl" "$T/bin/tccutil"
+# tccutil: fails, as macOS does, once the app's bundle is gone.
+cat > "$T/bin/tccutil" <<SH
+#!/bin/sh
+[ -d "\$HOME/Applications/Orion Router.app" ] || exit 1
+echo "\$*" >> "$T/tccutil"
+SH
+printf '#!/bin/sh\necho "$*" >> "%s/pkill"\n' "$T" > "$T/bin/pkill"
+chmod +x "$T/bin/launchctl" "$T/bin/tccutil" "$T/bin/pkill"
 retire() { HOME="$H" PATH="$T/bin:$PATH" bash "$T/retire.sh" 2>&1; }
 leftovers=("Applications/Orion Router.app/Contents" "Library/LaunchAgents/com.carlosetejada.orion-router.plist"
-  ".local/share/dotfiles/orion-router/rules.txt" "Library/Logs/orion-router/router.log")
+  ".local/share/dotfiles/orion-router/rules.txt" ".local/share/dotfiles/orion-router/router.applescript"
+  "Library/Logs/orion-router/router.log")
 plant() {
   local f
   for f in "${leftovers[@]}"; do mkdir -p "$(dirname "$H/$f")"; touch "$H/$f"; done
@@ -58,11 +65,20 @@ out=$(retire); code=$?
   || fail "stops the job and removes the app, its plist, its rules and its logs" "$out"
 [ "$(cat "$T/tccutil" 2>/dev/null)" = "reset Accessibility com.carlosetejada.orion-router
 reset AppleEvents com.carlosetejada.orion-router" ] \
-  && pass "and clears its permissions" || fail "and clears its permissions" "$(cat "$T/tccutil" 2>/dev/null)"
+  && pass "and clears its permissions while the app is still there" || fail "and clears its permissions while the app is still there" "$(cat "$T/tccutil" 2>/dev/null)"
+grep -q 'Orion Router.app/Contents/MacOS/applet' "$T/pkill" 2>/dev/null \
+  && pass "and quits a copy of the app started by hand" || fail "and quits a copy of the app started by hand" "$(cat "$T/pkill" 2>/dev/null)"
 
 rm -f "$T/tccutil"
 out=$(retire)
 [ -z "$out" ] && [ ! -e "$T/tccutil" ] && pass "a second run does nothing" || fail "a second run does nothing" "$out"
+
+# A file of Carlos's own in the source folder stays, and so does the folder.
+plant; touch "$H/.local/share/dotfiles/orion-router/my-notes.txt"
+out=$(retire)
+[ -e "$H/.local/share/dotfiles/orion-router/my-notes.txt" ] && [ ! -e "$H/.local/share/dotfiles/orion-router/rules.txt" ] \
+  && [ ! -e "$H/Applications/Orion Router.app" ] \
+  && pass "keeps a file it didn't install in the source folder" || fail "keeps a file it didn't install in the source folder" "$out"
 cleanup_sandbox
 
 section "only the laptop"
