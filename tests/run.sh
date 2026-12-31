@@ -35,6 +35,7 @@ tests=(
   tests/check-tstack.sh
   tests/worktree.sh
   tests/worktree-ttl.sh
+  tests/timed.sh
   tests/leftovers-sweep.sh
   tests/repo-snapshots.sh
   tests/mac-freeze.sh
