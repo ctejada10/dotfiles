@@ -250,18 +250,22 @@ def proof_rows(folder):
 def unbacked_claims(proof, labels):
     """The top-level bullets of ## Proof, with their wrapped lines, that name no
     recorded label and do not say Not proven. Fenced blocks are output, not claims."""
-    bullets, fenced, current = [], False, None
+    bullets, fence, current = [], "", None
     for line in proof.splitlines():
-        if line.lstrip().startswith("```"):
-            fenced, current = not fenced, None
+        mark = re.match(r"[ \t]*(`{3,}|~{3,})", line)
+        if fence:
+            if mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence) \
+                    and not line.strip().strip(fence[0]):
+                fence = ""
             continue
-        if fenced:
+        if mark:
+            fence, current = mark.group(1), None
             continue
         bullet = re.match(r"([ \t]*)[-*+][ \t]+(.*)", line)
         if bullet:
             current = [len(bullet.group(1).expandtabs(4)), bullet.group(2).strip()]
             bullets.append(current)
-        elif not line.strip():
+        elif not line.strip() or re.match(r"[ \t]*[#>|]", line):
             current = None
         elif current is not None:
             current[1] += " " + line.strip()

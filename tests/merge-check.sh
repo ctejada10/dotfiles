@@ -191,6 +191,10 @@ reset; pr '.body = "## Proof\n  - **suite** passed.\n    - a detail\n  - No sshp
 check unsafe "an indented list's second bullet" "names no label"
 reset; record ui 0 0; pr '.body = "## Proof\n- **suite**: the diff:\n\n```\n- obsolete line\n```\n\n- The screenshot shows the page,\n  kept as **ui**.\n"'
 check safe "a fenced block and a bullet whose label wraps to its next line"
+reset; pr '.body = "## Proof\n- **suite**: the log:\n\n````\n```\n````\n\n- No sshpass users remain.\n"'
+check unsafe "a bullet after a four-backtick fence that holds three" "names no label"
+reset; pr '.body = "## Proof\n- No sshpass users remain.\n### Output from **suite**\n"'
+check unsafe "a heading's label does not back the bullet above it" "names no label"
 
 section "the recorded proof"
 reset; rm -rf "$proofdir"; check unsafe "no proof recorded" "No proof was recorded on this head"

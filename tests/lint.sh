@@ -59,8 +59,8 @@ gnu_sed() {
     my $hit;
     for my $part (split /\|\||&&|[|;&]/) {
       $part =~ s/\s#.*//;
-      next unless $part =~ /(?:^|[^\w-])sed\s/;
-      $hit = 1 if $part =~ /\s-[A-Za-z]*i(?:\s|$)/ && $part !~ /\s-[A-Za-z]*i\s+(?:\x27\x27|"")(?:\s|$)/;
+      my ($opts) = $part =~ /(?:^|[^\w-])sed((?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*i(?:\s.*)?)$/ or next;
+      $hit = 1 unless $opts =~ /-[A-Za-z]*i\s+(?:\x27\x27|"")(?:\s|$)/;
     }
     print "$ARGV:$.:$_" if $hit;
   } continue { close ARGV if eof' "$@"
@@ -78,7 +78,8 @@ printf '%s\n' >"$cases" \
   "ok $S -i \"\" 's/a/b/' f && $S -i.bak 's/a/b/' f" \
   "ok $S /a/p file > result # use -i for edits" \
   "ok $S 's/a/b/' f | grep -i a" \
-  "ok $S -n 1p f  # a comment with $S -i in it"
+  "ok $S -n 1p f  # a comment with $S -i in it" \
+  "ok grep -i $S input"
 want=$(grep -vc '^ok ' "$cases")
 got=$(gnu_sed "$cases" | grep -vc ':ok ')
 extra=$(gnu_sed "$cases" | grep ':ok ' || true)
