@@ -35,7 +35,7 @@ expect() {
 section "a change to the Macs alone skips the playbook"
 expect false "the Brewfile" 'echo "# x" >> Brewfile'
 expect false "the Dock" 'echo "# x" >> home/.chezmoitemplates/dock.py'
-expect false "a Mac's setup script" 'sed -i "2a # x" home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl'
+expect false "a Mac's setup script" 'sed -i "2a # x" home/.chezmoiscripts/run_after_30-macos-settings.sh.tmpl'  # sed-i-ok: this test runs on Linux only
 expect false "a new setup script for a Mac" 'printf "{{ if .isMac }}\n#!/bin/bash\n{{ end }}\n" > home/.chezmoiscripts/run_after_99-x.sh.tmpl'
 expect false "docs and other tests" 'echo x >> README.md; echo "# x" >> tests/dock.sh'
 expect false "a Mac's line in .chezmoiignore" 'printf "\n{{ if .isMac }}\n.x\n{{ end }}\n" >> home/.chezmoiignore'

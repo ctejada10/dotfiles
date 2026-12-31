@@ -175,7 +175,26 @@ reset; pr '.body = "## Proof\nN/A\n"'; check unsafe "a Proof section that says N
 reset; pr '.body = "## Proof\n- none\n"'; check unsafe "a Proof section that says none" "## Proof"
 reset; pr '.body = "## proof\nRan pytest: 12 passed.\n\n## Risks\nA slow start."'; check safe "a Proof section in any case, before Risks"
 reset; pr 'del(.body)'; check unsafe "gh says nothing about the body" "## Proof"
-reset; pr '.body = "## Why\r\nx\r\n\r\n## Proof\r\n- ran the suite: 40 passed.\r\n"'; check safe "a Proof section with CRLF line endings, as a web edit leaves them"
+reset; pr '.body = "## Why\r\nx\r\n\r\n## Proof\r\n- **suite**: ran the suite: 40 passed.\r\n"'; check safe "a Proof section with CRLF line endings, as a web edit leaves them"
+
+# Each Proof bullet names a check `proof` recorded, or says it is not proven:
+# twice a PR body claimed what no recorded check showed (PR #145, chore/hurin-deploy).
+section "the Proof section's claims"
+reset; pr '.body = "## Proof\n- **suite**: 40 passed.\n- No sshpass users remain, and Gmail labels survive a rerun.\n"'
+check unsafe "a claim with no recorded check (chore/hurin-deploy)" "names no label"
+reset; pr '.body = "## Proof\n- **suite**: 40 passed.\n- CI runs tests/worktree-ttl.sh on every push on Ubuntu and macOS.\n"'
+check unsafe "a claim about CI with no recorded check (PR #145)" "names no label"
+reset; pr '.body = "## Proof\n* `suite` exited 0.\n  - a detail under it\n- Not proven: the real run on the mini.\n"'
+check safe "a label in backticks, a sub-bullet, and a Not proven bullet"
+reset; pr '.body = "## Proof\n- **ui**: kept a screenshot.\n"'; check unsafe "a label recorded on no run" "names no label"
+reset; pr '.body = "## Proof\n  - **suite** passed.\n    - a detail\n  - No sshpass users remain.\n"'
+check unsafe "an indented list's second bullet" "names no label"
+reset; record ui 0 0; pr '.body = "## Proof\n- **suite**: the diff:\n\n```\n- obsolete line\n```\n\n- The screenshot shows the page,\n  kept as **ui**.\n"'
+check safe "a fenced block and a bullet whose label wraps to its next line"
+reset; pr '.body = "## Proof\n- **suite**: the log:\n\n````\n```\n````\n\n- No sshpass users remain.\n"'
+check unsafe "a bullet after a four-backtick fence that holds three" "names no label"
+reset; pr '.body = "## Proof\n- No sshpass users remain.\n### Output from **suite**\n"'
+check unsafe "a heading's label does not back the bullet above it" "names no label"
 
 section "the recorded proof"
 reset; rm -rf "$proofdir"; check unsafe "no proof recorded" "No proof was recorded on this head"

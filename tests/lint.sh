@@ -49,6 +49,47 @@ for file in "$REPO"/tests/*.sh "$REPO"/.githooks/pre-commit \
   if out=$(shellcheck -S warning -x "$file" 2>&1); then pass "$name"; else fail "$name" "$out"; fi
 done
 
+# GNU's bare `sed -i script file` fails on a Mac, where -i takes a suffix
+# (PR #109 failed four checks on every Mac). A Linux-only test may keep one
+# with `# sed-i-ok: <reason>` on its line.
+# gnu_sed <file>...: each line with a sed whose -i takes no suffix, one sed at a time.
+gnu_sed() {
+  perl -ne '
+    next if /^\s*#/ || /# sed-i-ok: \S/;
+    my $hit;
+    for my $part (split /\|\||&&|[|;&]/) {
+      $part =~ s/\s#.*//;
+      my ($opts) = $part =~ /(?:^|[^\w-])sed((?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*i(?:\s.*)?)$/ or next;
+      $hit = 1 unless $opts =~ /-[A-Za-z]*i\s+(?:\x27\x27|"")(?:\s|$)/;
+    }
+    print "$ARGV:$.:$_" if $hit;
+  } continue { close ARGV if eof' "$@"
+}
+
+section "tests edit files in place the way both seds take"
+cases="${TMPDIR:-/tmp}/lint-sed.$$"
+# Built from $S, so these lines don't trip the rule on this file.
+S="sed"
+printf '%s\n' >"$cases" \
+  "$S -i 's/a/b/' f" \
+  "$S -i \"\" s/a/b/ a || $S -i s/a/b/ a" \
+  "$S -E -i 's/a/b/' f" \
+  "ok $S -i '' 's/a/b/' f" \
+  "ok $S -i \"\" 's/a/b/' f && $S -i.bak 's/a/b/' f" \
+  "ok $S /a/p file > result # use -i for edits" \
+  "ok $S 's/a/b/' f | grep -i a" \
+  "ok $S -n 1p f  # a comment with $S -i in it" \
+  "ok grep -i $S input"
+want=$(grep -vc '^ok ' "$cases")
+got=$(gnu_sed "$cases" | grep -vc ':ok ')
+extra=$(gnu_sed "$cases" | grep ':ok ' || true)
+rm -f "$cases"
+[ "$got" = "$want" ] && [ -z "$extra" ] && pass "the rule flags each bare in-place sed and nothing else" \
+  || fail "the rule flags each bare in-place sed and nothing else" "flagged $got of $want; wrongly flagged: $extra"
+hits=$(gnu_sed "$REPO"/tests/*.sh)
+[ -z "$hits" ] && pass "no bare GNU sed -i" \
+  || fail "no bare GNU sed -i: use edit() from tests/comment-ratchet.sh, -i.bak, or sed -i '' in a Mac-only test" "${hits//"$REPO"\//}"
+
 section "zsh files parse"
 for file in "$REPO"/home/dot_zsh/*.zsh; do
   name="${file#"$REPO"/}"
