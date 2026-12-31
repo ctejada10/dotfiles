@@ -52,13 +52,42 @@ done
 # GNU's bare `sed -i script file` fails on a Mac, where -i takes a suffix
 # (PR #109 failed four checks on every Mac). A Linux-only test may keep one
 # with `# sed-i-ok: <reason>` on its line.
+# gnu_sed <file>...: each line with a sed whose -i takes no suffix, one sed at a time.
+gnu_sed() {
+  perl -ne '
+    next if /^\s*#/ || /# sed-i-ok: \S/;
+    my $hit;
+    for my $part (split /\|\||&&|[|;&]/) {
+      $part =~ s/\s#.*//;
+      next unless $part =~ /(?:^|[^\w-])sed\s/;
+      $hit = 1 if $part =~ /\s-[A-Za-z]*i(?:\s|$)/ && $part !~ /\s-[A-Za-z]*i\s+(?:\x27\x27|"")(?:\s|$)/;
+    }
+    print "$ARGV:$.:$_" if $hit;
+  } continue { close ARGV if eof' "$@"
+}
+
 section "tests edit files in place the way both seds take"
-gnu_sed=$(grep -nE '(^|[^[:alnum:]_-])sed[^|;&]*[[:space:]]-[A-Za-z]*i([[:space:]]|$)' "$REPO"/tests/*.sh \
-  | grep -vE "^[^:]*:[0-9]+:[[:space:]]*#" \
-  | grep -vE "[[:space:]]-[A-Za-z]*i[[:space:]]+(''|\"\")([[:space:]]|$)" \
-  | grep -vE '# sed-i-ok: [^[:space:]]' || true)
-[ -z "$gnu_sed" ] && pass "no bare GNU sed -i" \
-  || fail "no bare GNU sed -i: use edit() from tests/comment-ratchet.sh, -i.bak, or sed -i '' in a Mac-only test" "${gnu_sed//"$REPO"\//}"
+cases="${TMPDIR:-/tmp}/lint-sed.$$"
+# Built from $S, so these lines don't trip the rule on this file.
+S="sed"
+printf '%s\n' >"$cases" \
+  "$S -i 's/a/b/' f" \
+  "$S -i \"\" s/a/b/ a || $S -i s/a/b/ a" \
+  "$S -E -i 's/a/b/' f" \
+  "ok $S -i '' 's/a/b/' f" \
+  "ok $S -i \"\" 's/a/b/' f && $S -i.bak 's/a/b/' f" \
+  "ok $S /a/p file > result # use -i for edits" \
+  "ok $S 's/a/b/' f | grep -i a" \
+  "ok $S -n 1p f  # a comment with $S -i in it"
+want=$(grep -vc '^ok ' "$cases")
+got=$(gnu_sed "$cases" | grep -vc ':ok ')
+extra=$(gnu_sed "$cases" | grep ':ok ' || true)
+rm -f "$cases"
+[ "$got" = "$want" ] && [ -z "$extra" ] && pass "the rule flags each bare in-place sed and nothing else" \
+  || fail "the rule flags each bare in-place sed and nothing else" "flagged $got of $want; wrongly flagged: $extra"
+hits=$(gnu_sed "$REPO"/tests/*.sh)
+[ -z "$hits" ] && pass "no bare GNU sed -i" \
+  || fail "no bare GNU sed -i: use edit() from tests/comment-ratchet.sh, -i.bak, or sed -i '' in a Mac-only test" "${hits//"$REPO"\//}"
 
 section "zsh files parse"
 for file in "$REPO"/home/dot_zsh/*.zsh; do

@@ -187,6 +187,10 @@ check unsafe "a claim about CI with no recorded check (PR #145)" "names no label
 reset; pr '.body = "## Proof\n* `suite` exited 0.\n  - a detail under it\n- Not proven: the real run on the mini.\n"'
 check safe "a label in backticks, a sub-bullet, and a Not proven bullet"
 reset; pr '.body = "## Proof\n- **ui**: kept a screenshot.\n"'; check unsafe "a label recorded on no run" "names no label"
+reset; pr '.body = "## Proof\n  - **suite** passed.\n    - a detail\n  - No sshpass users remain.\n"'
+check unsafe "an indented list's second bullet" "names no label"
+reset; record ui 0 0; pr '.body = "## Proof\n- **suite**: the diff:\n\n```\n- obsolete line\n```\n\n- The screenshot shows the page,\n  kept as **ui**.\n"'
+check safe "a fenced block and a bullet whose label wraps to its next line"
 
 section "the recorded proof"
 reset; rm -rf "$proofdir"; check unsafe "no proof recorded" "No proof was recorded on this head"

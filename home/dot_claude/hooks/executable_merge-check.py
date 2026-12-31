@@ -221,7 +221,7 @@ def problems(cwd, action, sha, allowed):
     found.extend(proof_problems(rows, head, proof_dirs))
     labels = {r["label"] for r in rows if r["sha"] == head}
     if labels:
-        for claim in unbacked_claims(proof, labels):
+        for claim in unbacked_claims(section.group(1) if section else "", labels):
             found.append(f"The Proof bullet {claim[:120]!r} names no label `proof` recorded on this head. Name one "
                          f"as **label** or `label` ({', '.join(sorted(labels))}), record the check with `proof run`, "
                          "or open the bullet with \"Not proven\".")
@@ -248,14 +248,30 @@ def proof_rows(folder):
 
 
 def unbacked_claims(proof, labels):
-    """The top-level bullets of ## Proof that name no recorded label and do not say Not proven."""
-    found = []
+    """The top-level bullets of ## Proof, with their wrapped lines, that name no
+    recorded label and do not say Not proven. Fenced blocks are output, not claims."""
+    bullets, fenced, current = [], False, None
     for line in proof.splitlines():
-        bullet = re.match(r"[-*+][ \t]+(.*)", line)
-        if not bullet or re.match(r"(?i)[*_]*not proven", bullet.group(1)):
+        if line.lstrip().startswith("```"):
+            fenced, current = not fenced, None
             continue
-        if not any(f"**{label}**" in line or f"`{label}`" in line for label in labels):
-            found.append(bullet.group(1).strip())
+        if fenced:
+            continue
+        bullet = re.match(r"([ \t]*)[-*+][ \t]+(.*)", line)
+        if bullet:
+            current = [len(bullet.group(1).expandtabs(4)), bullet.group(2).strip()]
+            bullets.append(current)
+        elif not line.strip():
+            current = None
+        elif current is not None:
+            current[1] += " " + line.strip()
+    top = min((indent for indent, _ in bullets), default=0)
+    found = []
+    for indent, text in bullets:
+        if indent != top or re.match(r"(?i)[*_]*not proven", text):
+            continue
+        if not any(f"**{label}**" in text or f"`{label}`" in text for label in labels):
+            found.append(text)
     return found
 
 

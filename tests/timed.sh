@@ -16,9 +16,10 @@ trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf -- "$T"' EXIT
 mkdir -p "$T/ro"
 chmod 555 "$T/ro"
 
-# A call that ignores the deadline and exits 0 once it is stopped.
+# A call that ignores the deadline and exits 0 once it is stopped, leaving
+# $T/termed behind so the test knows it ran and was stopped.
 cat >"$T/slow.pl" <<'EOF'
-$SIG{TERM} = sub { exit 0 };
+$SIG{TERM} = sub { open(my $f, ">", $ARGV[0]) && close($f); exit 0 };
 sleep 30;
 EOF
 
@@ -51,12 +52,14 @@ contract() {
   rc=$(call "$k" "$src" "$T" /bin/sh -c 'exit 7')
   [ "$rc" = 7 ] && pass "$name: a call that ends in time keeps its exit code" \
     || fail "$name: a call that ends in time keeps its exit code" "exit $rc, wanted 7"
-  rc=$(call "$k" "$src" "$T" perl "$T/slow.pl")
-  [ -n "$rc" ] && [ "$rc" != 0 ] && pass "$name: a call stopped at the deadline fails, though it exits 0" \
-    || fail "$name: a call stopped at the deadline fails, though it exits 0" "exit ${rc:-none}"
-  rc=$(call "$k" "$src" "$T/ro" perl "$T/slow.pl")
-  [ -n "$rc" ] && [ "$rc" != 0 ] && pass "$name: it still fails when TMPDIR is read-only" \
-    || fail "$name: it still fails when TMPDIR is read-only" "exit ${rc:-none}"
+  rm -f "$T/termed"
+  rc=$(call "$k" "$src" "$T" perl "$T/slow.pl" "$T/termed")
+  [ -n "$rc" ] && [ "$rc" != 0 ] && [ -e "$T/termed" ] && pass "$name: a call stopped at the deadline fails, though it exits 0" \
+    || fail "$name: a call stopped at the deadline fails, though it exits 0" "exit ${rc:-none}, termed: $([ -e "$T/termed" ] && echo yes || echo no)"
+  rm -f "$T/termed"
+  rc=$(call "$k" "$src" "$T/ro" perl "$T/slow.pl" "$T/termed")
+  [ -n "$rc" ] && [ "$rc" != 0 ] && [ -e "$T/termed" ] && pass "$name: it still fails when TMPDIR is read-only" \
+    || fail "$name: it still fails when TMPDIR is read-only" "exit ${rc:-none}, termed: $([ -e "$T/termed" ] && echo yes || echo no)"
 }
 
 section "every timed() is a known one"
