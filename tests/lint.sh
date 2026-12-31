@@ -49,6 +49,17 @@ for file in "$REPO"/tests/*.sh "$REPO"/.githooks/pre-commit \
   if out=$(shellcheck -S warning -x "$file" 2>&1); then pass "$name"; else fail "$name" "$out"; fi
 done
 
+# GNU's bare `sed -i script file` fails on a Mac, where -i takes a suffix
+# (PR #109 failed four checks on every Mac). A Linux-only test may keep one
+# with `# sed-i-ok: <reason>` on its line.
+section "tests edit files in place the way both seds take"
+gnu_sed=$(grep -nE '(^|[^[:alnum:]_-])sed[^|;&]*[[:space:]]-[A-Za-z]*i([[:space:]]|$)' "$REPO"/tests/*.sh \
+  | grep -vE "^[^:]*:[0-9]+:[[:space:]]*#" \
+  | grep -vE "[[:space:]]-[A-Za-z]*i[[:space:]]+(''|\"\")([[:space:]]|$)" \
+  | grep -vE '# sed-i-ok: [^[:space:]]' || true)
+[ -z "$gnu_sed" ] && pass "no bare GNU sed -i" \
+  || fail "no bare GNU sed -i: use edit() from tests/comment-ratchet.sh, -i.bak, or sed -i '' in a Mac-only test" "${gnu_sed//"$REPO"\//}"
+
 section "zsh files parse"
 for file in "$REPO"/home/dot_zsh/*.zsh; do
   name="${file#"$REPO"/}"
