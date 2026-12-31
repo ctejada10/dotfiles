@@ -217,7 +217,14 @@ def problems(cwd, action, sha, allowed):
         found.append(f"The cross-family reviewer's verdict on this head is required: {' or '.join(paths)} must "
                      f"open with `MERGE {head}`, and opens with {' and '.join(repr(verdict_line(p)) for p in paths)}.")
     proof_dirs = [os.path.join(os.path.dirname(p), "proof") for p in paths]
-    found.extend(proof_problems([row for d in proof_dirs for row in proof_rows(d)], head, proof_dirs))
+    rows = [row for d in proof_dirs for row in proof_rows(d)]
+    found.extend(proof_problems(rows, head, proof_dirs))
+    labels = {r["label"] for r in rows if r["sha"] == head}
+    if labels:
+        for claim in unbacked_claims(proof, labels):
+            found.append(f"The Proof bullet {claim[:120]!r} names no label `proof` recorded on this head. Name one "
+                         f"as **label** or `label` ({', '.join(sorted(labels))}), record the check with `proof run`, "
+                         "or open the bullet with \"Not proven\".")
     if not found:
         print(json.dumps({"repo": f"{owner}/{name}", "head": head}))
     return found
@@ -238,6 +245,18 @@ def proof_rows(folder):
     except OSError:
         pass
     return rows
+
+
+def unbacked_claims(proof, labels):
+    """The top-level bullets of ## Proof that name no recorded label and do not say Not proven."""
+    found = []
+    for line in proof.splitlines():
+        bullet = re.match(r"[-*+][ \t]+(.*)", line)
+        if not bullet or re.match(r"(?i)[*_]*not proven", bullet.group(1)):
+            continue
+        if not any(f"**{label}**" in line or f"`{label}`" in line for label in labels):
+            found.append(bullet.group(1).strip())
+    return found
 
 
 def proof_problems(rows, head, folders):
